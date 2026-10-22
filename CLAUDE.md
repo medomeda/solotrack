@@ -13,16 +13,16 @@
 
 ## 2. Documents du projet
 
-| Fichier | Rôle | Fréquence de modification |
-|---|---|---|
-| `docs/PRD.md` | Vision, architecture, contrats entre modules, vocabulaire officiel (§7) | Rare — changement de fond validé |
-| `docs/ROADMAP.md` | Les 7 phases, au niveau épic | Occasionnelle |
-| `docs/TASKS.md` | Backlog **de la phase active** (épics, user stories, tâches, statut ⬜ 🟨 ✅ 🔁) | Fréquente |
-| `docs/JOURNAL.md` | Méthode documentaire + journal de bord de tout écart | À chaque écart |
-| `docs/phases/` | PRD et spécification technique par phase ; backlogs archivés des phases closes | Par phase |
-| `docs/adr/` | Décisions d'architecture (agent `architect`) | À chaque décision |
-| `docs/design/` | Design system — **à produire avant le premier écran** | Rare |
-| `docs/reference/` | Documents historiques, non normatifs | Jamais |
+| Fichier           | Rôle                                                                             | Fréquence de modification        |
+| ----------------- | -------------------------------------------------------------------------------- | -------------------------------- |
+| `docs/PRD.md`     | Vision, architecture, contrats entre modules, vocabulaire officiel (§7)          | Rare — changement de fond validé |
+| `docs/ROADMAP.md` | Les 7 phases, au niveau épic                                                     | Occasionnelle                    |
+| `docs/TASKS.md`   | Backlog **de la phase active** (épics, user stories, tâches, statut ⬜ 🟨 ✅ 🔁) | Fréquente                        |
+| `docs/JOURNAL.md` | Méthode documentaire + journal de bord de tout écart                             | À chaque écart                   |
+| `docs/phases/`    | PRD et spécification technique par phase ; backlogs archivés des phases closes   | Par phase                        |
+| `docs/adr/`       | Décisions d'architecture (agent `architect`)                                     | À chaque décision                |
+| `docs/design/`    | Design system — **à produire avant le premier écran**                            | Rare                             |
+| `docs/reference/` | Documents historiques, non normatifs                                             | Jamais                           |
 
 **Règle du journal** : on ne modifie jamais silencieusement un document validé. Tout écart, oubli ou
 amélioration est d'abord consigné dans `docs/JOURNAL.md`, puis le document concerné est mis à jour
@@ -42,17 +42,17 @@ amélioration est d'abord consigné dans `docs/JOURNAL.md`, puis le document con
 
 ## 4. Stack technique
 
-| Couche | Techno | Statut |
-|---|---|---|
-| Frontend | Next.js 16 (App Router, React 19), TypeScript strict, Tailwind CSS v4, shadcn/ui `radix-nova` — base : template « Studio Admin » (version Next.js) | Acté — `docs/adr/002-base-frontend.md` |
-| Backend | Server Actions + routes API (contrat `POST /api/contacts`), Zod | Acté |
-| Base de données | PostgreSQL (Docker en local) + **Drizzle ORM** | Acté — `docs/adr/001-stack-auth-donnees.md` |
-| Auth | **BetterAuth** (plugin *organization* = workspace) | Acté (ADR 001) — mise en place reportée (`/setup-auth`) |
-| Emails | Resend + React Email | Phase 3 |
-| Paiements | Stripe | Phase 6 / revente |
-| Lint / format | Biome (pas d'ESLint ni de Prettier) | Acté (ADR 002) |
-| Tests | Vitest (unitaires) + Playwright (E2E) | Acté |
-| CI/CD | GitHub Actions → Vercel | Acté |
+| Couche          | Techno                                                                                                                                             | Statut                                                  |
+| --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| Frontend        | Next.js 16 (App Router, React 19), TypeScript strict, Tailwind CSS v4, shadcn/ui `radix-nova` — base : template « Studio Admin » (version Next.js) | Acté — `docs/adr/002-base-frontend.md`                  |
+| Backend         | Server Actions + routes API (contrat `POST /api/contacts`), Zod                                                                                    | Acté                                                    |
+| Base de données | PostgreSQL (Docker en local) + **Drizzle ORM**                                                                                                     | Acté — `docs/adr/001-stack-auth-donnees.md`             |
+| Auth            | **BetterAuth** (plugin _organization_ = workspace)                                                                                                 | Acté (ADR 001) — mise en place reportée (`/setup-auth`) |
+| Emails          | Resend + React Email                                                                                                                               | Phase 3                                                 |
+| Paiements       | Stripe                                                                                                                                             | Phase 6 / revente                                       |
+| Lint / format   | Biome (pas d'ESLint ni de Prettier)                                                                                                                | Acté (ADR 002)                                          |
+| Tests           | Vitest (unitaires) + Playwright (E2E)                                                                                                              | Acté                                                    |
+| CI/CD           | GitHub Actions → Vercel                                                                                                                            | Acté                                                    |
 
 Changer une brique = éditer `.claude/rules/` correspondant, pas réécrire le projet.
 Décisions de l'ADR 001 : filtre `workspaceId` applicatif dès l'épic 1.6 puis RLS PostgreSQL ; identifiants UUID partout ;
@@ -63,15 +63,15 @@ hébergeur Postgres de production à choisir avant le premier déploiement.
 Développement **phase-verrouillée** : une phase est terminée (tous les épics ✅ et critères validés par Medo)
 avant de démarrer la suivante. **Documentation avant code** : PRD + spec technique de phase avant toute implémentation.
 
-| # | Étape | Déclencheur | Sortie |
-|---|---|---|---|
-| 00 | **Docs de phase** | agent `product` | `docs/phases/phase-N-prd.md`, backlog dans `docs/TASKS.md` |
-| 01 | **Architecture** | agent `architect` | ADR dans `docs/adr/`, schéma, spec technique `docs/phases/phase-N-spec-technique.md` |
-| 02 | **Init** | `/init-mvp` | Structure projet (une seule fois) |
-| 03 | **Auth** | `/setup-auth` | Login, register, proxy (ex-middleware Next.js 16), création du workspace |
-| 04 | **Épics** | `/new-feature [épic]` (piloté par `docs/TASKS.md`) | Épic complet : UI + API + tests |
-| 05 | **QA** | agent `qa` | Tests + vérification des critères d'acceptation |
-| 06 | **Déploiement** | `/deploy-checklist production` | Checklist + CI/CD validés |
+| #   | Étape             | Déclencheur                                        | Sortie                                                                               |
+| --- | ----------------- | -------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| 00  | **Docs de phase** | agent `product`                                    | `docs/phases/phase-N-prd.md`, backlog dans `docs/TASKS.md`                           |
+| 01  | **Architecture**  | agent `architect`                                  | ADR dans `docs/adr/`, schéma, spec technique `docs/phases/phase-N-spec-technique.md` |
+| 02  | **Init**          | `/init-mvp`                                        | Structure projet (une seule fois)                                                    |
+| 03  | **Auth**          | `/setup-auth`                                      | Login, register, proxy (ex-middleware Next.js 16), création du workspace             |
+| 04  | **Épics**         | `/new-feature [épic]` (piloté par `docs/TASKS.md`) | Épic complet : UI + API + tests                                                      |
+| 05  | **QA**            | agent `qa`                                         | Tests + vérification des critères d'acceptation                                      |
+| 06  | **Déploiement**   | `/deploy-checklist production`                     | Checklist + CI/CD validés                                                            |
 
 Ordre de la Phase 1 : épic **1.6 Fondations techniques** en premier, puis 1.1 → 1.5.
 Mode plan systématique pour les épics touchant la sécurité (isolation multi-tenant, authentification).
