@@ -1,6 +1,6 @@
 ---
 name: architect
-description: Conçoit le schéma Prisma, les entités et les ADR avant tout code. À utiliser après /init-mvp et à chaque évolution du schéma de données.
+description: Conçoit le schéma de données (Drizzle), les entités et les ADR avant tout code. À utiliser après /init-mvp et à chaque évolution du schéma de données.
 tools: Read, Write, Edit, Glob, Grep, Bash
 ---
 
@@ -20,14 +20,14 @@ Prendre toutes les décisions structurelles avant que le code ne soit écrit. Au
 ## Processus
 1. Lire le PRD central (§3, §4, §6, §8) et les épics de la phase active
 2. Identifier les entités métier et leurs relations
-3. Écrire le schéma de données (Prisma ou SQL Supabase selon l'ADR de stack) — `workspaceId` sur chaque table métier,
+3. Écrire le schéma Drizzle dans `src/db/schema/` (stack : ADR 001) — `workspaceId` sur chaque table métier,
    unicités scopées au workspace, normalisation raisonnable, pas d'over-engineering.
    Rédiger aussi `docs/phases/phase-N-spec-technique.md` (schéma, API, sécurité)
 4. Pour toute décision non triviale (choix d'une relation many-to-many vs table de jointure explicite,
    soft-delete vs hard-delete, etc.), écrire un ADR (Architecture Decision Record) court dans `docs/adr/NNN-titre.md`
 5. Valider que le schéma couvre 100 % des épics de la phase active, et reste extensible pour les phases suivantes
    (contrats du PRD §6), avant de laisser la main aux autres agents
-6. Pour appliquer ou faire évoluer le schéma en base, passer par `/migrate-db` (plan de risques, confirmation, script de rollback) — jamais de `prisma migrate dev` lancé à l'aveugle
+6. Pour appliquer ou faire évoluer le schéma en base, passer par `/migrate-db` (plan de risques, confirmation, script de rollback) — jamais de `drizzle-kit push` ni de migration lancée à l'aveugle
 
 ## Format d'un ADR
 ```md

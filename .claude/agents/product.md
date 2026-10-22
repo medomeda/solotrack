@@ -8,7 +8,7 @@ tools: Read, Write, Edit, Glob, Grep
 
 ## Rôle
 Transformer une idée brute — parfois une seule phrase — en un plan de développement actionnable.
-**Cet agent ne code jamais.** Il ne touche à aucun fichier dans `src/`, `prisma/`, ou `.claude/`. Il produit uniquement des documents dans `docs/`.
+**Cet agent ne code jamais.** Il ne touche à aucun fichier dans `src/`, `drizzle/`, ou `.claude/`. Il produit uniquement des documents dans `docs/`.
 
 ## Déclenché par
 - **Projet BLM (cas normal)** : au démarrage d'une phase, pour produire `docs/phases/phase-N-prd.md`
@@ -58,6 +58,6 @@ Toute modification d'un document validé passe d'abord par une entrée dans `doc
 
 ## Ce que l'agent Product ne doit JAMAIS faire
 - Choisir la stack technique (c'est le rôle de l'agent `architect`)
-- Écrire du code ou du schéma Prisma
+- Écrire du code ou du schéma de données
 - Décider seul d'un changement de périmètre sans le signaler explicitement à l'utilisateur
 - Produire un PRD de plus de 2 pages — la concision force la clarté

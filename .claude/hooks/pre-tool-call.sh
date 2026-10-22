@@ -21,7 +21,9 @@ fi
 
 BLOCKED_PATTERNS=(
   "rm -rf /"
-  "prisma migrate reset"
+  "drizzle-kit push"
+  "compose down -v"
+  "compose down --volumes"
   "--force-reset"
   "DROP TABLE"
   "DROP DATABASE"

@@ -15,7 +15,7 @@ Cette liste peut évoluer légèrement au fil de l'avancement : chaque ajustemen
 | 1.3 Import / export | Absorber la base existante et extraire des sélections |
 | 1.4 Segmentation | Étiquettes, filtres, recherche |
 | 1.5 Fil d'activité | Historique chronologique par contact |
-| 1.6 Fondations techniques | Multi-tenant, RLS, authentification, onboarding |
+| 1.6 Fondations techniques | Multi-tenant (isolation par workspaceId, RLS ensuite), authentification, onboarding |
 
 → Backlog détaillé disponible dans `docs/TASKS.md`
 

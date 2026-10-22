@@ -17,13 +17,15 @@ défense en profondeur, **fail secure** (en cas de doute ou d'erreur, refuser pl
 6. Retour via le `Result` de `api-conventions.md`
 
 > Le projet est **multi-tenant** (voir `CLAUDE.md` §3) : l'unité d'isolation est le **workspace**, pas l'utilisateur.
-> `getWorkspaceContext()` est un nom indicatif — helper à créer dans `src/server/services/` lors de l'épic 1.6,
-> une fois l'auth et la couche données choisies. Il ne lit **jamais** le `workspaceId` depuis l'input client.
+> `getWorkspaceContext()` est un helper à créer dans `src/server/services/workspace-context.ts` par `/setup-auth`
+> (épic 1.6, BetterAuth + plugin *organization*). Il ne lit **jamais** le `workspaceId` depuis l'input client.
 
 ```ts
 'use server';
 import { z } from 'zod';
+import { and, eq } from 'drizzle-orm';
 import { db } from '@/lib/db';
+import { contacts } from '@/db/schema';
 import { getWorkspaceContext } from '@/server/services/workspace-context';
 
 const schema = z.object({ contactId: z.string().uuid() });
@@ -36,10 +38,11 @@ export async function getContact(input: unknown): Promise<Result<ContactSummary>
   if (!parsed.success) return { success: false, error: 'Données invalides', code: 'VALIDATION' };
 
   // Isolation : on filtre TOUJOURS par workspaceId dans la requête elle-même
-  const contact = await db.contact.findFirst({
-    where: { id: parsed.data.contactId, workspaceId: ctx.workspaceId },
-    select: { id: true, email: true, firstName: true, lastName: true }, // select explicite, jamais l'objet complet
-  });
+  const [contact] = await db
+    .select({ id: contacts.id, email: contacts.email, firstName: contacts.firstName, lastName: contacts.lastName }) // select explicite, jamais la ligne complète
+    .from(contacts)
+    .where(and(eq(contacts.id, parsed.data.contactId), eq(contacts.workspaceId, ctx.workspaceId)))
+    .limit(1);
   // Même message pour « n'existe pas » et « appartient à un autre workspace » : ne rien révéler
   if (!contact) return { success: false, error: 'Introuvable', code: 'NOT_FOUND' };
 
@@ -49,14 +52,14 @@ export async function getContact(input: unknown): Promise<Result<ContactSummary>
 
 ## 2. Données et isolation multi-tenant
 
-- **Toute table métier porte un `workspaceId`**, et **toute requête filtre par `workspaceId`** — jamais `findUnique({ where: { id } })` seul (IDOR inter-workspace)
+- **Toute table métier porte un `workspaceId`**, et **toute requête filtre par `workspaceId`** — jamais une requête filtrée sur `id` seul (IDOR inter-workspace)
 - Le `workspaceId` vient toujours du contexte serveur, jamais d'un paramètre envoyé par le client
 - Unicité métier scopée au workspace (ex. email de contact unique **par workspace**, pas globalement)
-- Si Supabase est retenu : RLS activé et testé sur chaque table, **en plus** du filtre applicatif (défense en profondeur)
+- Filtre applicatif `workspaceId` obligatoire dès l'épic 1.6, couvert par un test d'isolation. RLS PostgreSQL ensuite (politiques déclarées dans le schéma Drizzle, helper `withWorkspace()`, rôle applicatif non-superuser) — voir ADR 001
 - `select` explicite sur ce qui est retourné — jamais de `passwordHash`, de tokens ou de champs internes côté client
-- Opérations multi-tables atomiques dans `db.$transaction` (voir skill `prisma-patterns`)
-- Requêtes brutes (`$queryRaw`) : uniquement avec les template tags paramétrés, **aucune interpolation de chaîne**
-- Identifiants non devinables (UUID/CUID), jamais d'ID incrémental exposé
+- Opérations multi-tables atomiques dans `db.transaction` (voir skill `drizzle-patterns`)
+- Requêtes brutes : uniquement via le template tag `sql` de Drizzle (paramétré), **aucune interpolation de chaîne**
+- Identifiants non devinables (UUID — ADR 001), jamais d'ID incrémental exposé
 
 ## 3. Erreurs et logs
 

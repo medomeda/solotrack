@@ -10,8 +10,8 @@
 
 | Tâche | Statut |
 |---|---|
-| Création du schéma Supabase (workspaces, workspace_members, contacts, sources, tags, contact_tags, pipeline_stages, interactions) | ⬜ |
-| Activation et test des policies RLS par `workspace_id` | ⬜ |
+| Création du schéma Drizzle (workspaces et membres via le plugin *organization* de BetterAuth ; contacts, sources, tags, contact_tags, pipeline_stages, interactions) | ⬜ |
+| Filtre `workspaceId` obligatoire sur toutes les requêtes + test d'isolation inter-workspace (RLS PostgreSQL ajouté dans un second temps, ADR 001) | ⬜ |
 | Authentification (connexion, création de compte) | ⬜ |
 | Création automatique d'un workspace à la première connexion | ⬜ |
 | Création automatique des 5 étapes de pipeline par défaut | ⬜ |

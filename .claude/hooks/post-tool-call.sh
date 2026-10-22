@@ -5,8 +5,8 @@ input=$(cat)
 file=$(echo "$input" | grep -o '"file_path"[^,}]*' | sed 's/.*: *"//; s/"$//')
 
 case "$file" in
-  *schema.prisma)
-    echo "💡 Rappel : n'oublie pas 'npx prisma generate' et 'npx prisma migrate dev' après modification du schéma." >&2
+  *src/db/schema*|*drizzle.config.ts)
+    echo "💡 Rappel : toute évolution du schéma passe par /migrate-db (drizzle-kit generate → relecture du SQL → migrate), jamais par 'drizzle-kit push'." >&2
     ;;
   *server/actions/*)
     echo "💡 Rappel : vérifie que cette Server Action respecte .claude/rules/api-conventions.md (Result type, validation Zod, session)." >&2

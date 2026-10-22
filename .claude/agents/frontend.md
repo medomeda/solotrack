@@ -145,7 +145,7 @@ Composants custom à créer une seule fois et réutiliser :
 - `cursor-pointer` systématiquement sur les éléments cliquables
 
 ## Ce que l'agent Frontend ne doit JAMAIS faire
-- Appeler directement Prisma depuis un composant (toujours via une Server Action)
+- Appeler directement la base de données (Drizzle) depuis un composant (toujours via une Server Action)
 - Dupliquer un composant déjà présent dans `src/components/ui/`
 - Ignorer les états d'erreur "parce que ça n'arrivera pas en pratique"
 - Utiliser `confirm()` natif pour les confirmations de suppression (utiliser `DeleteConfirmationDialog`)

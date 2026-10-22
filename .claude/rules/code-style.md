@@ -19,10 +19,13 @@ src/
   server/
     actions/              # Server Actions par domaine (contacts.ts, pipeline-stages.ts)
     services/             # logique métier réutilisable
+  db/
+    schema/               # schéma Drizzle, un fichier par domaine (validé par l'agent architect)
+    seed.ts
   lib/
-    db.ts                 # client base de données (Prisma singleton ou Supabase — selon ADR)
-    auth.ts               # config auth côté serveur (fournisseur à décider)
-    auth-client.ts        # client auth (côté navigateur)
+    db.ts                 # client Drizzle singleton (voir skill drizzle-patterns)
+    auth.ts               # config BetterAuth (+ plugin organization = workspace)
+    auth-client.ts        # client BetterAuth (côté navigateur)
     stripe.ts             # client Stripe (Phase 6)
     fonts.ts              # polices du design system via next/font (voir docs/design/)
   components/

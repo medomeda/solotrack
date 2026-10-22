@@ -6,19 +6,20 @@
       "Grep",
       "Glob",
       "Edit(src/**)",
-      "Edit(prisma/**)",
+      "Edit(drizzle/**)",
       "Edit(docs/**)",
       "Bash(npm run *)",
-      "Bash(npx prisma generate)",
-      "Bash(npx prisma migrate dev*)",
+      "Bash(npx drizzle-kit generate*)",
+      "Bash(npx drizzle-kit check*)",
       "Bash(git status)",
       "Bash(git diff*)",
       "Bash(git log*)"
     ],
     "deny": [
       "Bash(rm -rf /*)",
-      "Bash(prisma migrate reset*)",
-      "Bash(npx prisma migrate reset*)",
+      "Bash(npx drizzle-kit push*)",
+      "Bash(docker compose down -v*)",
+      "Bash(docker-compose down -v*)",
       "Bash(git push --force*)"
     ]
   },

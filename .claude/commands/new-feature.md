@@ -9,7 +9,7 @@ argument-hint: "<nom-de-la-feature>"
 L'épic doit exister dans `docs/TASKS.md` (backlog de la **phase active** uniquement — voir `docs/ROADMAP.md`).
 S'il n'y est pas, le signaler et l'ajouter d'abord (avec une entrée dans `docs/JOURNAL.md` si c'est un oubli),
 plutôt que de coder une fonctionnalité non planifiée en silence. Ne jamais coder un épic d'une phase future.
-La couche données (Prisma ou Supabase) doit avoir été tranchée par ADR dans `docs/adr/`.
+La stack (BetterAuth, Drizzle, PostgreSQL) est actée par `docs/adr/001-stack-auth-donnees.md`.
 
 ## Ce que Claude doit faire
 1. Retrouver les tâches liées à cette feature dans `docs/TASKS.md`

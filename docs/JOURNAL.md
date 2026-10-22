@@ -29,7 +29,10 @@ Cette discipline évite deux écueils : oublier pourquoi quelque chose a changé
 | *(exemple)* 2026-09-20 | Phase 1 | Document initial produit | Structure documentaire validée en 4 niveaux | ✅ Clos |
 | 2026-10-22 | Transverse | Adoption de l'approche B (template Claude Code) : les noms de fichiers BLM ne correspondent pas aux conventions du template | Renommage sans modification de contenu : `00-PRD-Central` → `docs/PRD.md`, `01-Roadmap-Epics-Global` → `docs/ROADMAP.md`, `02-Phase1-Backlog` → `docs/TASKS.md`, ce journal → `docs/JOURNAL.md`, approche A → `docs/reference/`. Liens internes mis à jour. Backlogs de phases closes archivés dans `docs/phases/` | ✅ Clos |
 | 2026-10-22 | Phase 1 | Spécification technique et PRD de la Phase 1 cités par le backlog mais absents du dépôt | Emplacements réservés : `docs/phases/phase-1-spec-technique.md` et `docs/phases/phase-1-prd.md` | 🟨 Ouvert |
-| 2026-10-22 | Transverse | Stack : le PRD prévoit Supabase (Auth + RLS), le template prévoit Prisma + BetterAuth | Décision reportée — à trancher par ADR (agent `architect`) avant l'épic 1.6. Authentification également reportée | 🟨 Ouvert |
+| 2026-10-22 | Transverse | Stack : le PRD prévoit Supabase (Auth + RLS), le template prévoit Prisma + BetterAuth | Tranché par l'ADR 001 : BetterAuth (plugin organization), Drizzle, PostgreSQL (Docker en local). Mise en place de l'authentification toujours reportée | ✅ Clos |
+| 2026-10-22 | Phase 1 | Épic 1.6 du backlog écrit pour Supabase (schéma Supabase, policies RLS) | Tâches reformulées pour Drizzle/BetterAuth : schéma Drizzle, filtre `workspaceId` + test d'isolation, RLS différé (ADR 001). Roadmap 1.6 ajustée | ✅ Clos |
+| 2026-10-22 | Transverse | Template Claude Code écrit pour Prisma | Adapté à Drizzle : skill `drizzle-patterns`, `/migrate-db` (rollbacks manuels dans `drizzle/rollbacks/`), `/setup-auth` (BetterAuth), hooks, permissions, `docker-compose.yml`, `.env.example` | ✅ Clos |
+| 2026-10-22 | Transverse | Hébergeur PostgreSQL de production non choisi | À trancher avant le premier `/deploy-checklist` (Railway, Neon…), sans impact sur le code | 🟨 Ouvert |
 
 *(Ajouter une nouvelle ligne à chaque écart constaté, dans l'ordre chronologique.)*
 

@@ -8,7 +8,7 @@
 - **Nom du produit** : Plateforme BLM Consulting (nom commercial à définir)
 - **Une phrase** : Plateforme tout-en-un pour coachs et formateurs — CRM, capture de leads, emailing, rendez-vous, formations, réseaux sociaux et blog, organisés autour du contact.
 - **Cible** : Medo (coach, BLM Consulting) et son équipe de 2-3 personnes ; à terme, revente à d'autres coachs et formateurs indépendants (SaaS multi-tenant)
-- **Statut** : `scaffolding` — aucun code applicatif, documentation produit en place
+- **Statut** : `scaffolding` — aucun code applicatif ; documentation produit en place, stack actée (ADR 001)
 - **Phase active** : **Phase 1 — CRM** (backlog : `docs/TASKS.md`)
 
 ## 2. Documents du projet
@@ -46,15 +46,16 @@ amélioration est d'abord consigné dans `docs/JOURNAL.md`, puis le document con
 |---|---|---|
 | Frontend | Next.js 15+ (App Router, React 19), TypeScript strict, Tailwind CSS v4, shadcn/ui | Acté |
 | Backend | Server Actions + routes API (contrat `POST /api/contacts`), Zod | Acté |
-| Base de données | PostgreSQL — **Prisma** (template) **ou Supabase** (prévu au PRD, avec RLS) | ⚠️ À décider (ADR) |
-| Auth | BetterAuth (template) ou Supabase Auth | ⚠️ Reporté |
+| Base de données | PostgreSQL (Docker en local) + **Drizzle ORM** | Acté — `docs/adr/001-stack-auth-donnees.md` |
+| Auth | **BetterAuth** (plugin *organization* = workspace) | Acté (ADR 001) — mise en place reportée (`/setup-auth`) |
 | Emails | Resend + React Email | Phase 3 |
 | Paiements | Stripe | Phase 6 / revente |
 | Tests | Vitest (unitaires) + Playwright (E2E) | Acté |
 | CI/CD | GitHub Actions → Vercel | Acté |
 
 Changer une brique = éditer `.claude/rules/` correspondant, pas réécrire le projet.
-Tant que la décision base de données n'est pas tranchée, ne pas écrire de schéma ni de code d'accès aux données.
+Décisions de l'ADR 001 : filtre `workspaceId` applicatif dès l'épic 1.6 puis RLS PostgreSQL ; identifiants UUID partout ;
+hébergeur Postgres de production à choisir avant le premier déploiement.
 
 ## 5. Le workflow
 
@@ -106,12 +107,12 @@ Ne jamais valider un écran sur la seule lecture du code : regarder le rendu ré
 
 ## 9. Skills toujours actifs (voir `.claude/skills/`)
 
-- `typescript-strict`, `prisma-patterns`, `error-handling` (`stripe-patterns` : à partir de la Phase 6)
+- `typescript-strict`, `drizzle-patterns`, `error-handling` (`stripe-patterns` : à partir de la Phase 6)
 
 ## 10. Garde-fous (voir `.claude/hooks/`)
 
 - `pre-commit.sh` — lint + types + format avant chaque commit
-- `pre-tool-call.sh` — bloque (exit 2) `DROP TABLE`, `DELETE FROM`, `prisma migrate reset`, `rm -rf /`, `git push --force`
+- `pre-tool-call.sh` — bloque (exit 2) `DROP TABLE`, `DELETE FROM`, `drizzle-kit push`, `docker compose down -v`, `rm -rf /`, `git push --force`
 - `dependency-guard.sh` — bloque les paquets problématiques et demande confirmation pour les alternatives lourdes
 - `post-tool-call.sh` — rappels contextuels après création de fichiers clés
 
