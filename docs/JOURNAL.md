@@ -34,6 +34,14 @@ Cette discipline évite deux écueils : oublier pourquoi quelque chose a changé
 | 2026-10-22 | Transverse | Template Claude Code écrit pour Prisma | Adapté à Drizzle : skill `drizzle-patterns`, `/migrate-db` (rollbacks manuels dans `drizzle/rollbacks/`), `/setup-auth` (BetterAuth), hooks, permissions, `docker-compose.yml`, `.env.example` | ✅ Clos |
 | 2026-10-22 | Transverse | Hébergeur PostgreSQL de production non choisi | À trancher avant le premier `/deploy-checklist` (Railway, Neon…), sans impact sur le code | 🟨 Ouvert |
 
+| 2026-10-22 | Phase 1 | Spec technique écrite pour Supabase / Next.js 14 ; `workspace_id` absent de `contact_tags` et `interactions`, emails non normalisés, RGPD réduit à un booléen | Spec réécrite pour l'ADR 001 (`docs/phases/phase-1-spec-technique.md`, 24 écarts listés en fin de document) ; version d'origine archivée dans `docs/reference/phase-1-spec-supabase-original.md`. Liens « à produire » du backlog levés | ✅ Clos |
+| 2026-10-22 | Phase 1 | Le Score figure au vocabulaire mais dans aucun écran du PRD Phase 1 | Score affiché et modifiable sur la fiche contact (PRD Phase 1 §3.6 complété, tâche ajoutée à l'épic 1.1) | ✅ Clos |
+| 2026-10-22 | Phase 1 | Origine d'un contact créé à la main et étape des contacts importés non définies | Origine « Saisie manuelle » (`manual_entry`) ; imports = première étape ; aucune étape → refus explicite. PRD Phase 1 §3.2 et §3.3 complétés, tâches ajoutées aux épics 1.6 et 1.3 | ✅ Clos |
+| 2026-10-22 | Phase 1 | Une Activité par contact importé non tranchée (≈ 5000 lignes) | Oui : une Activité « création du contact » par contact importé, insérée par lot (PRD §3.2, tâche ajoutée à l'épic 1.3) | ✅ Clos |
+| 2026-10-22 | Phase 1 | Rôles : le backlog écrit « admin » partout, le PRD central prévoit éditeur et lecture seule, aucune matrice | Matrice validée : viewer lecture seule ; editor écriture courante ; admin suppression de contacts et configuration (spec §4.1 et §6) | ✅ Clos |
+| 2026-10-22 | Phase 1 | PRD central §8 : toute action sur un contact génère une Activité ; PRD Phase 1 §3.6 : 3 types seulement (changement de type et étiquettes exclus) | PRD Phase 1 suivi en Phase 1 ; types supplémentaires à ajouter par migration du CHECK avant la Phase 3 | 🟨 Ouvert |
+| 2026-10-22 | Transverse | Design system et plan de tests de la Phase 1 produits par les agents `frontend` et `qa` | `docs/design/design-system.md` : proposition à valider par Medo (5 questions ouvertes). `docs/phases/phase-1-plan-de-tests.md` : 25 questions ouvertes en §9 | 🟨 Ouvert |
+
 *(Ajouter une nouvelle ligne à chaque écart constaté, dans l'ordre chronologique.)*
 
 ## Rappel des principes de méthode déjà actés

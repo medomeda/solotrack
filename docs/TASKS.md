@@ -1,6 +1,6 @@
 # Backlog détaillé — Phase 1 : CRM
 
-**Documents liés :** `docs/phases/phase-1-spec-technique.md` (schéma, API, sécurité — ⚠️ à produire), `docs/phases/phase-1-prd.md` (comportements, règles métier, écrans — ⚠️ à produire)
+**Documents liés :** `docs/phases/phase-1-spec-technique.md` (schéma, API, sécurité), `docs/phases/phase-1-prd.md` (comportements, règles métier, écrans), `docs/phases/phase-1-plan-de-tests.md` (plan de tests)
 **Légende statut :** ⬜ À faire · 🟨 En cours · ✅ Fait · 🔁 À revoir (voir Journal de bord)
 
 ---
@@ -16,6 +16,7 @@
 | Création automatique d'un workspace à la première connexion | ⬜ |
 | Création automatique des 5 étapes de pipeline par défaut | ⬜ |
 | Création automatique des 3 étiquettes par défaut | ⬜ |
+| Création automatique de l'origine par défaut « Saisie manuelle » | ⬜ |
 | Endpoint `POST /api/contacts` (upsert par email) — point de contrat pour les phases futures | ⬜ |
 
 **Critère de fin d'épic :** un utilisateur peut se connecter, obtenir un workspace fonctionnel avec ses valeurs par défaut, sans erreur de sécurité inter-workspace.
@@ -33,6 +34,7 @@
 | | Sélecteurs Type / Étape / Étiquettes | ⬜ |
 | | Champ Notes libres avec sauvegarde automatique | ⬜ |
 | | Champ Origine en lecture seule | ⬜ |
+| | Champ Score (entier, saisie manuelle) éditable sur la fiche | ⬜ |
 | En tant qu'admin, je veux supprimer un contact | Confirmation explicite avant suppression définitive (pas de corbeille en Phase 1) | ⬜ |
 
 **Critère de fin d'épic :** un contact peut être créé, consulté, modifié et supprimé de bout en bout depuis l'interface.
@@ -68,6 +70,8 @@
 | | Rejet des lignes à email invalide/manquant, sans interrompre le reste de l'import | ⬜ |
 | | Rapport de fin d'import (créés / doublons ignorés / erreurs) avec détail téléchargeable | ⬜ |
 | | Attribution automatique de l'origine "Import manuel" horodatée | ⬜ |
+| | Étape des contacts importés = première étape (import refusé si aucune étape) | ⬜ |
+| | Activité « création du contact » pour chaque contact importé | ⬜ |
 | En tant qu'admin, je veux exporter une sélection de contacts | Export CSV filtré depuis la Liste | ⬜ |
 
 **Critère de fin d'épic :** l'import du fichier de 5000 contacts existants se déroule sans erreur bloquante, avec un rapport exploitable.

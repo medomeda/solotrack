@@ -41,7 +41,7 @@ Pour une mise à jour ou une suppression : même `where(and(eq(id), eq(workspace
 // Contact + Activité « création » : les deux ou aucun
 await db.transaction(async (tx) => {
   const [contact] = await tx.insert(contacts).values({ ...data, workspaceId }).returning({ id: contacts.id });
-  await tx.insert(activities).values({ workspaceId, contactId: contact.id, type: 'contact_created' });
+  await tx.insert(interactions).values({ workspaceId, contactId: contact.id, type: 'contact_created' });
   return contact;
 });
 ```

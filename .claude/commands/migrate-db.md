@@ -10,7 +10,7 @@ rollback, seed. À utiliser pour **toute** évolution du schéma dans `src/db/sc
 
 ## Utilisation
 ```
-/migrate-db "Ajouter la table activities avec relation vers contacts"
+/migrate-db "Ajouter la table interactions avec relation vers contacts"
 /migrate-db "Ajouter la colonne phone sur contacts" --dry-run
 ```
 `--dry-run` : produire uniquement le plan et l'analyse de risques, ne rien écrire ni exécuter.
@@ -55,7 +55,7 @@ rollback, seed. À utiliser pour **toute** évolution du schéma dans `src/db/sc
 ```
 PLAN DE MIGRATION : "<description>"
 ────────────────────────────────────
-CHANGEMENTS      : + table activities (id, workspaceId, contactId, type, metadata, ...)
+CHANGEMENTS      : + table interactions (id, workspaceId, contactId, type, metadata, ...)
 RISQUES          : 🟢 migration additive pure
 IMPACT DONNÉES   : aucune perte possible
 FICHIERS         : drizzle/<numéro>_<nom>.sql (généré)
@@ -78,11 +78,11 @@ Confirmer ? (oui/non)
 - En production : `drizzle-kit migrate` uniquement, jamais `drizzle-kit push`
 
 ```sql
--- drizzle/rollbacks/add_activities.sql
--- ROLLBACK de la migration « add_activities »
+-- drizzle/rollbacks/add_interactions.sql
+-- ROLLBACK de la migration « add_interactions »
 -- ⚠️ CE SCRIPT SUPPRIME DES DONNÉES — vérifier avant d'exécuter
 BEGIN;
-DROP TABLE IF EXISTS "activities";
+DROP TABLE IF EXISTS "interactions";
 COMMIT;
 ```
 
