@@ -1,0 +1,127 @@
+# CLAUDE.md — Contexte du projet
+
+> Ce fichier est la **source unique de vérité**. Chaque session Claude Code doit commencer par :
+> **"Lis CLAUDE.md et les fichiers dans .claude/ pour te rappeler le contexte du projet."**
+
+## 1. Qu'est-ce que ce projet ?
+
+- **Nom du produit** : Plateforme BLM Consulting (nom commercial à définir)
+- **Une phrase** : Plateforme tout-en-un pour coachs et formateurs — CRM, capture de leads, emailing, rendez-vous, formations, réseaux sociaux et blog, organisés autour du contact.
+- **Cible** : Medo (coach, BLM Consulting) et son équipe de 2-3 personnes ; à terme, revente à d'autres coachs et formateurs indépendants (SaaS multi-tenant)
+- **Statut** : `scaffolding` — aucun code applicatif, documentation produit en place
+- **Phase active** : **Phase 1 — CRM** (backlog : `docs/TASKS.md`)
+
+## 2. Documents du projet
+
+| Fichier | Rôle | Fréquence de modification |
+|---|---|---|
+| `docs/PRD.md` | Vision, architecture, contrats entre modules, vocabulaire officiel (§7) | Rare — changement de fond validé |
+| `docs/ROADMAP.md` | Les 7 phases, au niveau épic | Occasionnelle |
+| `docs/TASKS.md` | Backlog **de la phase active** (épics, user stories, tâches, statut ⬜ 🟨 ✅ 🔁) | Fréquente |
+| `docs/JOURNAL.md` | Méthode documentaire + journal de bord de tout écart | À chaque écart |
+| `docs/phases/` | PRD et spécification technique par phase ; backlogs archivés des phases closes | Par phase |
+| `docs/adr/` | Décisions d'architecture (agent `architect`) | À chaque décision |
+| `docs/design/` | Design system — **à produire avant le premier écran** | Rare |
+| `docs/reference/` | Documents historiques, non normatifs | Jamais |
+
+**Règle du journal** : on ne modifie jamais silencieusement un document validé. Tout écart, oubli ou
+amélioration est d'abord consigné dans `docs/JOURNAL.md`, puis le document concerné est mis à jour
+(statut 🔁 dans le backlog plutôt qu'un retour silencieux à ⬜).
+
+## 3. Règles non négociables (issues de `docs/PRD.md`)
+
+- **Multi-tenant dès le premier jour** : toute table métier porte un `workspaceId` — aucune exception.
+  Toute requête est filtrée par le workspace de l'utilisateur (voir `.claude/rules/security.md`)
+- **Le contact est la colonne vertébrale** : tout module de capture écrit dans la même table `contacts`
+  via le même contrat (`POST /api/contacts`, upsert par email)
+- **Toute action sur un contact génère une Activité** dans son historique (changement d'étape, tag, RDV, achat…)
+- **Interface 100 % en français**, structure prête pour l'i18n ; vocabulaire officiel : `docs/PRD.md` §7
+  (ne jamais introduire de terme concurrent)
+- **RGPD** : consentement explicite tracé, désinscription possible à tout moment
+- Les « contacts » ne sont **pas** des utilisateurs de la plateforme — ce sont des données gérées
+
+## 4. Stack technique
+
+| Couche | Techno | Statut |
+|---|---|---|
+| Frontend | Next.js 15+ (App Router, React 19), TypeScript strict, Tailwind CSS v4, shadcn/ui | Acté |
+| Backend | Server Actions + routes API (contrat `POST /api/contacts`), Zod | Acté |
+| Base de données | PostgreSQL — **Prisma** (template) **ou Supabase** (prévu au PRD, avec RLS) | ⚠️ À décider (ADR) |
+| Auth | BetterAuth (template) ou Supabase Auth | ⚠️ Reporté |
+| Emails | Resend + React Email | Phase 3 |
+| Paiements | Stripe | Phase 6 / revente |
+| Tests | Vitest (unitaires) + Playwright (E2E) | Acté |
+| CI/CD | GitHub Actions → Vercel | Acté |
+
+Changer une brique = éditer `.claude/rules/` correspondant, pas réécrire le projet.
+Tant que la décision base de données n'est pas tranchée, ne pas écrire de schéma ni de code d'accès aux données.
+
+## 5. Le workflow
+
+Développement **phase-verrouillée** : une phase est terminée (tous les épics ✅ et critères validés par Medo)
+avant de démarrer la suivante. **Documentation avant code** : PRD + spec technique de phase avant toute implémentation.
+
+| # | Étape | Déclencheur | Sortie |
+|---|---|---|---|
+| 00 | **Docs de phase** | agent `product` | `docs/phases/phase-N-prd.md`, backlog dans `docs/TASKS.md` |
+| 01 | **Architecture** | agent `architect` | ADR dans `docs/adr/`, schéma, spec technique `docs/phases/phase-N-spec-technique.md` |
+| 02 | **Init** | `/init-mvp` | Structure projet (une seule fois) |
+| 03 | **Auth** | `/setup-auth` | Login, register, middleware, création du workspace |
+| 04 | **Épics** | `/new-feature [épic]` (piloté par `docs/TASKS.md`) | Épic complet : UI + API + tests |
+| 05 | **QA** | agent `qa` | Tests + vérification des critères d'acceptation |
+| 06 | **Déploiement** | `/deploy-checklist production` | Checklist + CI/CD validés |
+
+Ordre de la Phase 1 : épic **1.6 Fondations techniques** en premier, puis 1.1 → 1.5.
+Mode plan systématique pour les épics touchant la sécurité (isolation multi-tenant, authentification).
+
+**Règle d'or** : `docs/TASKS.md` est la todo-list vivante. Toute tâche codée y est cochée. Une tâche absente
+n'est pas codée sans être d'abord ajoutée (et signalée) — et consignée dans `docs/JOURNAL.md` si elle révèle un oubli.
+
+**Règle commit** : après chaque tâche cochée, chaque épic terminé, ou chaque phase complétée,
+Claude propose automatiquement un commit via `/commit-ready` (message + fichiers + confirmation obligatoire).
+Ne jamais attendre que l'utilisateur le demande — c'est une préférence explicite (voir `CLAUDE.local.md`).
+
+## 6. Les agents (voir `.claude/agents/`)
+
+- **product** — PRD et backlog de phase à partir de `docs/PRD.md` et `docs/ROADMAP.md`. Ne code jamais.
+- **architect** — schéma de données, ADR, spec technique. Bloque les autres tant qu'il n'a pas validé.
+- **backend** — API, services, auth, intégrations.
+- **frontend** — UI, composants, pages, accessibilité.
+- **devops** — CI/CD, déploiement, infra.
+- **qa** — tests, revue de code, critères d'acceptation.
+
+## 7. Conventions (voir `.claude/rules/`)
+
+- `code-style.md` — formatage, nommage
+- `testing.md` — comment écrire les tests
+- `api-conventions.md` — endpoints, gestion d'erreurs, Server Actions
+- `security.md` — session, appartenance au workspace, validation Zod, secrets (vérifié par `qa`)
+
+## 8. Design
+
+Aucun écran avant `docs/design/design-system.md` (palette de marque, typographie, grille, références :
+Linear, Attio, Notion). Interdits : dégradés violet-bleu génériques, icônes dans des cercles pastel,
+cards identiques à ombre uniforme, emoji comme icônes, disposition « hero centré + 3 colonnes ».
+Ne jamais valider un écran sur la seule lecture du code : regarder le rendu réel.
+
+## 9. Skills toujours actifs (voir `.claude/skills/`)
+
+- `typescript-strict`, `prisma-patterns`, `error-handling` (`stripe-patterns` : à partir de la Phase 6)
+
+## 10. Garde-fous (voir `.claude/hooks/`)
+
+- `pre-commit.sh` — lint + types + format avant chaque commit
+- `pre-tool-call.sh` — bloque (exit 2) `DROP TABLE`, `DELETE FROM`, `prisma migrate reset`, `rm -rf /`, `git push --force`
+- `dependency-guard.sh` — bloque les paquets problématiques et demande confirmation pour les alternatives lourdes
+- `post-tool-call.sh` — rappels contextuels après création de fichiers clés
+
+## 11. Ce que Claude ne doit JAMAIS faire
+
+- Committer sans confirmation explicite (voir `/commit-ready`)
+- Coder une tâche absente de `docs/TASKS.md` sans le signaler
+- Démarrer une phase avant que la précédente soit close
+- Créer une table métier sans `workspaceId`, ou une requête sans filtre de workspace
+- Improviser une décision d'architecture sans passer par l'agent `architect`
+- Modifier `docs/PRD.md` sans demande explicite de l'utilisateur ni entrée dans `docs/JOURNAL.md`
+- Modifier le schéma en base ou lancer une migration sans passer par `/migrate-db` (plan + confirmation + rollback)
+- Installer une dépendance bloquée par `dependency-guard` sans l'accord explicite de l'utilisateur

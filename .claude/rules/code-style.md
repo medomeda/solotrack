@@ -1,0 +1,72 @@
+# Code Style
+
+## Nommage
+- Fichiers composants React : `PascalCase.tsx` (ex: `ContactCard.tsx`)
+- Fichiers utilitaires / logique : `kebab-case.ts` (ex: `format-currency.ts`)
+- Server Actions : verbe + entité, ex: `createContact`, `getUserById`, `deleteWorkspaceMember`
+- Types/Interfaces : `PascalCase`, jamais de préfixe `I` (ex: `Contact`, pas `IContact`)
+- Booléens : préfixe `is/has/can/should` (ex: `isLoading`, `hasAccess`)
+
+## Structure des dossiers
+```
+src/
+  app/
+    (auth)/               # groupe : login, register
+    (dashboard)/          # groupe : pages protégées
+      dashboard/          # page principale avec stat cards
+      [domaine]/          # pages par domaine (contacts, parcours, etiquettes…)
+      layout.tsx          # layout avec sidebar + header
+  server/
+    actions/              # Server Actions par domaine (contacts.ts, pipeline-stages.ts)
+    services/             # logique métier réutilisable
+  lib/
+    db.ts                 # client base de données (Prisma singleton ou Supabase — selon ADR)
+    auth.ts               # config auth côté serveur (fournisseur à décider)
+    auth-client.ts        # client auth (côté navigateur)
+    stripe.ts             # client Stripe (Phase 6)
+    fonts.ts              # polices du design system via next/font (voir docs/design/)
+  components/
+    ui/                   # composants shadcn/ui
+    app-sidebar.tsx       # sidebar principale
+    nav-main.tsx          # menu collapsible par groupe
+    nav-user.tsx          # footer sidebar avec dropdown utilisateur
+    site-header.tsx       # SidebarTrigger + SearchTrigger + ModeToggle
+    site-footer.tsx
+    dynamic-breadcrumbs.tsx
+    command-search.tsx    # palette ⌘K
+    mode-toggle.tsx
+    delete-confirmation-dialog.tsx
+    theme-provider.tsx
+    [domain]/             # composants métier groupés par domaine
+  contexts/               # React contexts (sidebar-context, theme-context…)
+  hooks/                  # hooks custom (use-*-store, use-permissions, use-mobile…)
+```
+
+## Imports
+- Toujours des imports absolus via `@/` (jamais `../../../`)
+- Ordre : externes → internes (`@/lib`) → relatifs → types
+
+## Thème et styles
+- **Tailwind v4** : couleurs définies comme variables CSS oklch dans `globals.css`
+- Pas de couleurs hardcodées dans `tailwind.config.ts` — tout passe par les variables CSS
+- Dark mode : classe `.dark` sur `<html>`, géré par `ThemeProvider` maison + `localStorage`
+- Animations : `tw-animate-css`
+- `cursor-pointer` systématiquement ajouté aux éléments cliquables
+
+## State management
+- **Zustand** pour les données globales partagées entre pages (pas de prop drilling)
+- Stores dans `src/hooks/use-[domaine]-store.ts`
+- Initialisation des stores dans le layout dashboard via `useEffect` → `fetch*()`
+
+## Formulaires
+- **Login / Register** : `useActionState(serverAction, undefined)` — React 19, pas react-hook-form
+- **Formulaires CRUD complexes** : `react-hook-form` + `@hookform/resolvers/zod`
+- Toujours valider avec Zod côté client (feedback immédiat) ET côté serveur (sécurité)
+
+## Règles strictes
+- Pas de `any` — utiliser `unknown` + narrowing, ou générer le type correct
+- Pas de logique métier dans les composants — tout passe par `server/services/`
+- Un composant = un fichier = une responsabilité
+- Commentaires en français ou anglais au choix, mais cohérents dans tout le fichier
+- Jamais de `confirm()` natif — utiliser `DeleteConfirmationDialog` (AlertDialog shadcn)
+- Tables de données : toujours via TanStack Table v8 (`@tanstack/react-table`)

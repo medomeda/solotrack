@@ -1,0 +1,21 @@
+# Dépendances et builds
+node_modules/
+.next/
+out/
+dist/
+coverage/
+playwright-report/
+test-results/
+
+# Environnement (jamais commité)
+.env
+.env.*
+!.env.example
+
+# Fichiers personnels
+CLAUDE.local.md
+.claude/settings.local.json
+
+# Système / éditeur
+.DS_Store
+*.log
