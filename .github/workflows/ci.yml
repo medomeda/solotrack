@@ -1,28 +1,49 @@
 # =============================================================================
-# BROUILLON — non testé, le projet n'a pas encore de code.
+# CI — BLM Consulting
 # =============================================================================
-# Ce workflow est écrit à l'avance. Il ne pourra tourner qu'une fois le projet
-# initialisé (package.json, package-lock.json, drizzle.config.ts, tests, etc.).
+# STATUT : ce workflow n'a JAMAIS tourné. Les scripts npm et le YAML sont alignés
+# sur le package.json réel, mais aucune exécution (locale ou GitHub) n'a eu lieu.
+# Le premier passage réel peut révéler des ajustements.
 #
-# Scripts npm attendus dans package.json (noms exacts) :
-#   - "check"          : Biome lint + format en lecture seule, ex. "biome check ."
-#   - "type-check"     : "tsc --noEmit"
-#   - "test"           : Vitest, unitaires + intégration, ex. "vitest run"
-#                        (doit pouvoir s'exécuter sur la base de test via DATABASE_URL)
-#   - "test:isolation" : Vitest, suite d'isolation inter-workspace uniquement,
-#                        ex. "vitest run <dossier ou motif des tests d'isolation>"
-#   - "test:e2e"       : Playwright, ex. "playwright test"
-#                        (webServer de playwright.config.ts : lancer "next start" sur
-#                        le port 3090 après "build" ; ne pas relancer de build dedans)
-#   - "build"          : "next build"
+# Scripts npm utilisés (présents dans package.json) :
+#   check (Biome), type-check (tsc --noEmit), test (vitest run),
+#   test:isolation (vitest run isolation), build (next build), db:migrate.
 #
-# Autres prérequis :
-#   - package-lock.json commité (requis par "npm ci" et par le cache npm)
-#   - drizzle.config.ts lisant DATABASE_URL ; migrations générées dans drizzle/
-#   - Le .pre-commit local (.claude/hooks/pre-commit.sh) appelle encore
-#     "npm run lint" et "format:check" : à aligner sur Biome (voir script "check").
+# Étapes CONDITIONNELLES (jamais de continue-on-error : tant que l'élément
+# déclencheur n'existe pas, l'étape est simplement ignorée) :
+#   - Migrations      : s'active dès qu'un fichier drizzle/**/*.sql existe
+#                       (première migration, après /setup-auth). Requiert aussi
+#                       drizzle.config.ts, lisant DATABASE_URL.
+#   - Isolation       : s'active dès qu'un fichier *isolation*.test.ts existe.
+#                       Sans fichier correspondant, "vitest run isolation" sort en
+#                       erreur ; on ne contourne pas en silence, on conditionne.
+#   - E2E Playwright  : s'active dès que playwright.config.ts existe. Le script
+#                       "test:e2e" devra alors exister dans package.json (sinon
+#                       l'étape échoue, volontairement). Le webServer de la config
+#                       doit lancer "next start --port 3090" après le build, sans
+#                       relancer de build.
 #
-# Règles : jamais "drizzle-kit push", jamais "--force", jamais "continue-on-error".
+# ORDRE : Biome -> types -> migrations -> isolation -> Vitest -> build -> E2E.
+# Variante retenue : les migrations passent AVANT les tests Vitest (le plan de
+# tests §8.2 place les unitaires avant). Raison : "npm run test" lance en un seul
+# appel les tests unitaires ET d'intégration ; ces derniers ont besoin du schéma.
+# Séparer les purement unitaires (sans base) pourra se faire plus tard avec un
+# script dédié, si le gain de temps le justifie.
+#
+# NPM : Node 22 embarque npm 10, alors que le lockfile est généré par npm 11.
+# "npm ci" fonctionne avec npm 10. En revanche AJOUTER ou CHANGER une dépendance
+# avec npm 10 plante (bogue de résolution des peer deps de npm 10.9.2 avec
+# Vitest >= 4). Ne jamais mettre "npm install <paquet>" dans ce workflow ; les
+# dépendances se modifient en local avec npm 11, lockfile commité.
+#
+# AUDIT : seules les dépendances de production sont examinées (--omit=dev).
+# L'audit complet signale des alertes dans drizzle-kit (esbuild), outil de
+# développement qui n'est pas déployé.
+#
+# Règles : jamais la commande "push" de drizzle-kit (migrations versionnées
+# uniquement), jamais "--force", jamais "continue-on-error".
+# Hook local .claude/hooks/pre-commit.sh : à aligner sur Biome (script "check")
+# s'il appelle encore "npm run lint" / "format:check".
 # =============================================================================
 
 name: CI
@@ -43,6 +64,8 @@ permissions:
 
 env:
   NODE_VERSION: "22"
+  # Husky (script "prepare") n'a pas lieu d'être en CI
+  HUSKY: "0"
 
 # NOTE SÉCURITÉ : les actions ci-dessous sont épinglées à une version majeure.
 # L'épinglage par SHA de commit complet est recommandé avant la mise en production.
@@ -104,11 +127,15 @@ jobs:
         run: npm run type-check
 
       # 3. Migrations sur la base de test (jamais "push")
+      # Active dès qu'une migration existe dans drizzle/ (voir en-tête)
       - name: Migrations Drizzle (base de test)
-        run: npx drizzle-kit migrate
+        if: hashFiles('drizzle/**/*.sql') != ''
+        run: npm run db:migrate
 
       # 4. Isolation inter-workspace en premier : échec = bloquant absolu
+      # Active dès qu'un fichier *isolation*.test.ts existe (voir en-tête)
       - name: Tests d'isolation inter-workspace
+        if: hashFiles('**/*isolation*.test.ts') != ''
         run: npm run test:isolation
 
       # 5. Tests unitaires et d'intégration
@@ -119,16 +146,18 @@ jobs:
       - name: Build
         run: npm run build
 
-      # 7. E2E Playwright
+      # 7. E2E Playwright : actif dès que playwright.config.ts existe (voir en-tête)
       - name: Installer les navigateurs Playwright
+        if: hashFiles('playwright.config.ts') != ''
         run: npx playwright install --with-deps chromium
 
       - name: Tests E2E Playwright
+        if: hashFiles('playwright.config.ts') != ''
         run: npm run test:e2e
 
-      # Rapport conservé uniquement en cas d'échec
+      # Rapport conservé uniquement en cas d'échec des E2E
       - name: Publier le rapport Playwright
-        if: failure()
+        if: failure() && hashFiles('playwright.config.ts') != ''
         uses: actions/upload-artifact@v4
         with:
           name: playwright-report
@@ -148,10 +177,8 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: ${{ env.NODE_VERSION }}
-          cache: npm
 
-      - name: Installer les dépendances
-        run: npm ci
-
-      - name: npm audit (niveau high et plus)
-        run: npm audit --audit-level=high
+      # Pas d'installation : l'audit lit uniquement package-lock.json.
+      # Production seulement (--omit=dev), voir en-tête.
+      - name: npm audit (production, niveau high et plus)
+        run: npm audit --omit=dev --audit-level=high

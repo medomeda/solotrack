@@ -292,3 +292,31 @@ Versions telles qu'écrites dans le `package.json` du template. **Aucune n'a pu 
 | D10 | `reactCompiler` et `removeConsole` | `removeConsole` retiré (il supprimerait aussi les `console.error` des Server Actions) ; `reactCompiler` activé seulement si le build et les tests passent, décision à l'initialisation |
 
 **Éléments du template à retirer avant tout usage** (constatés) : le Google Tag de `layout.tsx`, `vercel.json` (redirection vers le site de l'auteur), `robots.txt` (déclare `ai-train=yes`, à remplacer par un fichier qui refuse tout), les écrans, données et dépendances de démonstration, et l'affichage du mot de passe saisi dans le toast de connexion de démonstration (à confirmer à la lecture du fichier).
+
+## 9. État du portage (init-mvp)
+
+Coquille minimale obtenue le 2026-10-22 : `npm run type-check`, `npm run check` (31 infos de style non bloquantes, tri des classes Tailwind) et `npm run build` passent. Rien n'a été lancé dans un navigateur : le rendu visuel n'est pas vérifié.
+
+**Copie source du template (lecture seule, hors dépôt)** : `/Users/traoreahmed/development/springboot/test-sb/frontend-template-next`
+
+### Fait
+- Routes (URLs en français) : `src/app/(dashboard)/` avec le shell du template (sidebar, en-tête, ⌘J, bascule de thème, préférences) et pages d'attente `/contacts`, `/parcours`, `/parametres/etapes`, `/parametres/etiquettes` ; `/` redirige vers `/contacts` (D9) ; `/non-autorise` et `not-found.tsx` en français.
+- Authentification : une seule variante visuelle, `src/app/(auth)/` aux URLs `/connexion` et `/inscription`, validation Zod côté client en français, **aucun envoi** (le branchement BetterAuth revient à `/setup-auth`). Toast de démonstration, connexion Google (D8), `simple-icons` et « mot de passe oublié » retirés.
+- Navigation : Contacts, Parcours commercial, groupe Paramètres (Étapes, Étiquettes). Lien actif aussi pour les sous-routes (`/contacts/123`). « Quick Create » et « Inbox » retirés de `NavMain`.
+- Supprimés : écrans, données et composants de démonstration, `components/calendar`, `date-range-picker`, `simple-icon`, `styles/flag-icons`, `lib/highlighter`, hooks `use-highlighted-code` et `use-lg`, carte de support, menu de dépôts GitHub, sélecteur de compte, `favicon.ico` de l'auteur, résidus CSS (landing, vue de transition, impression de facture), police `GeistPixelSquare` (le paquet `geist` n'est pas installé).
+- `ui/` : suppression de `calendar`, `carousel`, `chart`, `combobox`, `drawer`, `input-otp`, `message-scroller`, `questionnaire`, `resizable` (paquets absents). `cn` local dans `@/lib/utils` (D3), import remplacé dans 59 fichiers ; `ui/sonner.tsx` lit `resolvedThemeMode` du store de préférences au lieu de `next-themes`.
+- D2 : `LayoutControls` sans choix de preset ni de police.
+- Libellés d'options (`layout.ts`, `theme.ts`) et `formatCurrency` (EUR, `fr-FR`) en français.
+
+### Reste à faire
+- **Preset BLM** (D1) après validation du design system par Medo : `blm.css`, import dans `globals.css`, `@theme inline`, `defaultValue`, régénération de `theme.ts`, retrait des trois presets d'origine (non touchés pour l'instant), élagage du registre de polices (Geist, Geist Mono, Fraunces) et des règles `data-font`.
+- Pages des épics 1.1 (contacts), 1.2 (parcours), 1.4 (Étapes, Étiquettes), états de chargement, vide et erreur, `DeleteConfirmationDialog`, fil d'Ariane éventuel.
+- Authentification : BetterAuth, mot de passe oublié, `NavUser` réel (placeholder « Mon compte » aujourd'hui), déconnexion, `proxy.ts` (`proxy.disabled.ts` inchangé), filtrage de la navigation par rôle.
+- `src/server/server-actions.ts` (restreindre `setValueToCookie` à des clés connues), `robots.txt` (déjà `Disallow: /`), icône et images de partage BLM.
+- Libellés par défaut anglais éventuels dans `src/components/ui/` (non modifiés, règle D3).
+
+### Écarts avec le plan
+- Le raccourci de la palette est **⌘J** (code du template), pas ⌘K.
+- Le groupe Paramètres est un groupe de sidebar avec libellé (deux liens), pas un parent repliable.
+- `favicon.ico` supprimé sans remplaçant ; `GeistPixelSquare` retiré tôt (paquet `geist` absent) alors que l'élagage du registre était prévu à l'étape thème.
+- `lib/data-table-features.ts` conservé (TanStack Table v9), mais sans écran qui l'utilise.

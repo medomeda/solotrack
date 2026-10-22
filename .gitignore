@@ -19,3 +19,9 @@ CLAUDE.local.md
 # Système / éditeur
 .DS_Store
 *.log
+
+# Next.js / TypeScript
+*.tsbuildinfo
+next-env.d.ts
+/build
+.vercel

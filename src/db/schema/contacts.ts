@@ -1,0 +1,61 @@
+import { sql } from "drizzle-orm";
+import { check, foreignKey, index, integer, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
+
+import { CONTACT_TYPES } from "@/db/constants";
+
+import { pipelineStages } from "./pipeline-stages";
+import { sources } from "./sources";
+
+export const contacts = pgTable(
+  "contacts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    // TODO(setup-auth): references organization.id, onDelete cascade
+    workspaceId: uuid("workspace_id").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow()
+      .$onUpdate(() => new Date()),
+    // Normalisé (lower + trim) par le service ; le CHECK est un filet de sécurité
+    email: text("email").notNull(),
+    firstName: text("first_name"),
+    lastName: text("last_name"),
+    phone: text("phone"),
+    type: text("type").notNull().default("prospect"),
+    // Origine : définie à la création, lecture seule ensuite
+    sourceId: uuid("source_id"),
+    pipelineStageId: uuid("pipeline_stage_id"),
+    // Saisie manuelle uniquement
+    leadScore: integer("lead_score").notNull().default(0),
+    // null = consentement inconnu
+    consentAt: timestamp("consent_at", { withTimezone: true }),
+    consentSource: text("consent_source"),
+    notes: text("notes"),
+  },
+  (t) => [
+    unique("contacts_workspace_email_uq").on(t.workspaceId, t.email),
+    // Cible des clés étrangères composites
+    unique("contacts_workspace_id_uq").on(t.workspaceId, t.id),
+    check("contacts_email_normalized_ck", sql`${t.email} = lower(btrim(${t.email}))`),
+    check("contacts_email_not_empty_ck", sql`length(${t.email}) > 0`),
+    check("contacts_type_ck", sql`${t.type} in (${sql.raw(CONTACT_TYPES.map((v) => `'${v}'`).join(", "))})`),
+    check("contacts_lead_score_ck", sql`${t.leadScore} >= 0`),
+    // MATCH SIMPLE : non évaluée si source_id / pipeline_stage_id est null
+    foreignKey({
+      name: "contacts_source_fk",
+      columns: [t.workspaceId, t.sourceId],
+      foreignColumns: [sources.workspaceId, sources.id],
+    }).onDelete("restrict"),
+    foreignKey({
+      name: "contacts_pipeline_stage_fk",
+      columns: [t.workspaceId, t.pipelineStageId],
+      foreignColumns: [pipelineStages.workspaceId, pipelineStages.id],
+    }).onDelete("restrict"),
+    index("contacts_workspace_stage_idx").on(t.workspaceId, t.pipelineStageId),
+    index("contacts_workspace_created_at_idx").on(t.workspaceId, t.createdAt.desc()),
+    index("contacts_workspace_type_idx").on(t.workspaceId, t.type),
+    index("contacts_workspace_source_idx").on(t.workspaceId, t.sourceId),
+    index("contacts_workspace_name_idx").on(t.workspaceId, t.lastName, t.firstName),
+  ],
+);

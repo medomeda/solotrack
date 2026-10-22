@@ -19,7 +19,7 @@ Sa version Next.js classique (Radix) a été examinée en lecture seule. Faits r
   (`reactCompiler: true` dans `next.config.mjs`)
 - shadcn style `radix-nova` (`components.json`), icônes `lucide`, alias `@/components`, `@/lib/utils`, `@/hooks`
 - Biome `^2.6.2` (lint + format), Husky + lint-staged ; aucun ESLint ni Prettier
-- `next-themes`, Zustand, React Hook Form + `@hookform/resolvers`, Zod 4, `@tanstack/react-table` `^9.3.1`,
+- Zustand, React Hook Form + `@hookform/resolvers`, Zod 4, `@tanstack/react-table` `^9.3.1`,
   `@dnd-kit/react` `^0.5.1`, Recharts, Sonner, cmdk, date-fns
 - Licence MIT, « Copyright (c) 2024 Mohammed Arham Khan »
 - Le fichier `src/proxy.disabled.ts` exporte une fonction `proxy(req)` avec un `config.matcher` ; son en-tête indique
@@ -38,7 +38,7 @@ dépendance avec le reste de la stack du projet, et le contenu détaillé de cha
 | Framework | **Next.js 16** (exigé par le template ; les docs du projet disaient « 15+ »), React 19, Tailwind CSS v4 |
 | Composants | shadcn, style **`radix-nova`** (Radix UI) |
 | Lint + format | **Biome** à la place d'ESLint + Prettier |
-| Thème | `next-themes` (fourni par le template) |
+| Thème | Store de préférences du template (Zustand + script de démarrage) ; `next-themes` n'est pas utilisé |
 | Tableaux | `@tanstack/react-table` **v9** (version du template) |
 | Glisser-déposer (Kanban) | `@dnd-kit/react` (version du template) |
 | Scripts à ajouter | `type-check` (`tsc --noEmit`), `format:check`, scripts de tests Vitest et Playwright |
@@ -72,7 +72,7 @@ Interface en français : `lang="fr"` (le template a `lang="en"` dans `src/app/la
 
 - `middleware` → `proxy` (`CLAUDE.md`, `security.md`, `testing.md`, `/setup-auth`, agent `backend`) ; mention de Next.js 16
   à la place de « 15+ »
-- `code-style.md` : TanStack Table **v8 → v9** ; `ThemeProvider` maison → `next-themes` ; arborescence alignée sur celle
+- `code-style.md` : TanStack Table **v8 → v9** ; `ThemeProvider` maison → store de préférences du template ; arborescence alignée sur celle
   du template élagué
 - Spécification technique : `@dnd-kit/core` → `@dnd-kit/react`
 - Biome à la place d'ESLint + Prettier : `.claude/hooks/pre-commit.sh`, `settings.json`, `CLAUDE.md` §7, règles de style ;

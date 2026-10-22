@@ -52,7 +52,7 @@ src/
 ## Thème et styles
 - **Tailwind v4** : couleurs définies comme variables CSS oklch dans `globals.css`
 - Pas de couleurs hardcodées dans `tailwind.config.ts` — tout passe par les variables CSS
-- Dark mode : classe `.dark` sur `<html>`, géré par `next-themes` (fourni par le template Studio Admin, ADR 002) ; préférences d'affichage en `localStorage`
+- Dark mode : classe `.dark` sur `<html>`, géré par le store de préférences du template Studio Admin (Zustand + script de démarrage `ThemeBootScript`, ADR 002) ; `next-themes` n'est pas utilisé
 - Animations : `tw-animate-css`
 - `cursor-pointer` systématiquement ajouté aux éléments cliquables
 

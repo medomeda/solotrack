@@ -10,7 +10,7 @@
 
 | Tâche | Statut |
 |---|---|
-| Création du schéma Drizzle (workspaces et membres via le plugin *organization* de BetterAuth ; contacts, sources, tags, contact_tags, pipeline_stages, interactions) | ⬜ |
+| Création du schéma Drizzle (workspaces et membres via le plugin *organization* de BetterAuth ; contacts, sources, tags, contact_tags, pipeline_stages, interactions) | 🟨 |
 | Filtre `workspaceId` obligatoire sur toutes les requêtes + test d'isolation inter-workspace (RLS PostgreSQL ajouté dans un second temps, ADR 001) | ⬜ |
 | Authentification (connexion, création de compte) | ⬜ |
 | Création automatique d'un workspace à la première connexion | ⬜ |
@@ -18,7 +18,7 @@
 | Création automatique des 3 étiquettes par défaut | ⬜ |
 | Création automatique de l'origine par défaut « Saisie manuelle » | ⬜ |
 | Endpoint `POST /api/contacts` (upsert par email) — point de contrat pour les phases futures | ⬜ |
-| Reprise du template Studio Admin : élagage, passage en français, retrait du Google Tag, de `vercel.json` et du `robots.txt` d'origine (ADR 002) | ⬜ |
+| Reprise du template Studio Admin : élagage, passage en français, retrait du Google Tag, de `vercel.json` et du `robots.txt` d'origine (ADR 002) | ✅ |
 
 **Critère de fin d'épic :** un utilisateur peut se connecter, obtenir un workspace fonctionnel avec ses valeurs par défaut, sans erreur de sécurité inter-workspace.
 
@@ -115,7 +115,7 @@
 
 | Épic | Statut global |
 |---|---|
-| 1.6 Fondations techniques | ⬜ |
+| 1.6 Fondations techniques | 🟨 |
 | 1.1 Gestion des contacts | ⬜ |
 | 1.2 Parcours commercial | ⬜ |
 | 1.3 Import / export | ⬜ |

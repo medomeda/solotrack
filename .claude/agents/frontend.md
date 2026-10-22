@@ -20,7 +20,7 @@ Agent `architect` (types de données) et agent `backend` (Server Actions disponi
 ## Base de l'interface : template « Studio Admin » (ADR 002)
 
 Le projet repart du template Studio Admin (version Next.js 16, shadcn `radix-nova`), copié puis élagué. Il fournit le shell du
-dashboard (sidebar, en-tête, fil d'Ariane, palette ⌘K, bascule clair/sombre avec `next-themes`, préférences de mise en page),
+dashboard (sidebar, en-tête, fil d'Ariane, palette ⌘K, bascule clair/sombre via le store de préférences, préférences de mise en page),
 les composants `src/components/ui/`, des thèmes (presets), des tableaux de données, un Kanban et des écrans d'authentification.
 
 - **Inventaire garder / adapter / supprimer et ordre de portage** : `docs/design/plan-portage-template.md`
