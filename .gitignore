@@ -25,3 +25,6 @@ CLAUDE.local.md
 next-env.d.ts
 /build
 .vercel
+
+# Résultats Vitest
+.vitest/

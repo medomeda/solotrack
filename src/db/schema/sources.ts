@@ -3,13 +3,16 @@ import { check, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-co
 
 import { SOURCE_TYPES } from "@/db/constants";
 
+import { organization } from "./auth";
+
 // Origines des contacts (import, formulaires, phases futures)
 export const sources = pgTable(
   "sources",
   {
     id: uuid("id").primaryKey().defaultRandom(),
-    // TODO(setup-auth): references organization.id, onDelete cascade
-    workspaceId: uuid("workspace_id").notNull(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     name: text("name").notNull(),
     type: text("type").notNull(),

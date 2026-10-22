@@ -3,6 +3,7 @@ import { check, foreignKey, index, integer, pgTable, text, timestamp, unique, uu
 
 import { CONTACT_TYPES } from "@/db/constants";
 
+import { organization } from "./auth";
 import { pipelineStages } from "./pipeline-stages";
 import { sources } from "./sources";
 
@@ -10,8 +11,9 @@ export const contacts = pgTable(
   "contacts",
   {
     id: uuid("id").primaryKey().defaultRandom(),
-    // TODO(setup-auth): references organization.id, onDelete cascade
-    workspaceId: uuid("workspace_id").notNull(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true })
       .notNull()

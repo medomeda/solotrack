@@ -12,6 +12,8 @@ export const metadata: Metadata = {
 };
 
 export default function ConnexionPage() {
+  const isSignupOpen = process.env.AUTH_SIGNUP_ENABLED === "true";
+
   return (
     <>
       <div className="mx-auto flex w-full flex-col justify-center space-y-8 sm:w-[350px]">
@@ -22,14 +24,16 @@ export default function ConnexionPage() {
         <LoginForm />
       </div>
 
-      <div className="absolute top-5 flex w-full justify-end px-10">
-        <div className="text-muted-foreground text-sm">
-          Pas encore de compte ?{" "}
-          <Link prefetch={false} className="cursor-pointer text-foreground" href="/inscription">
-            Créer un compte
-          </Link>
+      {isSignupOpen && (
+        <div className="absolute top-5 flex w-full justify-end px-10">
+          <div className="text-muted-foreground text-sm">
+            Pas encore de compte ?{" "}
+            <Link prefetch={false} className="cursor-pointer text-foreground" href="/inscription">
+              S'inscrire
+            </Link>
+          </div>
         </div>
-      </div>
+      )}
 
       <div className="absolute bottom-5 flex w-full justify-between px-10">
         <div className="text-sm">{APP_CONFIG.copyright}</div>

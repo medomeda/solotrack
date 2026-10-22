@@ -3,13 +3,16 @@ import { check, index, integer, pgTable, text, timestamp, unique, uuid } from "d
 
 import { HEX_COLOR_REGEX } from "@/db/constants";
 
+import { organization } from "./auth";
+
 // Étapes du parcours commercial, personnalisables par workspace
 export const pipelineStages = pgTable(
   "pipeline_stages",
   {
     id: uuid("id").primaryKey().defaultRandom(),
-    // TODO(setup-auth): references organization.id, onDelete cascade
-    workspaceId: uuid("workspace_id").notNull(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true })
       .notNull()
@@ -25,6 +28,6 @@ export const pipelineStages = pgTable(
     // Cible des clés étrangères composites
     unique("pipeline_stages_workspace_id_uq").on(t.workspaceId, t.id),
     index("pipeline_stages_workspace_position_idx").on(t.workspaceId, t.position),
-    check("pipeline_stages_color_ck", sql`${t.color} ~ ${HEX_COLOR_REGEX}`),
+    check("pipeline_stages_color_ck", sql`${t.color} ~ ${sql.raw(`'${HEX_COLOR_REGEX}'`)}`),
   ],
 );

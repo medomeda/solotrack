@@ -12,14 +12,27 @@ export const metadata: Metadata = {
 };
 
 export default function InscriptionPage() {
+  const isSignupOpen = process.env.AUTH_SIGNUP_ENABLED === "true";
+
   return (
     <>
       <div className="mx-auto flex w-full flex-col justify-center space-y-8 sm:w-[350px]">
-        <div className="space-y-2 text-center">
-          <h1 className="font-medium text-3xl">Créer votre compte</h1>
-          <p className="text-muted-foreground text-sm">Renseignez vos informations pour vous inscrire.</p>
-        </div>
-        <RegisterForm />
+        {isSignupOpen ? (
+          <>
+            <div className="space-y-2 text-center">
+              <h1 className="font-medium text-3xl">Créer votre compte</h1>
+              <p className="text-muted-foreground text-sm">Renseignez vos informations pour vous inscrire.</p>
+            </div>
+            <RegisterForm />
+          </>
+        ) : (
+          <div className="space-y-2 text-center">
+            <h1 className="font-medium text-3xl">Les inscriptions sont fermées</h1>
+            <p className="text-muted-foreground text-sm">
+              La création de compte n'est pas ouverte pour le moment. Si vous avez déjà un compte, connectez-vous.
+            </p>
+          </div>
+        )}
       </div>
 
       <div className="absolute top-5 flex w-full justify-end px-10">

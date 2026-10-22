@@ -1,3 +1,4 @@
+export * from "./auth";
 export * from "./contact-tags";
 export * from "./contacts";
 export * from "./interactions";

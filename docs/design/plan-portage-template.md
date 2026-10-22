@@ -320,3 +320,18 @@ Coquille minimale obtenue le 2026-10-22 : `npm run type-check`, `npm run check` 
 - Le groupe Paramètres est un groupe de sidebar avec libellé (deux liens), pas un parent repliable.
 - `favicon.ico` supprimé sans remplaçant ; `GeistPixelSquare` retiré tôt (paquet `geist` absent) alors que l'élagage du registre était prévu à l'étape thème.
 - `lib/data-table-features.ts` conservé (TanStack Table v9), mais sans écran qui l'utilise.
+
+## 10. Authentification branchée (setup-auth)
+
+### Fait
+- `/connexion` : `authClient.signIn.email`, validation Zod en français, bouton désactivé avec indicateur pendant l'envoi, message unique « E-mail ou mot de passe incorrect » (jamais le texte du serveur), message distinct seulement pour la limitation de débit (429). Redirection vers `/contacts`. Case « Rester connecté » retirée (non branchée).
+- `/inscription` : nom, e-mail, mot de passe (12 à 128 caractères) et confirmation, `authClient.signUp.email`. Server Component qui lit `AUTH_SIGNUP_ENABLED` : sans `"true"`, message « Les inscriptions sont fermées » sans formulaire ; le lien « S'inscrire » de `/connexion` est alors masqué.
+- `NavUser` affiche le nom et l'e-mail réels et déconnecte (`authClient.signOut`, puis `/connexion`). Le layout `(dashboard)` appelle `getWorkspaceContext()` puis `auth.api.getSession`, redirige vers `/connexion` si l'un échoue et ne transmet que `{ name, email }`.
+- Messages centralisés dans `src/app/(auth)/_components/auth-errors.ts`.
+
+### À vérifier à l'exécution (base et navigateur requis)
+- Inscription, connexion, déconnexion de bout en bout ; redirection vers `/contacts` et rafraîchissement de la session.
+- Statut HTTP réellement renvoyé par BetterAuth (429 limitation, 403 inscription fermée) : les messages en dépendent.
+- Comportement avec `AUTH_SIGNUP_ENABLED=false` (page et appel direct à l'API).
+- Rendu visuel de l'alerte d'erreur, focus et lecture par lecteur d'écran, affichage à 375 px.
+- Lien « Compte » du menu utilisateur retiré (aucune page de compte en Phase 1).

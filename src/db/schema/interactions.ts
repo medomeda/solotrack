@@ -3,6 +3,7 @@ import { check, foreignKey, index, jsonb, pgTable, text, timestamp, uuid } from 
 
 import { INTERACTION_TYPES } from "@/db/constants";
 
+import { organization, user } from "./auth";
 import { contacts } from "./contacts";
 
 // Activités : historique des interactions avec un contact
@@ -10,16 +11,16 @@ export const interactions = pgTable(
   "interactions",
   {
     id: uuid("id").primaryKey().defaultRandom(),
-    // TODO(setup-auth): references organization.id, onDelete cascade
-    workspaceId: uuid("workspace_id").notNull(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     contactId: uuid("contact_id").notNull(),
     type: text("type").notNull(),
     content: text("content"),
     metadata: jsonb("metadata").$type<Record<string, unknown>>(),
     // Nullable : actions système (import, API externe)
-    // TODO(setup-auth): references user.id, onDelete set null
-    createdBy: uuid("created_by"),
+    createdBy: uuid("created_by").references(() => user.id, { onDelete: "set null" }),
   },
   (t) => [
     check("interactions_type_ck", sql`${t.type} in (${sql.raw(INTERACTION_TYPES.map((v) => `'${v}'`).join(", "))})`),

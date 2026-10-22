@@ -79,6 +79,8 @@ jobs:
     # Identifiants de TEST uniquement, sans valeur réelle, propres à ce workflow.
     env:
       DATABASE_URL: postgresql://blm_test:blm_test_password@localhost:5432/blm_test
+      # Lue par src/test/setup.ts : le garde-fou exige un nom de base blm_test ou *_test.
+      DATABASE_URL_TEST: postgresql://blm_test:blm_test_password@localhost:5432/blm_test
       # Valeurs factices pour BetterAuth en CI (aucun secret réel).
       BETTER_AUTH_SECRET: ci-only-secret-not-used-anywhere-else-0123456789
       BETTER_AUTH_URL: http://localhost:3090

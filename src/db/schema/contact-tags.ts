@@ -1,5 +1,6 @@
 import { foreignKey, index, pgTable, primaryKey, timestamp, uuid } from "drizzle-orm/pg-core";
 
+import { organization } from "./auth";
 import { contacts } from "./contacts";
 import { tags } from "./tags";
 
@@ -7,8 +8,9 @@ import { tags } from "./tags";
 export const contactTags = pgTable(
   "contact_tags",
   {
-    // TODO(setup-auth): references organization.id, onDelete cascade
-    workspaceId: uuid("workspace_id").notNull(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
     contactId: uuid("contact_id").notNull(),
     tagId: uuid("tag_id").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),

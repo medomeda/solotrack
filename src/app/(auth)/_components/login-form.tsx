@@ -1,37 +1,61 @@
 "use client";
 
+import { useState } from "react";
+
+import { useRouter } from "next/navigation";
+
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Controller, useForm } from "react-hook-form";
 import { z } from "zod";
 
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
-import { Field, FieldContent, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { Spinner } from "@/components/ui/spinner";
+import { authClient } from "@/lib/auth-client";
+
+import { getLoginErrorMessage, UNEXPECTED_ERROR_MESSAGE } from "./auth-errors";
 
 const formSchema = z.object({
   email: z.email({ message: "Saisissez une adresse e-mail valide." }),
-  password: z.string().min(6, { message: "Le mot de passe doit contenir au moins 6 caractères." }),
-  remember: z.boolean().optional(),
+  password: z.string().min(1, { message: "Saisissez votre mot de passe." }),
 });
 
-// Pas d'envoi pour l'instant : /setup-auth branchera BetterAuth (action serveur).
-function onSubmit(_data: z.infer<typeof formSchema>) {
-  return undefined;
-}
+type LoginValues = z.infer<typeof formSchema>;
 
 export function LoginForm() {
-  const form = useForm<z.infer<typeof formSchema>>({
+  const router = useRouter();
+  const [formError, setFormError] = useState<string | null>(null);
+  const form = useForm<LoginValues>({
     resolver: zodResolver(formSchema),
-    defaultValues: {
-      email: "",
-      password: "",
-      remember: false,
-    },
+    defaultValues: { email: "", password: "" },
   });
+  const isSubmitting = form.formState.isSubmitting;
+
+  async function onSubmit(values: LoginValues) {
+    setFormError(null);
+    try {
+      const { error } = await authClient.signIn.email({ email: values.email, password: values.password });
+      if (error) {
+        setFormError(getLoginErrorMessage(error));
+        form.resetField("password");
+        return;
+      }
+      router.push("/contacts");
+      router.refresh();
+    } catch {
+      setFormError(UNEXPECTED_ERROR_MESSAGE);
+    }
+  }
 
   return (
-    <form noValidate onSubmit={form.handleSubmit(onSubmit)} className="flex flex-col gap-4">
+    <form noValidate onSubmit={form.handleSubmit(onSubmit)} className="flex flex-col gap-4" aria-busy={isSubmitting}>
+      {formError && (
+        <Alert variant="destructive" role="alert">
+          <AlertDescription>{formError}</AlertDescription>
+        </Alert>
+      )}
       <FieldGroup className="gap-4">
         <Controller
           control={form.control}
@@ -46,8 +70,9 @@ export function LoginForm() {
                 placeholder="vous@exemple.fr"
                 autoComplete="email"
                 aria-invalid={fieldState.invalid}
+                aria-describedby={fieldState.invalid ? "login-email-error" : undefined}
               />
-              {fieldState.invalid && <FieldError errors={[fieldState.error]} />}
+              {fieldState.invalid && <FieldError id="login-email-error" errors={[fieldState.error]} />}
             </Field>
           )}
         />
@@ -61,38 +86,18 @@ export function LoginForm() {
                 {...field}
                 id="login-password"
                 type="password"
-                placeholder="••••••••"
                 autoComplete="current-password"
                 aria-invalid={fieldState.invalid}
+                aria-describedby={fieldState.invalid ? "login-password-error" : undefined}
               />
-              {fieldState.invalid && <FieldError errors={[fieldState.error]} />}
-            </Field>
-          )}
-        />
-        <Controller
-          control={form.control}
-          name="remember"
-          render={({ field, fieldState }) => (
-            <Field orientation="horizontal" data-invalid={fieldState.invalid}>
-              <Checkbox
-                id="login-remember"
-                name={field.name}
-                checked={field.value}
-                onCheckedChange={(checked) => field.onChange(Boolean(checked))}
-                aria-invalid={fieldState.invalid}
-              />
-              <FieldContent>
-                <FieldLabel htmlFor="login-remember" className="font-normal">
-                  Rester connecté pendant 30 jours
-                </FieldLabel>
-                {fieldState.invalid && <FieldError errors={[fieldState.error]} />}
-              </FieldContent>
+              {fieldState.invalid && <FieldError id="login-password-error" errors={[fieldState.error]} />}
             </Field>
           )}
         />
       </FieldGroup>
-      <Button className="w-full cursor-pointer" type="submit">
-        Se connecter
+      <Button className="w-full cursor-pointer" type="submit" disabled={isSubmitting}>
+        {isSubmitting && <Spinner />}
+        {isSubmitting ? "Connexion en cours…" : "Se connecter"}
       </Button>
     </form>
   );

@@ -10,13 +10,13 @@
 
 | Tâche | Statut |
 |---|---|
-| Création du schéma Drizzle (workspaces et membres via le plugin *organization* de BetterAuth ; contacts, sources, tags, contact_tags, pipeline_stages, interactions) | 🟨 |
+| Création du schéma Drizzle (workspaces et membres via le plugin *organization* de BetterAuth ; contacts, sources, tags, contact_tags, pipeline_stages, interactions) | ✅ |
 | Filtre `workspaceId` obligatoire sur toutes les requêtes + test d'isolation inter-workspace (RLS PostgreSQL ajouté dans un second temps, ADR 001) | ⬜ |
-| Authentification (connexion, création de compte) | ⬜ |
-| Création automatique d'un workspace à la première connexion | ⬜ |
-| Création automatique des 5 étapes de pipeline par défaut | ⬜ |
-| Création automatique des 3 étiquettes par défaut | ⬜ |
-| Création automatique de l'origine par défaut « Saisie manuelle » | ⬜ |
+| Authentification (connexion, création de compte) | ✅ |
+| Création automatique d'un workspace à la première connexion | ✅ |
+| Création automatique des 5 étapes de pipeline par défaut | ✅ |
+| Création automatique des 3 étiquettes par défaut | ✅ |
+| Création automatique de l'origine par défaut « Saisie manuelle » | ✅ |
 | Endpoint `POST /api/contacts` (upsert par email) — point de contrat pour les phases futures | ⬜ |
 | Reprise du template Studio Admin : élagage, passage en français, retrait du Google Tag, de `vercel.json` et du `robots.txt` d'origine (ADR 002) | ✅ |
 
