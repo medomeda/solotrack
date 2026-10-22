@@ -42,6 +42,13 @@ Cette discipline évite deux écueils : oublier pourquoi quelque chose a changé
 | 2026-10-22 | Phase 1 | PRD central §8 : toute action sur un contact génère une Activité ; PRD Phase 1 §3.6 : 3 types seulement (changement de type et étiquettes exclus) | PRD Phase 1 suivi en Phase 1 ; types supplémentaires à ajouter par migration du CHECK avant la Phase 3 | 🟨 Ouvert |
 | 2026-10-22 | Transverse | Design system et plan de tests de la Phase 1 produits par les agents `frontend` et `qa` | `docs/design/design-system.md` : proposition à valider par Medo (5 questions ouvertes). `docs/phases/phase-1-plan-de-tests.md` : 25 questions ouvertes en §9 | 🟨 Ouvert |
 
+| 2026-10-22 | Transverse | Choix d'une base frontend : template « Studio Admin » (versions Next.js, TanStack Start, Base UI, React Aria) | ADR 002 : version Next.js 16 + Radix (`radix-nova`) + Biome, copiée puis élaguée. TanStack Start écarté (changerait le modèle Server Actions) | ✅ Clos |
+| 2026-10-22 | Transverse | Règles écrites pour Next.js 15, `middleware`, TanStack Table v8, `ThemeProvider` maison, ESLint/Prettier | Mises à jour : Next.js 16, `proxy`, Table v9, `next-themes`, Biome, `@dnd-kit/react`, `pre-commit.sh` ; agent `frontend` recentré sur le template | ✅ Clos |
+| 2026-10-22 | Transverse | Le template contient un Google Tag à l'identifiant de l'auteur, un `vercel.json` redirigeant vers son site et un `robots.txt` `ai-train=yes` | À retirer lors du portage (tâche ajoutée à l'épic 1.6) | 🟨 Ouvert |
+| 2026-10-22 | Transverse | Dix décisions de portage (thème BLM, `cn`, Table v9, Husky, Papa Parse, pas de connexion Google en Phase 1, page d'arrivée `/contacts`, `reactCompiler`/`removeConsole`) | Validées, détail dans `docs/design/plan-portage-template.md` §8 | ✅ Clos |
+| 2026-10-22 | Phase 1 | Le Kanban du template n'a pas d'alternative clavier ; son tableau trie, filtre et pagine côté client alors que la spec le veut côté serveur | Tâche d'alternative clavier ajoutée à l'épic 1.2 ; le tri, filtre et la pagination serveur restent à implémenter (spec §5) | 🟨 Ouvert |
+| 2026-10-22 | Transverse | Brouillon de CI (`.github/workflows/ci.yml`) non testé, scripts npm inexistants ; le plan de tests (§8.2) place les tests unitaires avant les migrations, le brouillon après | À trancher et à valider quand le projet aura son `package.json` | 🟨 Ouvert |
+
 *(Ajouter une nouvelle ligne à chaque écart constaté, dans l'ordre chronologique.)*
 
 ## Rappel des principes de méthode déjà actés

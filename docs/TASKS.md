@@ -18,6 +18,7 @@
 | Création automatique des 3 étiquettes par défaut | ⬜ |
 | Création automatique de l'origine par défaut « Saisie manuelle » | ⬜ |
 | Endpoint `POST /api/contacts` (upsert par email) — point de contrat pour les phases futures | ⬜ |
+| Reprise du template Studio Admin : élagage, passage en français, retrait du Google Tag, de `vercel.json` et du `robots.txt` d'origine (ADR 002) | ⬜ |
 
 **Critère de fin d'épic :** un utilisateur peut se connecter, obtenir un workspace fonctionnel avec ses valeurs par défaut, sans erreur de sécurité inter-workspace.
 
@@ -49,6 +50,7 @@
 | | Carte contact : nom, origine, étiquettes en pastilles | ⬜ |
 | | Compteur de contacts par colonne | ⬜ |
 | En tant qu'admin, je veux faire progresser un contact par glisser-déposer | Drag & drop fonctionnel entre colonnes | ⬜ |
+| | Alternative clavier au glisser-déposer (changer l'étape sans souris) | ⬜ |
 | | Mise à jour de `pipeline_stage_id` du contact | ⬜ |
 | | Création automatique d'une Activité "changement d'étape" | ⬜ |
 | En tant qu'admin, je veux configurer mes étapes | Écran de gestion des étapes (créer, renommer, réordonner, couleur) | ⬜ |

@@ -250,7 +250,7 @@ Ordre de chaque Server Action (`.claude/rules/security.md`) : session et context
 ### Dépendances à valider via `dependency-guard` (aucune n'est installée par cette spec)
 
 - Bibliothèque de parsing CSV côté client (ex. Papa Parse), à défaut un parseur maison
-- Bibliothèque de glisser-déposer pour le Kanban (ex. `@dnd-kit/core`)
+- Bibliothèque de glisser-déposer pour le Kanban (le template fournit `@dnd-kit/react`)
 - Si absentes du projet au moment de l'implémentation : `@tanstack/react-table`, `zustand`, `react-hook-form` + `@hookform/resolvers` (imposés par `.claude/rules/code-style.md`)
 
 ## 6. Routes et Server Actions
@@ -297,7 +297,7 @@ URLs en français ; dossiers sous `src/app/(dashboard)/` :
 - `parametres/etapes/page.tsx` → `/parametres/etapes` — configuration des Étapes
 - `parametres/etiquettes/page.tsx` → `/parametres/etiquettes` — gestion des Étiquettes
 
-Pages et layouts en Server Components pour la lecture ; composants clients pour le Kanban, l'import et les éditions en ligne. Le middleware protège tout le dashboard (utilisateur non connecté redirigé). Suppression d'un contact : `DeleteConfirmationDialog` (jamais de `confirm()` natif).
+Pages et layouts en Server Components pour la lecture ; composants clients pour le Kanban, l'import et les éditions en ligne. Le proxy (ex-middleware, Next.js 16) protège tout le dashboard (utilisateur non connecté redirigé). Suppression d'un contact : `DeleteConfirmationDialog` (jamais de `confirm()` natif).
 
 ## 8. Critères de fin de phase (Definition of Done)
 
@@ -348,7 +348,7 @@ Pages et layouts en Server Components pour la lecture ; composants clients pour 
 18. Import : traitement serveur d'un CSV uploadé remplacé par parsing client + lots de ~500 lignes en Server Actions (limite de 1 Mo, barre de progression), `onConflictDoNothing` en transaction, rapport cumulé ; création d'une ligne `sources` `manual_import` datée par import (PRD §3.2).
 19. URLs en français : `/contacts/pipeline` devient `/parcours`, `/settings/pipeline` devient `/parametres/etapes`, `/settings/tags` devient `/parametres/etiquettes`.
 20. Critère « RLS actives sur Supabase » remplacé par : filtre `workspaceId` partout + test d'isolation vert + migrations Drizzle appliquées avec rollback manuel présent.
-21. Version de framework : l'original visait Next.js 14 ; la version est désormais celle du projet (stack du `CLAUDE.md`, à confirmer à l'initialisation).
+21. Version de framework : l'original visait Next.js 14 ; la version est désormais Next.js 16 (ADR 002, template Studio Admin).
 22. Ajout de l'épic 1.6 au périmètre technique : provisionnement automatique du workspace, des 5 étapes et des 3 étiquettes (PRD §3.1), absent de l'original.
 23. Ajout du Score à la fiche contact (PRD Phase 1 §3.6, modifié le 22/10/2026 — voir `docs/JOURNAL.md`).
 24. Origine par défaut `manual_entry` (« Saisie manuelle ») pour les créations manuelles, provisionnée avec le workspace.

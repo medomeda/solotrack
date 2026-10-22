@@ -1,0 +1,157 @@
+# =============================================================================
+# BROUILLON — non testé, le projet n'a pas encore de code.
+# =============================================================================
+# Ce workflow est écrit à l'avance. Il ne pourra tourner qu'une fois le projet
+# initialisé (package.json, package-lock.json, drizzle.config.ts, tests, etc.).
+#
+# Scripts npm attendus dans package.json (noms exacts) :
+#   - "check"          : Biome lint + format en lecture seule, ex. "biome check ."
+#   - "type-check"     : "tsc --noEmit"
+#   - "test"           : Vitest, unitaires + intégration, ex. "vitest run"
+#                        (doit pouvoir s'exécuter sur la base de test via DATABASE_URL)
+#   - "test:isolation" : Vitest, suite d'isolation inter-workspace uniquement,
+#                        ex. "vitest run <dossier ou motif des tests d'isolation>"
+#   - "test:e2e"       : Playwright, ex. "playwright test"
+#                        (webServer de playwright.config.ts : lancer "next start" sur
+#                        le port 3090 après "build" ; ne pas relancer de build dedans)
+#   - "build"          : "next build"
+#
+# Autres prérequis :
+#   - package-lock.json commité (requis par "npm ci" et par le cache npm)
+#   - drizzle.config.ts lisant DATABASE_URL ; migrations générées dans drizzle/
+#   - Le .pre-commit local (.claude/hooks/pre-commit.sh) appelle encore
+#     "npm run lint" et "format:check" : à aligner sur Biome (voir script "check").
+#
+# Règles : jamais "drizzle-kit push", jamais "--force", jamais "continue-on-error".
+# =============================================================================
+
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# Annule les exécutions obsolètes d'une même branche / PR
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+# Permissions minimales
+permissions:
+  contents: read
+
+env:
+  NODE_VERSION: "22"
+
+# NOTE SÉCURITÉ : les actions ci-dessous sont épinglées à une version majeure.
+# L'épinglage par SHA de commit complet est recommandé avant la mise en production.
+
+jobs:
+  verify:
+    name: Qualité, tests et build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    # Identifiants de TEST uniquement, sans valeur réelle, propres à ce workflow.
+    env:
+      DATABASE_URL: postgresql://blm_test:blm_test_password@localhost:5432/blm_test
+      # Valeurs factices pour BetterAuth en CI (aucun secret réel).
+      BETTER_AUTH_SECRET: ci-only-secret-not-used-anywhere-else-0123456789
+      BETTER_AUTH_URL: http://localhost:3090
+      CI: "true"
+      # Secrets réels (OAuth Google, Resend, Stripe) : NON utilisés en CI.
+      # Si un jour nécessaire, les déclarer dans Settings > Secrets and variables >
+      # Actions du dépôt, puis les injecter sur l'étape concernée uniquement :
+      #   env:
+      #     RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+      # Ne jamais les écrire en clair ici, ni les exposer aux PR issues de forks.
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: blm_test
+          POSTGRES_PASSWORD: blm_test_password
+          POSTGRES_DB: blm_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U blm_test -d blm_test"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+
+    steps:
+      - name: Récupérer le code
+        uses: actions/checkout@v4
+
+      - name: Installer Node.js ${{ env.NODE_VERSION }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      - name: Installer les dépendances
+        run: npm ci
+
+      # 1. Lint + format (Biome), arrêt si échec
+      - name: Biome (lint + format)
+        run: npm run check
+
+      # 2. Types, arrêt si échec : le build ci-dessous n'est jamais atteint
+      - name: Vérification des types
+        run: npm run type-check
+
+      # 3. Migrations sur la base de test (jamais "push")
+      - name: Migrations Drizzle (base de test)
+        run: npx drizzle-kit migrate
+
+      # 4. Isolation inter-workspace en premier : échec = bloquant absolu
+      - name: Tests d'isolation inter-workspace
+        run: npm run test:isolation
+
+      # 5. Tests unitaires et d'intégration
+      - name: Tests Vitest (unitaires + intégration)
+        run: npm run test
+
+      # 6. Build de production (échoue si les types ou le build échouent)
+      - name: Build
+        run: npm run build
+
+      # 7. E2E Playwright
+      - name: Installer les navigateurs Playwright
+        run: npx playwright install --with-deps chromium
+
+      - name: Tests E2E Playwright
+        run: npm run test:e2e
+
+      # Rapport conservé uniquement en cas d'échec
+      - name: Publier le rapport Playwright
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: playwright-report/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  audit:
+    name: Audit des dépendances
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Récupérer le code
+        uses: actions/checkout@v4
+
+      - name: Installer Node.js ${{ env.NODE_VERSION }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      - name: Installer les dépendances
+        run: npm ci
+
+      - name: npm audit (niveau high et plus)
+        run: npm audit --audit-level=high

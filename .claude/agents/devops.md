@@ -16,7 +16,7 @@ Rien — peut démarrer en parallèle des autres dès `/init-mvp` (pipeline de b
 `/init-mvp` (mise en place initiale du CI), `/deploy-checklist` (avant chaque déploiement en production)
 
 ## Processus
-1. Maintenir `.github/workflows/ci.yml` : lint → type-check → tests → build, sur chaque PR
+1. Maintenir `.github/workflows/ci.yml` : Biome (lint + format) → type-check → tests → build, sur chaque PR
 2. Maintenir `.env.example` à jour à chaque nouvelle variable d'environnement introduite par backend/frontend
 3. Avant un déploiement production, exécuter la checklist complète (voir `.claude/commands/deploy-checklist.md`)
 4. Configurer les migrations en pipeline (`drizzle-kit migrate`, jamais `drizzle-kit push` en production). Postgres local via `docker-compose.yml` ; Postgres managé en production (hébergeur à choisir avant le premier déploiement, voir ADR 001)

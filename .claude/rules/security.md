@@ -102,11 +102,11 @@ export async function POST(req: Request) {
 
 ## 6. Routes API, auth et abus
 
-- Middleware de protection sur toutes les routes du dashboard (testé : voir `testing.md`)
+- Proxy (ex-middleware, Next.js 16) de protection sur toutes les routes du dashboard (testé : voir `testing.md`) ; la vérification réelle reste côté serveur
 - Méthode HTTP vérifiée sur les routes API (405 sinon)
 - Rate limiting sur les endpoints d'authentification et sur `/api/webhooks/**` : activer l'option
   de rate limiting de BetterAuth pour ses routes (à vérifier dans sa documentation) et prévoir un
-  limiteur dédié (middleware maison ou service type Upstash) pour le reste
+  limiteur dédié (dans le proxy ou service type Upstash) pour le reste
 - CORS : jamais de wildcard `*` en production sur une API non publique
 
 ## 7. Frontend

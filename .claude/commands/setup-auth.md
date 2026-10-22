@@ -27,12 +27,12 @@ Stack actée par `docs/adr/001-stack-auth-donnees.md` : BetterAuth + Drizzle + P
    jamais de l'input client (voir `security.md` §1)
 7. Onboarding : à la première connexion, créer le workspace et ses valeurs par défaut (5 étapes de pipeline,
    3 étiquettes — voir épic 1.6), dans une seule transaction
-8. Middleware de protection des routes `(dashboard)` : vérification optimiste du cookie de session pour la
+8. Proxy de protection des routes `(dashboard)` (Next.js 16 : le template fournit `proxy.disabled.ts`, à renommer en `proxy.ts` ; confirmer dans la documentation de la version installée) : vérification optimiste du cookie de session pour la
    redirection, **la vérification réelle reste côté serveur** dans chaque Server Action et page
 9. Activer le rate limiting intégré de BetterAuth sur les routes d'authentification
 10. Activer l'agent `frontend` pour les pages login/register/reset-password
 11. Ajouter à `.env.example` : clés OAuth par provider (`BETTER_AUTH_SECRET` et `BETTER_AUTH_URL` y sont déjà)
-12. Écrire les tests : E2E « inscription → connexion → accès dashboard → déconnexion », middleware (utilisateur non connecté
+12. Écrire les tests : E2E « inscription → connexion → accès dashboard → déconnexion », proxy (utilisateur non connecté
     refusé sur `/dashboard`) et **test d'isolation** (un membre du workspace A ne voit rien du workspace B)
 
 ## Contraintes

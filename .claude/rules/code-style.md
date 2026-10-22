@@ -52,7 +52,7 @@ src/
 ## Thème et styles
 - **Tailwind v4** : couleurs définies comme variables CSS oklch dans `globals.css`
 - Pas de couleurs hardcodées dans `tailwind.config.ts` — tout passe par les variables CSS
-- Dark mode : classe `.dark` sur `<html>`, géré par `ThemeProvider` maison + `localStorage`
+- Dark mode : classe `.dark` sur `<html>`, géré par `next-themes` (fourni par le template Studio Admin, ADR 002) ; préférences d'affichage en `localStorage`
 - Animations : `tw-animate-css`
 - `cursor-pointer` systématiquement ajouté aux éléments cliquables
 
@@ -70,6 +70,10 @@ src/
 - Pas de `any` — utiliser `unknown` + narrowing, ou générer le type correct
 - Pas de logique métier dans les composants — tout passe par `server/services/`
 - Un composant = un fichier = une responsabilité
+- Code propre à une page : co-localisé dans le dossier `_components/` de sa route (convention du template) ; déplacé dans `src/components/[domaine]/` seulement quand une autre page le réutilise
+- Lint et format : **Biome** (`npm run check`, `npm run check:fix`) — ni ESLint ni Prettier ; la configuration est celle de `biome.json`
+- `<html lang="fr">` et aucune chaîne visible en anglais (libellés, métadonnées, données d'exemple)
+- Personnaliser les composants shadcn là où ils sont utilisés ; ne modifier `src/components/ui/` que via la CLI shadcn
 - Commentaires en français ou anglais au choix, mais cohérents dans tout le fichier
 - Jamais de `confirm()` natif — utiliser `DeleteConfirmationDialog` (AlertDialog shadcn)
-- Tables de données : toujours via TanStack Table v8 (`@tanstack/react-table`)
+- Tables de données : toujours via TanStack Table v9 (`@tanstack/react-table`, version du template) ; partir des tables existantes du template (users, roles, CRM)

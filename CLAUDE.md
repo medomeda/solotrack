@@ -44,12 +44,13 @@ amélioration est d'abord consigné dans `docs/JOURNAL.md`, puis le document con
 
 | Couche | Techno | Statut |
 |---|---|---|
-| Frontend | Next.js 15+ (App Router, React 19), TypeScript strict, Tailwind CSS v4, shadcn/ui | Acté |
+| Frontend | Next.js 16 (App Router, React 19), TypeScript strict, Tailwind CSS v4, shadcn/ui `radix-nova` — base : template « Studio Admin » (version Next.js) | Acté — `docs/adr/002-base-frontend.md` |
 | Backend | Server Actions + routes API (contrat `POST /api/contacts`), Zod | Acté |
 | Base de données | PostgreSQL (Docker en local) + **Drizzle ORM** | Acté — `docs/adr/001-stack-auth-donnees.md` |
 | Auth | **BetterAuth** (plugin *organization* = workspace) | Acté (ADR 001) — mise en place reportée (`/setup-auth`) |
 | Emails | Resend + React Email | Phase 3 |
 | Paiements | Stripe | Phase 6 / revente |
+| Lint / format | Biome (pas d'ESLint ni de Prettier) | Acté (ADR 002) |
 | Tests | Vitest (unitaires) + Playwright (E2E) | Acté |
 | CI/CD | GitHub Actions → Vercel | Acté |
 
@@ -67,7 +68,7 @@ avant de démarrer la suivante. **Documentation avant code** : PRD + spec techni
 | 00 | **Docs de phase** | agent `product` | `docs/phases/phase-N-prd.md`, backlog dans `docs/TASKS.md` |
 | 01 | **Architecture** | agent `architect` | ADR dans `docs/adr/`, schéma, spec technique `docs/phases/phase-N-spec-technique.md` |
 | 02 | **Init** | `/init-mvp` | Structure projet (une seule fois) |
-| 03 | **Auth** | `/setup-auth` | Login, register, middleware, création du workspace |
+| 03 | **Auth** | `/setup-auth` | Login, register, proxy (ex-middleware Next.js 16), création du workspace |
 | 04 | **Épics** | `/new-feature [épic]` (piloté par `docs/TASKS.md`) | Épic complet : UI + API + tests |
 | 05 | **QA** | agent `qa` | Tests + vérification des critères d'acceptation |
 | 06 | **Déploiement** | `/deploy-checklist production` | Checklist + CI/CD validés |
@@ -103,6 +104,8 @@ Ne jamais attendre que l'utilisateur le demande — c'est une préférence expli
 Aucun écran avant `docs/design/design-system.md` (palette de marque, typographie, grille, références :
 Linear, Attio, Notion). Interdits : dégradés violet-bleu génériques, icônes dans des cercles pastel,
 cards identiques à ombre uniforme, emoji comme icônes, disposition « hero centré + 3 colonnes ».
+Base de l'interface : template « Studio Admin » (ADR 002) ; inventaire garder / adapter / supprimer et ordre de portage dans
+`docs/design/plan-portage-template.md`. Pas de couleur arbitraire (hex, rgb, oklch) dans les composants : tokens sémantiques du thème.
 Ne jamais valider un écran sur la seule lecture du code : regarder le rendu réel.
 
 ## 9. Skills toujours actifs (voir `.claude/skills/`)

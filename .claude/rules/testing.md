@@ -8,7 +8,7 @@
 1. Inscription / connexion / déconnexion
 2. **Isolation multi-tenant** : un membre du workspace A ne peut ni lire ni modifier une donnée du workspace B
 3. Création / lecture / mise à jour / suppression d'un contact, avec création de l'Activité correspondante
-4. Middleware de protection des routes (un utilisateur non connecté ne peut pas accéder à `/dashboard`)
+4. Proxy de protection des routes — ex-middleware de Next.js 16 (un utilisateur non connecté ne peut pas accéder à `/dashboard`)
 5. Contrat `POST /api/contacts` (upsert par email) — point d'entrée des phases futures
 6. Flux de paiement Stripe complet (à partir de la Phase 6)
 

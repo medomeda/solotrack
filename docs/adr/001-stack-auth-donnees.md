@@ -1,6 +1,6 @@
 # ADR 001 — Stack d'authentification et de données
 
-**Statut** : Acceptée (validée par Medo le 2026-10-22)
+**Statut** : Acceptée (validée par le propriétaire du projet le 2026-10-22)
 **Date** : 2026-10-22
 
 ## Contexte
