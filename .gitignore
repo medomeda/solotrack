@@ -28,3 +28,6 @@ next-env.d.ts
 
 # Résultats Vitest
 .vitest/
+
+# Généré par `next dev` (Next.js 16) ; le contexte du projet vit dans CLAUDE.md
+AGENTS.md
