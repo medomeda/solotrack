@@ -1,0 +1,558 @@
+import { and, asc, count, desc, eq, inArray, ne } from "drizzle-orm";
+
+import { CONTACT_TYPES, type ContactType } from "@/db/constants";
+import { contacts, contactTags, interactions, pipelineStages, sources, tags } from "@/db/schema";
+import { db } from "@/lib/db";
+import { log } from "@/lib/logger";
+import { fail, ok, type Result } from "@/lib/result";
+import { CONTACTS_PAGE_SIZE, type ContactPatchData, type CreateContactData } from "@/server/schemas/contacts";
+import type { ContactApiData } from "@/server/schemas/contacts-api";
+import type { ContactDetail, ContactListItem, ContactListPage, TagOption } from "@/server/services/contact-types";
+import type { WorkspaceContext } from "@/server/services/workspace-context";
+
+const PG_UNIQUE_VIOLATION = "23505";
+
+/** Détecte une violation d'unicité Postgres, qu'elle soit enveloppée par Drizzle (`cause`) ou non. */
+function isUniqueViolation(error: unknown): boolean {
+  let current: unknown = error;
+  for (let depth = 0; depth < 3 && typeof current === "object" && current !== null; depth++) {
+    if ("code" in current && current.code === PG_UNIQUE_VIOLATION) return true;
+    current = "cause" in current ? current.cause : null;
+  }
+  return false;
+}
+
+/** Narrowing du type stocké en texte (le CHECK de la base garantit la valeur). */
+function toContactType(value: string): ContactType {
+  return CONTACT_TYPES.find((type) => type === value) ?? "prospect";
+}
+
+/** Journal d'une erreur inattendue : nom de l'erreur uniquement, aucune donnée personnelle. */
+function logFailure(event: string, ctx: WorkspaceContext, error: unknown): void {
+  log("error", event, {
+    workspaceId: ctx.workspaceId,
+    userId: ctx.userId,
+    errorName: error instanceof Error ? error.name : "unknown",
+  });
+}
+
+async function findContactIdByEmail(
+  ctx: WorkspaceContext,
+  email: string,
+  excludeId?: string,
+): Promise<string | undefined> {
+  const [row] = await db
+    .select({ id: contacts.id })
+    .from(contacts)
+    .where(
+      and(
+        eq(contacts.workspaceId, ctx.workspaceId),
+        eq(contacts.email, email),
+        excludeId ? ne(contacts.id, excludeId) : undefined,
+      ),
+    )
+    .limit(1);
+  return row?.id;
+}
+
+async function duplicateResult(ctx: WorkspaceContext, email: string, excludeId?: string): Promise<Result<never>> {
+  const existingContactId = await findContactIdByEmail(ctx, email, excludeId);
+  return existingContactId ? fail("DUPLICATE", { existingContactId }) : fail("INTERNAL");
+}
+
+async function listContactTags(ctx: WorkspaceContext, contactId: string): Promise<TagOption[]> {
+  return db
+    .select({ id: tags.id, name: tags.name, color: tags.color })
+    .from(contactTags)
+    .innerJoin(tags, and(eq(tags.workspaceId, contactTags.workspaceId), eq(tags.id, contactTags.tagId)))
+    .where(and(eq(contactTags.workspaceId, ctx.workspaceId), eq(contactTags.contactId, contactId)))
+    .orderBy(asc(tags.name), asc(tags.id));
+}
+
+/* -------------------------------------------------------------------------- */
+/* Lectures                                                                   */
+/* -------------------------------------------------------------------------- */
+
+export async function listContacts(ctx: WorkspaceContext, page: number): Promise<ContactListPage> {
+  const [totalRow] = await db
+    .select({ total: count() })
+    .from(contacts)
+    .where(eq(contacts.workspaceId, ctx.workspaceId));
+  const total = totalRow?.total ?? 0;
+  const totalPages = Math.max(1, Math.ceil(total / CONTACTS_PAGE_SIZE));
+  const requested = Number.isInteger(page) && page >= 1 ? page : 1;
+  const currentPage = Math.min(requested, totalPages);
+
+  const rows = await db
+    .select({
+      id: contacts.id,
+      email: contacts.email,
+      firstName: contacts.firstName,
+      lastName: contacts.lastName,
+      type: contacts.type,
+      sourceName: sources.name,
+      stageName: pipelineStages.name,
+      stageColor: pipelineStages.color,
+      createdAt: contacts.createdAt,
+    })
+    .from(contacts)
+    .leftJoin(
+      pipelineStages,
+      and(eq(pipelineStages.workspaceId, contacts.workspaceId), eq(pipelineStages.id, contacts.pipelineStageId)),
+    )
+    .leftJoin(sources, and(eq(sources.workspaceId, contacts.workspaceId), eq(sources.id, contacts.sourceId)))
+    .where(eq(contacts.workspaceId, ctx.workspaceId))
+    .orderBy(desc(contacts.createdAt), desc(contacts.id))
+    .limit(CONTACTS_PAGE_SIZE)
+    .offset((currentPage - 1) * CONTACTS_PAGE_SIZE);
+
+  // Étiquettes de toute la page en une seule requête (pas de N+1)
+  const tagsByContact = new Map<string, TagOption[]>();
+  if (rows.length > 0) {
+    const tagRows = await db
+      .select({ contactId: contactTags.contactId, id: tags.id, name: tags.name, color: tags.color })
+      .from(contactTags)
+      .innerJoin(tags, and(eq(tags.workspaceId, contactTags.workspaceId), eq(tags.id, contactTags.tagId)))
+      .where(
+        and(
+          eq(contactTags.workspaceId, ctx.workspaceId),
+          inArray(
+            contactTags.contactId,
+            rows.map((row) => row.id),
+          ),
+        ),
+      )
+      .orderBy(asc(tags.name), asc(tags.id));
+    for (const { contactId, ...tag } of tagRows) {
+      const list = tagsByContact.get(contactId) ?? [];
+      list.push(tag);
+      tagsByContact.set(contactId, list);
+    }
+  }
+
+  const items: ContactListItem[] = rows.map((row) => ({
+    ...row,
+    type: toContactType(row.type),
+    tags: tagsByContact.get(row.id) ?? [],
+  }));
+
+  return { items, page: currentPage, pageSize: CONTACTS_PAGE_SIZE, total, totalPages };
+}
+
+export async function getContact(ctx: WorkspaceContext, id: string): Promise<ContactDetail | null> {
+  const [row] = await db
+    .select({
+      id: contacts.id,
+      email: contacts.email,
+      firstName: contacts.firstName,
+      lastName: contacts.lastName,
+      phone: contacts.phone,
+      type: contacts.type,
+      leadScore: contacts.leadScore,
+      notes: contacts.notes,
+      sourceName: sources.name,
+      pipelineStageId: contacts.pipelineStageId,
+      stageName: pipelineStages.name,
+      createdAt: contacts.createdAt,
+      updatedAt: contacts.updatedAt,
+    })
+    .from(contacts)
+    .leftJoin(
+      pipelineStages,
+      and(eq(pipelineStages.workspaceId, contacts.workspaceId), eq(pipelineStages.id, contacts.pipelineStageId)),
+    )
+    .leftJoin(sources, and(eq(sources.workspaceId, contacts.workspaceId), eq(sources.id, contacts.sourceId)))
+    .where(and(eq(contacts.workspaceId, ctx.workspaceId), eq(contacts.id, id)))
+    .limit(1);
+  if (!row) return null;
+
+  return { ...row, type: toContactType(row.type), tags: await listContactTags(ctx, id) };
+}
+
+/* -------------------------------------------------------------------------- */
+/* Écritures                                                                  */
+/* -------------------------------------------------------------------------- */
+
+export async function createContact(ctx: WorkspaceContext, data: CreateContactData): Promise<Result<{ id: string }>> {
+  try {
+    const stageRows = await db
+      .select({ id: pipelineStages.id })
+      .from(pipelineStages)
+      .where(eq(pipelineStages.workspaceId, ctx.workspaceId));
+    if (stageRows.length === 0) return fail("NO_STAGE");
+    if (!stageRows.some((stage) => stage.id === data.pipelineStageId)) return fail("NOT_FOUND");
+
+    const [source] = await db
+      .select({ id: sources.id })
+      .from(sources)
+      .where(and(eq(sources.workspaceId, ctx.workspaceId), eq(sources.type, "manual_entry")))
+      .orderBy(asc(sources.createdAt), asc(sources.id))
+      .limit(1);
+
+    const created = await db.transaction(async (tx) => {
+      const [contact] = await tx
+        .insert(contacts)
+        .values({
+          workspaceId: ctx.workspaceId,
+          email: data.email,
+          firstName: data.firstName,
+          lastName: data.lastName,
+          phone: data.phone,
+          type: data.type,
+          pipelineStageId: data.pipelineStageId,
+          sourceId: source?.id ?? null,
+        })
+        .returning({ id: contacts.id });
+      if (!contact) throw new Error("insert_returned_nothing");
+
+      await tx.insert(interactions).values({
+        workspaceId: ctx.workspaceId,
+        contactId: contact.id,
+        type: "contact_created",
+        metadata: { origin: "manual" },
+        createdBy: ctx.userId,
+      });
+      return contact;
+    });
+    return ok({ id: created.id });
+  } catch (e) {
+    if (isUniqueViolation(e)) {
+      try {
+        return await duplicateResult(ctx, data.email);
+      } catch (lookupError) {
+        logFailure("contact.create_failed", ctx, lookupError);
+        return fail("INTERNAL");
+      }
+    }
+    logFailure("contact.create_failed", ctx, e);
+    return fail("INTERNAL");
+  }
+}
+
+export async function updateContact(
+  ctx: WorkspaceContext,
+  id: string,
+  patch: ContactPatchData,
+): Promise<Result<ContactDetail>> {
+  try {
+    const [existing] = await db
+      .select({ id: contacts.id })
+      .from(contacts)
+      .where(and(eq(contacts.workspaceId, ctx.workspaceId), eq(contacts.id, id)))
+      .limit(1);
+    if (!existing) return fail("NOT_FOUND");
+
+    if (patch.email !== undefined) {
+      const existingContactId = await findContactIdByEmail(ctx, patch.email, id);
+      if (existingContactId) return fail("DUPLICATE", { existingContactId });
+    }
+
+    // Uniquement les champs présents du patch (l'origine n'est jamais modifiable)
+    const changes: Partial<typeof contacts.$inferInsert> = {};
+    if (patch.email !== undefined) changes.email = patch.email;
+    if (patch.firstName !== undefined) changes.firstName = patch.firstName;
+    if (patch.lastName !== undefined) changes.lastName = patch.lastName;
+    if (patch.phone !== undefined) changes.phone = patch.phone;
+    if (patch.type !== undefined) changes.type = patch.type;
+    if (patch.leadScore !== undefined) changes.leadScore = patch.leadScore;
+
+    if (Object.keys(changes).length > 0) {
+      try {
+        await db
+          .update(contacts)
+          .set(changes)
+          .where(and(eq(contacts.workspaceId, ctx.workspaceId), eq(contacts.id, id)));
+      } catch (e) {
+        // Course : l'e-mail a été pris entre la vérification et l'écriture
+        if (isUniqueViolation(e) && patch.email !== undefined) return await duplicateResult(ctx, patch.email, id);
+        throw e;
+      }
+    }
+
+    const detail = await getContact(ctx, id);
+    return detail ? ok(detail) : fail("NOT_FOUND");
+  } catch (e) {
+    logFailure("contact.update_failed", ctx, e);
+    return fail("INTERNAL");
+  }
+}
+
+export async function updateContactNotes(
+  ctx: WorkspaceContext,
+  id: string,
+  notes: string | null,
+): Promise<Result<{ savedAt: string }>> {
+  try {
+    const savedAt = new Date();
+    const rows = await db
+      .update(contacts)
+      .set({ notes, updatedAt: savedAt })
+      .where(and(eq(contacts.workspaceId, ctx.workspaceId), eq(contacts.id, id)))
+      .returning({ id: contacts.id });
+    if (rows.length === 0) return fail("NOT_FOUND");
+    return ok({ savedAt: savedAt.toISOString() });
+  } catch (e) {
+    logFailure("contact.notes_failed", ctx, e);
+    return fail("INTERNAL");
+  }
+}
+
+export async function changeContactStage(
+  ctx: WorkspaceContext,
+  id: string,
+  pipelineStageId: string,
+): Promise<Result<{ pipelineStageId: string; stageName: string }>> {
+  try {
+    return await db.transaction(async (tx) => {
+      // Verrou sur la ligne : deux changements simultanés produisent deux Activités cohérentes
+      const [contact] = await tx
+        .select({ id: contacts.id, pipelineStageId: contacts.pipelineStageId })
+        .from(contacts)
+        .where(and(eq(contacts.workspaceId, ctx.workspaceId), eq(contacts.id, id)))
+        .limit(1)
+        .for("update");
+      if (!contact) return fail("NOT_FOUND");
+
+      const [target] = await tx
+        .select({ id: pipelineStages.id, name: pipelineStages.name })
+        .from(pipelineStages)
+        .where(and(eq(pipelineStages.workspaceId, ctx.workspaceId), eq(pipelineStages.id, pipelineStageId)))
+        .limit(1);
+      if (!target) return fail("NOT_FOUND");
+
+      if (contact.pipelineStageId === target.id) {
+        return ok({ pipelineStageId: target.id, stageName: target.name });
+      }
+
+      let fromStageName: string | null = null;
+      if (contact.pipelineStageId) {
+        const [from] = await tx
+          .select({ name: pipelineStages.name })
+          .from(pipelineStages)
+          .where(and(eq(pipelineStages.workspaceId, ctx.workspaceId), eq(pipelineStages.id, contact.pipelineStageId)))
+          .limit(1);
+        fromStageName = from?.name ?? null;
+      }
+
+      await tx
+        .update(contacts)
+        .set({ pipelineStageId: target.id })
+        .where(and(eq(contacts.workspaceId, ctx.workspaceId), eq(contacts.id, id)));
+      await tx.insert(interactions).values({
+        workspaceId: ctx.workspaceId,
+        contactId: id,
+        type: "stage_changed",
+        metadata: {
+          fromStageId: contact.pipelineStageId,
+          toStageId: target.id,
+          fromStageName,
+          toStageName: target.name,
+        },
+        createdBy: ctx.userId,
+      });
+      return ok({ pipelineStageId: target.id, stageName: target.name });
+    });
+  } catch (e) {
+    logFailure("contact.stage_failed", ctx, e);
+    return fail("INTERNAL");
+  }
+}
+
+/** Vérifie que le contact ET l'étiquette appartiennent au workspace. */
+async function contactAndTagExist(ctx: WorkspaceContext, contactId: string, tagId: string): Promise<boolean> {
+  const [contact] = await db
+    .select({ id: contacts.id })
+    .from(contacts)
+    .where(and(eq(contacts.workspaceId, ctx.workspaceId), eq(contacts.id, contactId)))
+    .limit(1);
+  if (!contact) return false;
+  const [tag] = await db
+    .select({ id: tags.id })
+    .from(tags)
+    .where(and(eq(tags.workspaceId, ctx.workspaceId), eq(tags.id, tagId)))
+    .limit(1);
+  return Boolean(tag);
+}
+
+export async function addTagToContact(
+  ctx: WorkspaceContext,
+  contactId: string,
+  tagId: string,
+): Promise<Result<{ tags: TagOption[] }>> {
+  try {
+    if (!(await contactAndTagExist(ctx, contactId, tagId))) return fail("NOT_FOUND");
+    await db.insert(contactTags).values({ workspaceId: ctx.workspaceId, contactId, tagId }).onConflictDoNothing();
+    return ok({ tags: await listContactTags(ctx, contactId) });
+  } catch (e) {
+    logFailure("contact.tag_add_failed", ctx, e);
+    return fail("INTERNAL");
+  }
+}
+
+export async function removeTagFromContact(
+  ctx: WorkspaceContext,
+  contactId: string,
+  tagId: string,
+): Promise<Result<{ tags: TagOption[] }>> {
+  try {
+    if (!(await contactAndTagExist(ctx, contactId, tagId))) return fail("NOT_FOUND");
+    await db
+      .delete(contactTags)
+      .where(
+        and(
+          eq(contactTags.workspaceId, ctx.workspaceId),
+          eq(contactTags.contactId, contactId),
+          eq(contactTags.tagId, tagId),
+        ),
+      );
+    return ok({ tags: await listContactTags(ctx, contactId) });
+  } catch (e) {
+    logFailure("contact.tag_remove_failed", ctx, e);
+    return fail("INTERNAL");
+  }
+}
+
+export async function deleteContact(ctx: WorkspaceContext, id: string): Promise<Result<{ id: string }>> {
+  try {
+    const rows = await db
+      .delete(contacts)
+      .where(and(eq(contacts.workspaceId, ctx.workspaceId), eq(contacts.id, id)))
+      .returning({ id: contacts.id });
+    if (rows.length === 0) return fail("NOT_FOUND");
+    log("info", "contact.deleted", { workspaceId: ctx.workspaceId, contactId: id, userId: ctx.userId });
+    return ok({ id });
+  } catch (e) {
+    logFailure("contact.delete_failed", ctx, e);
+    return fail("INTERNAL");
+  }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Upsert par e-mail (POST /api/contacts)                                     */
+/* -------------------------------------------------------------------------- */
+
+type UpsertResult = Result<{ id: string; created: boolean }>;
+
+/** Complète uniquement les champs actuellement `null` du contact ; ne crée aucune Activité. */
+async function enrichContact(
+  ctx: WorkspaceContext,
+  contactId: string,
+  data: ContactApiData,
+  stageId: string | null,
+): Promise<UpsertResult> {
+  const [current] = await db
+    .select({
+      firstName: contacts.firstName,
+      lastName: contacts.lastName,
+      phone: contacts.phone,
+      consentAt: contacts.consentAt,
+      consentSource: contacts.consentSource,
+      sourceId: contacts.sourceId,
+      pipelineStageId: contacts.pipelineStageId,
+    })
+    .from(contacts)
+    .where(and(eq(contacts.workspaceId, ctx.workspaceId), eq(contacts.id, contactId)))
+    .limit(1);
+  if (!current) return fail("INTERNAL");
+
+  const patch: Partial<typeof contacts.$inferInsert> = {};
+  if (current.firstName === null && data.firstName !== null) patch.firstName = data.firstName;
+  if (current.lastName === null && data.lastName !== null) patch.lastName = data.lastName;
+  if (current.phone === null && data.phone !== null) patch.phone = data.phone;
+  if (current.consentAt === null && data.consentAt) patch.consentAt = data.consentAt;
+  if (current.consentSource === null && data.consentSource !== null) patch.consentSource = data.consentSource;
+  if (current.sourceId === null && data.sourceId) patch.sourceId = data.sourceId;
+  if (current.pipelineStageId === null && stageId) patch.pipelineStageId = stageId;
+
+  if (Object.keys(patch).length > 0) {
+    await db
+      .update(contacts)
+      .set(patch)
+      .where(and(eq(contacts.workspaceId, ctx.workspaceId), eq(contacts.id, contactId)));
+  }
+  return ok({ id: contactId, created: false });
+}
+
+/**
+ * Upsert par e-mail dans le workspace du contexte.
+ * - E-mail inconnu : création + Activité `contact_created` (`origin: "api"`) dans une transaction.
+ * - E-mail existant : aucun écrasement ; seuls les champs `null` sont complétés, aucune Activité.
+ * Étape absente : première étape du workspace (`position`) ; `NO_STAGE` si aucune (à la création).
+ */
+export async function upsertContactByEmail(ctx: WorkspaceContext, data: ContactApiData): Promise<UpsertResult> {
+  try {
+    if (data.sourceId) {
+      const [source] = await db
+        .select({ id: sources.id })
+        .from(sources)
+        .where(and(eq(sources.workspaceId, ctx.workspaceId), eq(sources.id, data.sourceId)))
+        .limit(1);
+      if (!source) return fail("NOT_FOUND");
+    }
+
+    let stageId: string | null;
+    if (data.pipelineStageId) {
+      const [stage] = await db
+        .select({ id: pipelineStages.id })
+        .from(pipelineStages)
+        .where(and(eq(pipelineStages.workspaceId, ctx.workspaceId), eq(pipelineStages.id, data.pipelineStageId)))
+        .limit(1);
+      if (!stage) return fail("NOT_FOUND");
+      stageId = stage.id;
+    } else {
+      const [first] = await db
+        .select({ id: pipelineStages.id })
+        .from(pipelineStages)
+        .where(eq(pipelineStages.workspaceId, ctx.workspaceId))
+        .orderBy(asc(pipelineStages.position), asc(pipelineStages.id))
+        .limit(1);
+      stageId = first?.id ?? null;
+    }
+
+    const existingId = await findContactIdByEmail(ctx, data.email);
+    if (existingId) return await enrichContact(ctx, existingId, data, stageId);
+
+    if (!stageId) return fail("NO_STAGE");
+    const newStageId = stageId;
+
+    try {
+      const created = await db.transaction(async (tx) => {
+        const [contact] = await tx
+          .insert(contacts)
+          .values({
+            workspaceId: ctx.workspaceId,
+            email: data.email,
+            firstName: data.firstName,
+            lastName: data.lastName,
+            phone: data.phone,
+            type: data.type ?? "prospect",
+            sourceId: data.sourceId ?? null,
+            pipelineStageId: newStageId,
+            consentAt: data.consentAt ?? null,
+            consentSource: data.consentSource,
+          })
+          .returning({ id: contacts.id });
+        if (!contact) throw new Error("insert_returned_nothing");
+
+        await tx.insert(interactions).values({
+          workspaceId: ctx.workspaceId,
+          contactId: contact.id,
+          type: "contact_created",
+          metadata: { origin: "api" },
+          createdBy: ctx.userId,
+        });
+        return contact;
+      });
+      return ok({ id: created.id, created: true });
+    } catch (e) {
+      if (!isUniqueViolation(e)) throw e;
+      // Course : un autre appel a créé le contact entre-temps -> on relit et on enrichit
+      const racedId = await findContactIdByEmail(ctx, data.email);
+      if (!racedId) throw e;
+      return await enrichContact(ctx, racedId, data, stageId);
+    }
+  } catch (e) {
+    logFailure("contact.upsert_failed", ctx, e);
+    return fail("INTERNAL");
+  }
+}

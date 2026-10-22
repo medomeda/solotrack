@@ -335,3 +335,24 @@ Coquille minimale obtenue le 2026-10-22 : `npm run type-check`, `npm run check` 
 - Comportement avec `AUTH_SIGNUP_ENABLED=false` (page et appel direct à l'API).
 - Rendu visuel de l'alerte d'erreur, focus et lecture par lecteur d'écran, affichage à 375 px.
 - Lien « Compte » du menu utilisateur retiré (aucune page de compte en Phase 1).
+
+## Épic 1.1 : écrans des contacts
+
+**Fait** (code écrit, `type-check` et `build` passent, rendu non testé) :
+- `src/components/delete-confirmation-dialog.tsx` : confirmation de suppression partagée (AlertDialog, état « en cours », message d'erreur).
+- Liste `/contacts` : tableau TanStack Table v9 en pagination manuelle côté serveur (`?page=n`), sans recherche, filtre, tri ni
+  sélection (épic 1.4) ; état vide, `loading.tsx` en squelettes, `error.tsx` avec « Réessayer ». Dialogue « Nouveau contact »
+  (react-hook-form + Zod, lien « Voir la fiche » sur doublon).
+- Fiche `/contacts/[id]` : édition en ligne (e-mail, prénom, nom, téléphone, score), menus Type et Étape, étiquettes à lier ou
+  délier, Origine en lecture seule, notes à sauvegarde automatique (800 ms et perte de focus), suppression réservée à l'admin,
+  `not-found.tsx` et `loading.tsx`, panneau réservé au fil d'activité (épic 1.5). Rôle `viewer` : lecture seule.
+- Correctif de traduction dans `ui/dialog.tsx` (bouton de fermeture : « Fermer »).
+
+**À vérifier à l'exécution** :
+- Rendu visuel, thème clair/sombre, affichage à 375 px (tableau défilant, fiche en une colonne).
+- Les couleurs des pastilles d'Étape et d'Étiquette viennent de la base (hexadécimal) et sont appliquées en style en ligne : seule
+  exception aux jetons du thème, à confirmer avec le design system.
+- Navigation clavier de la ligne du tableau, du sélecteur d'étiquettes (Popover) et des menus Radix ; focus après Entrée/Échap.
+- Sauvegarde des notes : frappes pendant un envoi, échec réseau puis « Réessayer », avertissement à la fermeture de l'onglet.
+- Parcours doublon (création et modification d'e-mail), suppression (annuler puis confirmer), fiche d'un autre workspace.
+- `error.tsx` utilise `retry` (API de Next 16.4) ; vérifier que le bouton « Réessayer » relance bien le rendu.

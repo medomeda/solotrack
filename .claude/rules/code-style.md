@@ -73,7 +73,11 @@ src/
 - Code propre à une page : co-localisé dans le dossier `_components/` de sa route (convention du template) ; déplacé dans `src/components/[domaine]/` seulement quand une autre page le réutilise
 - Lint et format : **Biome** (`npm run check`, `npm run check:fix`) — ni ESLint ni Prettier ; la configuration est celle de `biome.json`
 - `<html lang="fr">` et aucune chaîne visible en anglais (libellés, métadonnées, données d'exemple)
-- Personnaliser les composants shadcn là où ils sont utilisés ; ne modifier `src/components/ui/` que via la CLI shadcn
+- Personnaliser les composants shadcn là où ils sont utilisés ; ne modifier `src/components/ui/` que via la CLI shadcn.
+  Seule exception admise : traduire un texte visible resté en anglais (ex. « Close » devenu « Fermer » dans `ui/dialog.tsx`)
+- Pas de couleur arbitraire dans un composant (jetons du thème uniquement). Seule exception : la couleur d'une pastille
+  d'Étape ou d'Étiquette, qui est une donnée saisie par l'utilisateur et stockée en base (hexadécimal validé par un CHECK) ;
+  elle s'applique via `color-dot.tsx`, jamais en dur ailleurs
 - Commentaires en français ou anglais au choix, mais cohérents dans tout le fichier
 - Jamais de `confirm()` natif — utiliser `DeleteConfirmationDialog` (AlertDialog shadcn)
 - Tables de données : toujours via TanStack Table v9 (`@tanstack/react-table`, version du template) ; partir des tables existantes du template (users, roles, CRM)

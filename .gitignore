@@ -31,3 +31,6 @@ next-env.d.ts
 
 # Généré par `next dev` (Next.js 16) ; le contexte du projet vit dans CLAUDE.md
 AGENTS.md
+
+# E2E : état d authentification et identifiants de test
+e2e/.auth/

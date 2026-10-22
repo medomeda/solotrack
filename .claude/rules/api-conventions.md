@@ -6,8 +6,13 @@ Toute Server Action retourne ce type — jamais un throw brut vers le client :
 ```ts
 type Result<T> =
   | { success: true; data: T }
-  | { success: false; error: string; code?: string };
+  | { success: false; error: string; code?: ResultErrorCode; details?: { existingContactId?: string } };
 ```
+
+Implémentation : `src/lib/result.ts` (`Result`, `ok()`, `fail()`, messages génériques par code). Codes :
+`UNAUTHORIZED`, `FORBIDDEN`, `VALIDATION`, `NOT_FOUND`, `DUPLICATE`, `NO_STAGE`, `INTERNAL`.
+`details` n'expose que des informations du **même workspace** (ex. l'identifiant du contact existant lors d'un doublon,
+pour proposer « Voir la fiche »).
 
 ## Structure type d'une Server Action
 ```ts

@@ -20,8 +20,10 @@
 #   - E2E Playwright  : s'active dès que playwright.config.ts existe. Le script
 #                       "test:e2e" devra alors exister dans package.json (sinon
 #                       l'étape échoue, volontairement). Le webServer de la config
-#                       doit lancer "next start --port 3090" après le build, sans
-#                       relancer de build.
+#                       lance "next start --port 3092" (port propre à l'E2E, distinct
+#                       du 3090 de développement) sur le build de l'étape précédente,
+#                       sans relancer de build, et vise UNIQUEMENT DATABASE_URL_TEST
+#                       (garde-fou "base *_test" dans playwright.config.ts).
 #
 # ORDRE : Biome -> types -> migrations -> isolation -> Vitest -> build -> E2E.
 # Variante retenue : les migrations passent AVANT les tests Vitest (le plan de
@@ -155,6 +157,12 @@ jobs:
 
       - name: Tests E2E Playwright
         if: hashFiles('playwright.config.ts') != ''
+        # Port 3092 et inscription ouverte sont imposés par playwright.config.ts (webServer.env) ;
+        # la base de test vient de DATABASE_URL_TEST (env du job), jamais de DATABASE_URL.
+        env:
+          DATABASE_URL_TEST: postgresql://blm_test:blm_test_password@localhost:5432/blm_test
+          BETTER_AUTH_URL: http://localhost:3092
+          AUTH_SIGNUP_ENABLED: "true"
         run: npm run test:e2e
 
       # Rapport conservé uniquement en cas d'échec des E2E

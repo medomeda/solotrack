@@ -11,13 +11,13 @@
 | Tâche | Statut |
 |---|---|
 | Création du schéma Drizzle (workspaces et membres via le plugin *organization* de BetterAuth ; contacts, sources, tags, contact_tags, pipeline_stages, interactions) | ✅ |
-| Filtre `workspaceId` obligatoire sur toutes les requêtes + test d'isolation inter-workspace (RLS PostgreSQL ajouté dans un second temps, ADR 001) | ⬜ |
+| Filtre `workspaceId` obligatoire sur toutes les requêtes + test d'isolation inter-workspace (RLS PostgreSQL ajouté dans un second temps, ADR 001) | ✅ |
 | Authentification (connexion, création de compte) | ✅ |
 | Création automatique d'un workspace à la première connexion | ✅ |
 | Création automatique des 5 étapes de pipeline par défaut | ✅ |
 | Création automatique des 3 étiquettes par défaut | ✅ |
 | Création automatique de l'origine par défaut « Saisie manuelle » | ✅ |
-| Endpoint `POST /api/contacts` (upsert par email) — point de contrat pour les phases futures | ⬜ |
+| Endpoint `POST /api/contacts` (upsert par email) — point de contrat pour les phases futures | ✅ |
 | Reprise du template Studio Admin : élagage, passage en français, retrait du Google Tag, de `vercel.json` et du `robots.txt` d'origine (ADR 002) | ✅ |
 
 **Critère de fin d'épic :** un utilisateur peut se connecter, obtenir un workspace fonctionnel avec ses valeurs par défaut, sans erreur de sécurité inter-workspace.
@@ -28,15 +28,16 @@
 
 | User story | Tâches | Statut |
 |---|---|---|
-| En tant qu'admin, je veux créer un contact manuellement | Formulaire de création (email obligatoire, prénom, nom, téléphone, type, étape initiale) | ⬜ |
-| | Validation de format email | ⬜ |
-| | Blocage si email déjà existant dans le workspace + lien vers la fiche existante | ⬜ |
-| En tant qu'admin, je veux consulter une fiche contact complète | Page fiche contact : coordonnées éditables en ligne | ⬜ |
-| | Sélecteurs Type / Étape / Étiquettes | ⬜ |
-| | Champ Notes libres avec sauvegarde automatique | ⬜ |
-| | Champ Origine en lecture seule | ⬜ |
-| | Champ Score (entier, saisie manuelle) éditable sur la fiche | ⬜ |
-| En tant qu'admin, je veux supprimer un contact | Confirmation explicite avant suppression définitive (pas de corbeille en Phase 1) | ⬜ |
+| En tant qu'admin, je veux créer un contact manuellement | Formulaire de création (email obligatoire, prénom, nom, téléphone, type, étape initiale) | ✅ |
+| | Validation de format email | ✅ |
+| | Blocage si email déjà existant dans le workspace + lien vers la fiche existante | ✅ |
+| En tant qu'admin, je veux consulter une fiche contact complète | Page fiche contact : coordonnées éditables en ligne | ✅ |
+| | Sélecteurs Type / Étape / Étiquettes | ✅ |
+| | Champ Notes libres avec sauvegarde automatique | ✅ |
+| | Champ Origine en lecture seule | ✅ |
+| | Champ Score (entier, saisie manuelle) éditable sur la fiche | ✅ |
+| En tant qu'admin, je veux accéder à mes contacts | Liste minimale paginée (50 par page, tri par date de création décroissante) pour atteindre les fiches ; recherche, filtres et tri restent dans l'épic 1.4 | ✅ |
+| En tant qu'admin, je veux supprimer un contact | Confirmation explicite avant suppression définitive (pas de corbeille en Phase 1) | ✅ |
 
 **Critère de fin d'épic :** un contact peut être créé, consulté, modifié et supprimé de bout en bout depuis l'interface.
 
@@ -115,8 +116,8 @@
 
 | Épic | Statut global |
 |---|---|
-| 1.6 Fondations techniques | 🟨 |
-| 1.1 Gestion des contacts | ⬜ |
+| 1.6 Fondations techniques | ✅ |
+| 1.1 Gestion des contacts | ✅ |
 | 1.2 Parcours commercial | ⬜ |
 | 1.3 Import / export | ⬜ |
 | 1.4 Segmentation | ⬜ |

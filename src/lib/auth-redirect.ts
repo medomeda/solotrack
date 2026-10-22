@@ -12,22 +12,34 @@ function matchesPath(pathname: string, paths: readonly string[]): boolean {
   return paths.includes(normalized);
 }
 
+const API_PREFIX = "/api/";
+// Aucune route /api/* n'est publique en Phase 1. Les webhooks Stripe (Phase 6) n'ont pas de cookie : leur exception
+// devra être ajoutée ici avec son test, en même temps que la route qui vérifie la signature.
+
+/** Décision du proxy : laisser passer, rediriger (pages) ou répondre 401 JSON (API). */
+export type ProxyDecision = { type: "next" } | { type: "redirect"; path: string } | { type: "unauthorized" };
+
+const NEXT: ProxyDecision = { type: "next" };
+
 /**
- * Décision de redirection du proxy (fonction pure).
+ * Décision du proxy (fonction pure).
  * Contrôle optimiste : on ne regarde que la présence d'un cookie de session, pas sa validité.
- * La vraie vérification (session, appartenance, rôle) est faite par `getWorkspaceContext()`.
- *
- * @returns le chemin de redirection, ou `null` pour laisser passer la requête.
+ * La vraie vérification (session, appartenance, rôle) est faite par `getWorkspaceContext()`
+ * dans les layouts, les Server Actions et les routes API.
+ * Sans cookie : une page redirige vers /connexion, un appel `/api/*` reçoit un 401 JSON (jamais une redirection).
  */
-export function resolveAuthRedirect({
+export function resolveProxyDecision({
   pathname,
   hasSessionCookie,
 }: {
   pathname: string;
   hasSessionCookie: boolean;
-}): string | null {
-  if (!hasSessionCookie) {
-    return matchesPath(pathname, PUBLIC_PATHS) ? null : LOGIN_PATH;
+}): ProxyDecision {
+  if (pathname.startsWith(API_PREFIX) || pathname === "/api") {
+    return hasSessionCookie ? NEXT : { type: "unauthorized" };
   }
-  return matchesPath(pathname, GUEST_ONLY_PATHS) ? HOME_PATH : null;
+  if (!hasSessionCookie) {
+    return matchesPath(pathname, PUBLIC_PATHS) ? NEXT : { type: "redirect", path: LOGIN_PATH };
+  }
+  return matchesPath(pathname, GUEST_ONLY_PATHS) ? { type: "redirect", path: HOME_PATH } : NEXT;
 }

@@ -1,10 +1,13 @@
 // Utilitaires des tests d'intégration. Chaque test crée ses données avec des identifiants uniques
 // et les supprime via `cleanup()` (les ON DELETE CASCADE font le reste).
 
-import { inArray, sql } from "drizzle-orm";
+import { asc, eq, inArray, sql } from "drizzle-orm";
 
-import { member, organization, user } from "@/db/schema";
+import type { WorkspaceRole } from "@/db/constants";
+import { contacts, member, organization, pipelineStages, sources, tags, user } from "@/db/schema";
 import { db } from "@/lib/db";
+import { ensureWorkspace } from "@/server/services/provision-workspace";
+import type { WorkspaceContext } from "@/server/services/workspace-context";
 
 import { randomUUID } from "node:crypto";
 
@@ -84,4 +87,65 @@ export async function count(table: string, whereSql: ReturnType<typeof sql>): Pr
     sql`select count(*)::int as n from ${sql.identifier(table)} where ${whereSql}`,
   );
   return result.rows[0]?.n ?? 0;
+}
+
+/** Workspace de test provisionné par `ensureWorkspace` (5 étapes, 3 étiquettes, origine « Saisie manuelle »). */
+export type TestWorkspace = {
+  userId: string;
+  workspaceId: string;
+  /** Identifiants des étapes, dans l'ordre de `position`. */
+  stageIds: string[];
+  /** Identifiants des étiquettes, dans l'ordre alphabétique (Chaud, Froid, Tiède). */
+  tagIds: string[];
+  sourceId: string;
+  /** Contexte workspace pour un rôle donné (admin par défaut). */
+  ctx: (role?: WorkspaceRole) => WorkspaceContext;
+};
+
+export async function createTestWorkspace(label = "ws"): Promise<TestWorkspace> {
+  const owner = await createTestUser(label);
+  const { workspaceId } = await ensureWorkspace(owner);
+  const stages = await db
+    .select({ id: pipelineStages.id })
+    .from(pipelineStages)
+    .where(eq(pipelineStages.workspaceId, workspaceId))
+    .orderBy(asc(pipelineStages.position));
+  const tagRows = await db
+    .select({ id: tags.id })
+    .from(tags)
+    .where(eq(tags.workspaceId, workspaceId))
+    .orderBy(asc(tags.name));
+  const [source] = await db
+    .select({ id: sources.id })
+    .from(sources)
+    .where(eq(sources.workspaceId, workspaceId))
+    .limit(1);
+  if (!source) throw new Error("Origine de test absente");
+  return {
+    userId: owner.id,
+    workspaceId,
+    stageIds: stages.map((s) => s.id),
+    tagIds: tagRows.map((t) => t.id),
+    sourceId: source.id,
+    ctx: (role = "admin") => ({ userId: owner.id, workspaceId, role }),
+  };
+}
+
+/** Insère un contact directement en base (sans passer par le service) et renvoie son identifiant. */
+export async function insertTestContact(
+  ws: Pick<TestWorkspace, "workspaceId">,
+  opts: { email?: string; stageId?: string | null; createdAt?: Date } = {},
+): Promise<{ id: string; email: string }> {
+  const email = opts.email ?? `c-${uniqueSuffix()}@test.invalid`;
+  const [row] = await db
+    .insert(contacts)
+    .values({
+      workspaceId: ws.workspaceId,
+      email,
+      pipelineStageId: opts.stageId ?? null,
+      ...(opts.createdAt ? { createdAt: opts.createdAt } : {}),
+    })
+    .returning({ id: contacts.id });
+  if (!row) throw new Error("Contact de test non créé");
+  return { id: row.id, email };
 }
