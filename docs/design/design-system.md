@@ -2,7 +2,7 @@
 
 > **Statut (27/10/2026) : direction A « Pin & terre cuite » retenue** (voir `docs/design/direction-identite-et-orientation.md` et `docs/JOURNAL.md`).
 > Nom de travail *Atelier BLM*, à vérifier avant publication. Marque blanche écartée pour l'instant. Reste à confirmer par Medo : les questions 1 à 4 du §0.
-> Rien n'est encore implémenté dans l'interface : le re-habillage vient après les épics 1.3 à 1.5.
+> Palette, jetons sémantiques et de teintes, et police des titres (Fraunces) appliqués au thème global le 27/10/2026 (`globals.css`, `src/lib/fonts/heading.ts`) ; les composants métier restent à reprendre au re-habillage.
 >
 > **Statut d'origine : Proposition, à valider par Medo, rien n'est implémenté.**
 > Aucune identité visuelle de BLM Consulting n'existe dans le dépôt. Tout ce qui suit est une direction
