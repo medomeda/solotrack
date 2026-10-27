@@ -3,6 +3,8 @@
 **Documents liés :** `docs/phases/phase-1-spec-technique.md` (schéma, API, sécurité), `docs/phases/phase-1-prd.md` (comportements, règles métier, écrans), `docs/phases/phase-1-plan-de-tests.md` (plan de tests)
 **Légende statut :** ⬜ À faire · 🟨 En cours · ✅ Fait · 🔁 À revoir (voir Journal de bord)
 
+> **Ordre de livraison révisé (27/10/2026, voir Journal) :** 1.3 Import / export → 1.4 Segmentation (avec segments enregistrés) → 1.5 Fil d'activité → re-habillage (identité, libellés « Parcours » et « Segment »). Les épics 1.6, 1.1 et 1.2 sont faits.
+
 ---
 
 ## Épic 1.6 — Fondations techniques

@@ -1,6 +1,6 @@
 # Direction d'identité et d'orientation — proposition à valider
 
-> **Statut : proposition (27/10/2026), rien n'est implémenté.** Ne modifie ni `docs/PRD.md` ni le code.
+> **Statut : recommandations appliquées le 27/10/2026** (direction A, ordre 1.3 → 1.4 → 1.5, « Parcours » et « Segment » ; public/organisation reportés ; marque blanche écartée). Voir `docs/JOURNAL.md`. Le texte ci-dessous est la proposition d'origine.
 > Tant que Medo n'a pas tranché (§6), le journal (`docs/JOURNAL.md`) reste la seule trace de ce chantier.
 > Cadrage reçu : *identité et produit refondus, code conservé ; base de contacts d'abord ; aucune identité existante.*
 

@@ -73,7 +73,7 @@ avant de démarrer la suivante. **Documentation avant code** : PRD + spec techni
 | 05  | **QA**            | agent `qa`                                         | Tests + vérification des critères d'acceptation                                      |
 | 06  | **Déploiement**   | `/deploy-checklist production`                     | Checklist + CI/CD validés                                                            |
 
-Ordre de la Phase 1 : épic **1.6 Fondations techniques** en premier, puis 1.1 → 1.5.
+Ordre de la Phase 1 : épic **1.6 Fondations techniques** en premier, puis 1.1 et 1.2 (faits), puis **1.3 → 1.4 → 1.5**, puis le re-habillage (Journal du 27/10/2026).
 Mode plan systématique pour les épics touchant la sécurité (isolation multi-tenant, authentification).
 
 **Règle d'or** : `docs/TASKS.md` est la todo-list vivante. Toute tâche codée y est cochée. Une tâche absente

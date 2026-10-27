@@ -78,7 +78,8 @@ Pour que chaque phase s'emboîte proprement dans les précédentes sans réécri
 | `tag` | Étiquette |
 | `interaction` | Activité |
 | `source` | Origine |
-| Vue Kanban du pipeline | Parcours commercial |
+| Vue Kanban du pipeline | Parcours (anciennement « Parcours commercial ») |
+| Filtre enregistré (ex. « Chaudes, jamais contactées ») | Segment |
 
 Ce vocabulaire s'applique à tous les modules, présents et futurs — un nouveau module ne doit pas introduire de terme concurrent pour un concept déjà nommé.
 

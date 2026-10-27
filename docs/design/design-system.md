@@ -1,6 +1,10 @@
 # Design system : BLM Consulting CRM (Phase 1)
 
-> **Statut : Proposition, à valider par Medo, rien n'est implémenté.**
+> **Statut (27/10/2026) : direction A « Pin & terre cuite » retenue** (voir `docs/design/direction-identite-et-orientation.md` et `docs/JOURNAL.md`).
+> Nom de travail *Atelier BLM*, à vérifier avant publication. Marque blanche écartée pour l'instant. Reste à confirmer par Medo : les questions 1 à 4 du §0.
+> Rien n'est encore implémenté dans l'interface : le re-habillage vient après les épics 1.3 à 1.5.
+>
+> **Statut d'origine : Proposition, à valider par Medo, rien n'est implémenté.**
 > Aucune identité visuelle de BLM Consulting n'existe dans le dépôt. Tout ce qui suit est une direction
 > proposée, pas une identité connue. Tant que Medo n'a pas validé, aucun écran ne doit être codé (`CLAUDE.md` §8).
 
