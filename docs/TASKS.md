@@ -47,17 +47,20 @@
 
 | User story | Tâches | Statut |
 |---|---|---|
-| En tant qu'admin, je veux voir mes contacts organisés par étape | Colonnes générées dynamiquement depuis `pipeline_stages`, dans l'ordre configuré | ⬜ |
-| | Carte contact : nom, origine, étiquettes en pastilles | ⬜ |
-| | Compteur de contacts par colonne | ⬜ |
-| En tant qu'admin, je veux faire progresser un contact par glisser-déposer | Drag & drop fonctionnel entre colonnes | ⬜ |
-| | Alternative clavier au glisser-déposer (changer l'étape sans souris) | ⬜ |
-| | Mise à jour de `pipeline_stage_id` du contact | ⬜ |
-| | Création automatique d'une Activité "changement d'étape" | ⬜ |
-| En tant qu'admin, je veux configurer mes étapes | Écran de gestion des étapes (créer, renommer, réordonner, couleur) | ⬜ |
-| | Blocage de suppression d'une étape si des contacts y sont rattachés (message explicite) | ⬜ |
+| En tant qu'admin, je veux voir mes contacts organisés par étape | Colonnes générées dynamiquement depuis `pipeline_stages`, dans l'ordre configuré | ✅ |
+| | Carte contact : nom, origine, étiquettes en pastilles | ✅ |
+| | Compteur de contacts par colonne | ✅ |
+| | Limite d'affichage : 100 cartes par colonne, total réel visible | ✅ |
+| En tant qu'admin, je veux faire progresser un contact par glisser-déposer | Drag & drop fonctionnel entre colonnes | ✅ |
+| | Alternative clavier au glisser-déposer : menu « Changer l'étape » sur chaque carte | ✅ |
+| | Mise à jour de `pipeline_stage_id` du contact | ✅ |
+| | Création automatique d'une Activité "changement d'étape" | ✅ |
+| En tant qu'admin, je veux configurer mes étapes | Écran de gestion des étapes (créer, renommer, réordonner, couleur) | ✅ |
+| | Blocage de suppression d'une étape si des contacts y sont rattachés (message explicite) ou s'il s'agit de la dernière étape | ✅ |
 
 **Critère de fin d'épic :** le glisser-déposer met à jour l'étape et génère une trace dans l'historique du contact.
+
+*Trace vérifiée en base par les tests d'intégration ; son affichage sur la fiche arrive avec l'épic 1.5.*
 
 ---
 
@@ -118,7 +121,7 @@
 |---|---|
 | 1.6 Fondations techniques | ✅ |
 | 1.1 Gestion des contacts | ✅ |
-| 1.2 Parcours commercial | ⬜ |
+| 1.2 Parcours commercial | ✅ |
 | 1.3 Import / export | ⬜ |
 | 1.4 Segmentation | ⬜ |
 | 1.5 Fil d'activité | ⬜ |

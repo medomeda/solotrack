@@ -4,13 +4,13 @@ import { notFound, redirect } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import type { Metadata } from "next";
 
+import { getDisplayName } from "@/lib/contact-format";
 import { contactIdSchema } from "@/server/schemas/contacts";
 import { getContact } from "@/server/services/contacts";
 import { can } from "@/server/services/permissions";
 import { listStageOptions, listTagOptions } from "@/server/services/workspace-catalog";
 import { getWorkspaceContext } from "@/server/services/workspace-context";
 
-import { getDisplayName } from "../_components/contact-format";
 import { ContactInfo } from "./_components/contact-info";
 import { ContactNotes } from "./_components/contact-notes";
 import { ContactTags } from "./_components/contact-tags";

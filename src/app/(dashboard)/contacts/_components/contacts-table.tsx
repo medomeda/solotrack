@@ -6,14 +6,13 @@ import { useRouter } from "next/navigation";
 import { type ColumnDef, useTable } from "@tanstack/react-table";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 
+import { ColorDot } from "@/components/color-dot";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { formatContactType, formatDate, getDisplayName } from "@/lib/contact-format";
 import { type DataTableFeatures, dataTableFeatures } from "@/lib/data-table-features";
 import type { ContactListItem, ContactListPage } from "@/server/services/contact-types";
-
-import { ColorDot } from "./color-dot";
-import { formatContactType, formatDate, getDisplayName } from "./contact-format";
 
 const EMPTY_VALUE = "—";
 

@@ -69,9 +69,11 @@ export async function updateContactNotesAction(input: unknown): Promise<Result<{
 export async function changeContactStageAction(
   input: unknown,
 ): Promise<Result<{ pipelineStageId: string; stageName: string }>> {
-  return runAction(input, changeContactStageSchema, "write", (ctx, data) =>
+  const result = await runAction(input, changeContactStageSchema, "write", (ctx, data) =>
     changeContactStage(ctx, data.id, data.pipelineStageId),
   );
+  if (result.success) revalidatePath("/parcours");
+  return result;
 }
 
 export async function addTagToContactAction(input: unknown): Promise<Result<{ tags: TagOption[] }>> {

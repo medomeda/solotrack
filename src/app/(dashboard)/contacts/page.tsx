@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { Users } from "lucide-react";
 import type { Metadata } from "next";
 
+import { NewContactDialog } from "@/components/contacts/new-contact-dialog";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { parsePageParam } from "@/server/schemas/contacts";
 import { listContacts } from "@/server/services/contacts";
@@ -11,7 +12,6 @@ import { listStageOptions } from "@/server/services/workspace-catalog";
 import { getWorkspaceContext } from "@/server/services/workspace-context";
 
 import { ContactsTable } from "./_components/contacts-table";
-import { NewContactDialog } from "./_components/new-contact-dialog";
 
 export const metadata: Metadata = {
   title: "Contacts",

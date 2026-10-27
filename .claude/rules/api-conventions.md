@@ -10,7 +10,8 @@ type Result<T> =
 ```
 
 Implémentation : `src/lib/result.ts` (`Result`, `ok()`, `fail()`, messages génériques par code). Codes :
-`UNAUTHORIZED`, `FORBIDDEN`, `VALIDATION`, `NOT_FOUND`, `DUPLICATE`, `NO_STAGE`, `INTERNAL`.
+`UNAUTHORIZED`, `FORBIDDEN`, `VALIDATION`, `NOT_FOUND`, `DUPLICATE`, `NAME_TAKEN`, `NO_STAGE`,
+`STAGE_NOT_EMPTY`, `LAST_STAGE`, `INTERNAL`.
 `details` n'expose que des informations du **même workspace** (ex. l'identifiant du contact existant lors d'un doublon,
 pour proposer « Voir la fiche »).
 

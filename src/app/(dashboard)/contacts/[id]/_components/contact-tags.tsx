@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 
 import { Tags } from "lucide-react";
 
+import { ColorDot } from "@/components/color-dot";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -12,7 +13,6 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { addTagToContactAction, removeTagFromContactAction } from "@/server/actions/contacts";
 import type { TagOption } from "@/server/services/contact-types";
 
-import { ColorDot } from "../../_components/color-dot";
 import { FieldRow } from "./field-row";
 
 type ContactTagsProps = {

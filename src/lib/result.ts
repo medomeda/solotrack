@@ -8,7 +8,10 @@ export type ResultErrorCode =
   | "VALIDATION"
   | "NOT_FOUND"
   | "DUPLICATE"
+  | "NAME_TAKEN"
   | "NO_STAGE"
+  | "STAGE_NOT_EMPTY"
+  | "LAST_STAGE"
   | "INTERNAL";
 
 /** Informations complémentaires sûres à exposer au client (jamais de donnée d'un autre workspace). */
@@ -28,7 +31,10 @@ export const RESULT_MESSAGES: Record<ResultErrorCode, string> = {
   VALIDATION: "Données invalides",
   NOT_FOUND: "Introuvable",
   DUPLICATE: "Ce contact existe déjà",
+  NAME_TAKEN: "Ce nom est déjà utilisé",
   NO_STAGE: "Créez d'abord une étape dans les paramètres",
+  STAGE_NOT_EMPTY: "Cette étape contient des contacts",
+  LAST_STAGE: "Impossible de supprimer la dernière étape",
   INTERNAL: "Erreur serveur",
 };
 

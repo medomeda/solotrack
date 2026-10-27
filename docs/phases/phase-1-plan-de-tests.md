@@ -469,7 +469,7 @@ Aucune de ces questions n'est tranchée dans ce plan ; les cas concernés sont m
 
 | # | Sujet | Question | Cas concernés |
 |---|---|---|---|
-| Q1 | Performance | Quelle durée maximale acceptable pour l'import de 5000 lignes, l'affichage de la Liste, la recherche, le Kanban ? | §4.5, I-10, S-13, K-20 |
+| Q1 | Performance | Quelle durée maximale acceptable pour l'import de 5000 lignes, l'affichage de la Liste, la recherche, le Kanban ? | §4.5, I-10, S-13, K-20 — **tranché le 27/10/2026 pour K-20** : 100 cartes par colonne, total réel affiché ; seuils de durée encore à définir |
 | Q2 | Export volumineux | Existe-t-il une limite de lignes à l'export ? Que se passe-t-il au-delà (téléchargement différé, refus, découpage) ? | I-22, I-27 |
 | Q3 | Casse des emails | Un email est-il comparé sans tenir compte des majuscules et des espaces, et stocké en minuscules ? (hypothèse retenue dans §4, à valider) | C-04, C-06, I-13, I-14, S-02 |
 | Q4 | Casse des étiquettes | `chaud` et `Chaud` sont-elles la même étiquette ? Doublon de nom autorisé ? Même question pour les noms d'étapes. | S-15, K-15 |
@@ -482,14 +482,14 @@ Aucune de ces questions n'est tranchée dans ce plan ; les cas concernés sont m
 | Q11 | Origine manuelle | Quelle origine pour un contact créé à la main ou via `POST /api/contacts` ? Les phases futures ajouteront-elles des origines filtrables ? | C-09, ISO-17 |
 | Q12 | Score | Où le score est-il saisi et affiché (colonne de la Liste, fiche) ? Aucun écran du PRD ne le mentionne : pas de cas de test possible tant que ce n'est pas défini. | §7.3 |
 | Q13 | Filtre par ancienneté | L'exemple « importés il y a moins d'un mois » exige un filtre par date de création : est-il dans le périmètre (le PRD §3.4 liste seulement Type, Origine, Étiquette, Étape) ? | S-12, fin d'épic 1.4 |
-| Q14 | Dernière étape | Peut-on supprimer la dernière étape restante ? Quelle étape initiale si aucune ? | K-19, C-01 |
+| Q14 | Dernière étape | Peut-on supprimer la dernière étape restante ? Quelle étape initiale si aucune ? | K-19, C-01 — **tranché le 27/10/2026** : suppression de la dernière étape refusée (`LAST_STAGE`), il en reste toujours au moins une |
 | Q15 | Upsert | Pour `POST /api/contacts`, un champ absent du corps efface-t-il la valeur existante, ou est-elle conservée ? Qu'est-ce qui est écrasé au juste, alors que l'import, lui, n'écrase jamais ? | F-16 |
 | Q16 | Recherche et accents | La recherche doit-elle ignorer les accents (`helene` trouve `Hélène`) ? | S-03, S-11 |
 | Q17 | Encodage | Faut-il gérer les fichiers Windows-1252 (anciens exports Systeme.io) ou seulement UTF-8 ? | I-07, variante V4 |
 | Q18 | Taille maximale du fichier | Limite de taille et de nombre de lignes à l'import ? | I-22 |
 | Q19 | Interruption d'import | Si l'import échoue en cours de route, tout est-il annulé ou garde-t-on les lots déjà traités ? | I-19 |
 | Q20 | Conservation des filtres | Les filtres, la recherche et le tri doivent-ils être conservés au retour d'une fiche ? | S-10 |
-| Q21 | Accessibilité | Alternative clavier au glisser-déposer attendue ? Niveau d'accessibilité visé ? | K-21 |
+| Q21 | Accessibilité | Alternative clavier au glisser-déposer attendue ? Niveau d'accessibilité visé ? | K-21 — **tranché le 27/10/2026** : menu « Changer l'étape » accessible au clavier sur chaque carte ; pas de Kanban clavier complet en Phase 1 |
 | Q22 | RGPD | Quel comportement de Phase 1 pour le consentement et la désinscription (champ, suppression des données à la demande) ? Rien n'est défini, donc non testable. | §7.3 |
 | Q23 | Rate limiting | Seuils attendus (nombre de tentatives, durée) pour l'authentification ? | F-19 |
 | Q24 | Suppression d'étiquette | Confirmation demandée avant suppression d'une étiquette utilisée (hypothèse retenue) ? | S-20 |

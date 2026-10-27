@@ -3,24 +3,22 @@ import { and, asc, count, desc, eq, inArray, ne } from "drizzle-orm";
 import { CONTACT_TYPES, type ContactType } from "@/db/constants";
 import { contacts, contactTags, interactions, pipelineStages, sources, tags } from "@/db/schema";
 import { db } from "@/lib/db";
+import { isUniqueViolation } from "@/lib/db-errors";
 import { log } from "@/lib/logger";
 import { fail, ok, type Result } from "@/lib/result";
 import { CONTACTS_PAGE_SIZE, type ContactPatchData, type CreateContactData } from "@/server/schemas/contacts";
 import type { ContactApiData } from "@/server/schemas/contacts-api";
-import type { ContactDetail, ContactListItem, ContactListPage, TagOption } from "@/server/services/contact-types";
+import { KANBAN_COLUMN_LIMIT } from "@/server/schemas/pipeline-stages";
+import type {
+  ContactDetail,
+  ContactListItem,
+  ContactListPage,
+  KanbanColumn,
+  KanbanContact,
+  TagOption,
+} from "@/server/services/contact-types";
+import { listStageOptions } from "@/server/services/workspace-catalog";
 import type { WorkspaceContext } from "@/server/services/workspace-context";
-
-const PG_UNIQUE_VIOLATION = "23505";
-
-/** Détecte une violation d'unicité Postgres, qu'elle soit enveloppée par Drizzle (`cause`) ou non. */
-function isUniqueViolation(error: unknown): boolean {
-  let current: unknown = error;
-  for (let depth = 0; depth < 3 && typeof current === "object" && current !== null; depth++) {
-    if ("code" in current && current.code === PG_UNIQUE_VIOLATION) return true;
-    current = "cause" in current ? current.cause : null;
-  }
-  return false;
-}
 
 /** Narrowing du type stocké en texte (le CHECK de la base garantit la valeur). */
 function toContactType(value: string): ContactType {
@@ -61,12 +59,8 @@ async function duplicateResult(ctx: WorkspaceContext, email: string, excludeId?:
 }
 
 async function listContactTags(ctx: WorkspaceContext, contactId: string): Promise<TagOption[]> {
-  return db
-    .select({ id: tags.id, name: tags.name, color: tags.color })
-    .from(contactTags)
-    .innerJoin(tags, and(eq(tags.workspaceId, contactTags.workspaceId), eq(tags.id, contactTags.tagId)))
-    .where(and(eq(contactTags.workspaceId, ctx.workspaceId), eq(contactTags.contactId, contactId)))
-    .orderBy(asc(tags.name), asc(tags.id));
+  const byContact = await listTagsForContacts(ctx, [contactId]);
+  return byContact.get(contactId) ?? [];
 }
 
 /* -------------------------------------------------------------------------- */
@@ -107,28 +101,10 @@ export async function listContacts(ctx: WorkspaceContext, page: number): Promise
     .offset((currentPage - 1) * CONTACTS_PAGE_SIZE);
 
   // Étiquettes de toute la page en une seule requête (pas de N+1)
-  const tagsByContact = new Map<string, TagOption[]>();
-  if (rows.length > 0) {
-    const tagRows = await db
-      .select({ contactId: contactTags.contactId, id: tags.id, name: tags.name, color: tags.color })
-      .from(contactTags)
-      .innerJoin(tags, and(eq(tags.workspaceId, contactTags.workspaceId), eq(tags.id, contactTags.tagId)))
-      .where(
-        and(
-          eq(contactTags.workspaceId, ctx.workspaceId),
-          inArray(
-            contactTags.contactId,
-            rows.map((row) => row.id),
-          ),
-        ),
-      )
-      .orderBy(asc(tags.name), asc(tags.id));
-    for (const { contactId, ...tag } of tagRows) {
-      const list = tagsByContact.get(contactId) ?? [];
-      list.push(tag);
-      tagsByContact.set(contactId, list);
-    }
-  }
+  const tagsByContact = await listTagsForContacts(
+    ctx,
+    rows.map((row) => row.id),
+  );
 
   const items: ContactListItem[] = rows.map((row) => ({
     ...row,
@@ -137,6 +113,70 @@ export async function listContacts(ctx: WorkspaceContext, page: number): Promise
   }));
 
   return { items, page: currentPage, pageSize: CONTACTS_PAGE_SIZE, total, totalPages };
+}
+
+/** Charge les étiquettes de plusieurs contacts en une requête (jamais de N+1). */
+async function listTagsForContacts(ctx: WorkspaceContext, contactIds: string[]): Promise<Map<string, TagOption[]>> {
+  const byContact = new Map<string, TagOption[]>();
+  if (contactIds.length === 0) return byContact;
+
+  const rows = await db
+    .select({ contactId: contactTags.contactId, id: tags.id, name: tags.name, color: tags.color })
+    .from(contactTags)
+    .innerJoin(tags, and(eq(tags.workspaceId, contactTags.workspaceId), eq(tags.id, contactTags.tagId)))
+    .where(and(eq(contactTags.workspaceId, ctx.workspaceId), inArray(contactTags.contactId, contactIds)))
+    .orderBy(asc(tags.name), asc(tags.id));
+  for (const { contactId, ...tag } of rows) {
+    const list = byContact.get(contactId) ?? [];
+    list.push(tag);
+    byContact.set(contactId, list);
+  }
+  return byContact;
+}
+
+/**
+ * Parcours commercial : une colonne par étape, dans l'ordre configuré.
+ * Le total vient d'un comptage exact ; seules les 100 cartes les plus récentes sont rendues (décision du 27/10/2026).
+ */
+export async function listKanban(ctx: WorkspaceContext): Promise<KanbanColumn[]> {
+  const stages = await listStageOptions(ctx);
+  if (stages.length === 0) return [];
+
+  const countRows = await db
+    .select({ stageId: contacts.pipelineStageId, total: count() })
+    .from(contacts)
+    .where(eq(contacts.workspaceId, ctx.workspaceId))
+    .groupBy(contacts.pipelineStageId);
+
+  const rowsByStage = await Promise.all(
+    stages.map((stage) =>
+      db
+        .select({
+          id: contacts.id,
+          firstName: contacts.firstName,
+          lastName: contacts.lastName,
+          email: contacts.email,
+          sourceName: sources.name,
+        })
+        .from(contacts)
+        .leftJoin(sources, and(eq(sources.workspaceId, contacts.workspaceId), eq(sources.id, contacts.sourceId)))
+        .where(and(eq(contacts.workspaceId, ctx.workspaceId), eq(contacts.pipelineStageId, stage.id)))
+        .orderBy(desc(contacts.createdAt), desc(contacts.id))
+        .limit(KANBAN_COLUMN_LIMIT),
+    ),
+  );
+
+  const tagsByContact = await listTagsForContacts(
+    ctx,
+    rowsByStage.flat().map((row) => row.id),
+  );
+  const totals = new Map(countRows.map((row) => [row.stageId, row.total]));
+
+  return stages.map((stage, index) => ({
+    stage,
+    total: totals.get(stage.id) ?? 0,
+    contacts: rowsByStage[index].map((row): KanbanContact => ({ ...row, tags: tagsByContact.get(row.id) ?? [] })),
+  }));
 }
 
 export async function getContact(ctx: WorkspaceContext, id: string): Promise<ContactDetail | null> {

@@ -43,7 +43,10 @@ const STATUS_BY_CODE: Record<ResultErrorCode, number> = {
   VALIDATION: 400,
   NOT_FOUND: 404,
   DUPLICATE: 409,
+  NAME_TAKEN: 409,
   NO_STAGE: 422,
+  STAGE_NOT_EMPTY: 409,
+  LAST_STAGE: 409,
   INTERNAL: 500,
 };
 

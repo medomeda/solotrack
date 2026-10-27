@@ -6,12 +6,12 @@ import { toast } from "sonner";
 
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { CONTACT_TYPES, type ContactType } from "@/db/constants";
+import { formatDate } from "@/lib/contact-format";
 import { CONTACT_TYPE_LABELS } from "@/lib/labels";
 import { changeContactStageAction, updateContactAction } from "@/server/actions/contacts";
 import type { ContactPatchInput } from "@/server/schemas/contacts";
 import type { ContactDetail, StageOption } from "@/server/services/contact-types";
 
-import { formatDate } from "../../_components/contact-format";
 import { FieldRow } from "./field-row";
 import { InlineField, type SaveOutcome } from "./inline-field";
 

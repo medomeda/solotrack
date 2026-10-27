@@ -9,6 +9,28 @@ import type { ContactType } from "@/db/constants";
 export type StageOption = { id: string; name: string; color: string; position: number };
 export type TagOption = { id: string; name: string; color: string };
 
+/** Étape et nombre de contacts qui y sont rattachés (écran de configuration des étapes). */
+export type StageWithCount = StageOption & { contactCount: number };
+
+/** Carte du Parcours commercial : seuls les champs utiles à la carte transitent. */
+export type KanbanContact = {
+  id: string;
+  firstName: string | null;
+  lastName: string | null;
+  /** Repli d'affichage quand le contact n'a pas encore de nom. */
+  email: string;
+  /** Nom de l'Origine, null si aucune. */
+  sourceName: string | null;
+  tags: TagOption[];
+};
+
+/** Colonne du Parcours commercial : l'étape, le total réel et au plus `KANBAN_COLUMN_LIMIT` cartes. */
+export type KanbanColumn = {
+  stage: StageOption;
+  total: number;
+  contacts: KanbanContact[];
+};
+
 /** Ligne de la Liste. */
 export type ContactListItem = {
   id: string;
