@@ -26,11 +26,13 @@ const clearableText = (max: number, tooLongMessage: string) =>
     .string()
     .trim()
     .max(max, tooLongMessage)
+    // PostgreSQL refuse le caractère NUL : sans ce garde-fou, une seule ligne ferait échouer tout un lot d'import.
+    .refine((value) => !value.includes("\0"), "Caractère non autorisé")
     .transform((value) => (value === "" ? null : value));
 
-const firstNameSchema = clearableText(MAX_NAME_LENGTH, "Prénom trop long");
-const lastNameSchema = clearableText(MAX_NAME_LENGTH, "Nom trop long");
-const phoneSchema = clearableText(MAX_PHONE_LENGTH, "Numéro de téléphone trop long");
+export const firstNameSchema = clearableText(MAX_NAME_LENGTH, "Prénom trop long");
+export const lastNameSchema = clearableText(MAX_NAME_LENGTH, "Nom trop long");
+export const phoneSchema = clearableText(MAX_PHONE_LENGTH, "Numéro de téléphone trop long");
 
 export const contactTypeSchema = z.enum(CONTACT_TYPES, "Type de contact invalide");
 

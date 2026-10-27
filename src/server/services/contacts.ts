@@ -116,7 +116,10 @@ export async function listContacts(ctx: WorkspaceContext, page: number): Promise
 }
 
 /** Charge les étiquettes de plusieurs contacts en une requête (jamais de N+1). */
-async function listTagsForContacts(ctx: WorkspaceContext, contactIds: string[]): Promise<Map<string, TagOption[]>> {
+export async function listTagsForContacts(
+  ctx: WorkspaceContext,
+  contactIds: string[],
+): Promise<Map<string, TagOption[]>> {
   const byContact = new Map<string, TagOption[]>();
   if (contactIds.length === 0) return byContact;
 

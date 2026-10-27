@@ -70,17 +70,17 @@
 
 | User story | Tâches | Statut |
 |---|---|---|
-| En tant qu'admin, je veux importer mes 5000 contacts existants | Upload de fichier CSV | ⬜ |
-| | Étape de mapping des colonnes (email obligatoire, autres champs optionnels) | ⬜ |
-| | Étape d'aperçu (5 premières lignes mappées) avant validation | ⬜ |
-| | Traitement en masse avec barre de progression | ⬜ |
-| | Détection et exclusion des doublons (email déjà existant) sans écraser le contact existant | ⬜ |
-| | Rejet des lignes à email invalide/manquant, sans interrompre le reste de l'import | ⬜ |
-| | Rapport de fin d'import (créés / doublons ignorés / erreurs) avec détail téléchargeable | ⬜ |
-| | Attribution automatique de l'origine "Import manuel" horodatée | ⬜ |
-| | Étape des contacts importés = première étape (import refusé si aucune étape) | ⬜ |
-| | Activité « création du contact » pour chaque contact importé | ⬜ |
-| En tant qu'admin, je veux exporter une sélection de contacts | Export CSV filtré depuis la Liste | ⬜ |
+| En tant qu'admin, je veux importer mes 5000 contacts existants | Upload de fichier CSV | ✅ |
+| | Étape de mapping des colonnes (email obligatoire, autres champs optionnels) | ✅ |
+| | Étape d'aperçu (5 premières lignes mappées) avant validation | ✅ |
+| | Traitement en masse avec barre de progression | ✅ |
+| | Détection et exclusion des doublons (email déjà existant) sans écraser le contact existant | ✅ |
+| | Rejet des lignes à email invalide/manquant, sans interrompre le reste de l'import | ✅ |
+| | Rapport de fin d'import (créés / doublons ignorés / erreurs) avec détail téléchargeable | ✅ |
+| | Attribution automatique de l'origine "Import manuel" horodatée | ✅ |
+| | Étape des contacts importés = première étape (import refusé si aucune étape) | ✅ |
+| | Activité « création du contact » pour chaque contact importé | ✅ |
+| En tant qu'admin, je veux exporter une sélection de contacts | Export CSV depuis la Liste : sélection ou tous les contacts (le filtre attend l'épic 1.4) | 🟨 |
 
 **Critère de fin d'épic :** l'import du fichier de 5000 contacts existants se déroule sans erreur bloquante, avec un rapport exploitable.
 
