@@ -4,9 +4,9 @@ import type { Metadata } from "next";
 
 import { PageHeader } from "@/components/page-header";
 import { Panel } from "@/components/panel";
+import { Button } from "@/components/ui/button";
 import { LEAD_MAGNETS } from "@/mocks/lead-magnets";
 
-import { MockButton } from "../_components/mock-button";
 import { Sparkline } from "../_components/sparkline";
 import { StatusBadge } from "../_components/status-badge";
 import { ColorDot } from "../_components/tag-pill";
@@ -25,7 +25,9 @@ export default function Page() {
         title="Lead magnets"
         description={`Les points d'entrée de votre base : ${numberFormat.format(totalContacts)} contacts captés sur 90 jours. Chacun écrit dans la même fiche contact.`}
         actions={
-          <MockButton message="Aperçu : ouvrira le choix du type de lead magnet.">Nouveau lead magnet</MockButton>
+          <Button asChild className="cursor-pointer">
+            <Link href="/apercu/lead-magnets/nouveau">Nouveau lead magnet</Link>
+          </Button>
         }
       />
       <LeadMagnetTabs />

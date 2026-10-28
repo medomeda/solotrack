@@ -1,6 +1,6 @@
 import type { TagColor } from "./types";
 
-export type LeadMagnetKind = "Quiz" | "Webinaire" | "Challenge" | "Formulaire";
+export type LeadMagnetKind = "Quiz" | "Webinaire" | "Challenge" | "Formulaire d'opt-in";
 
 export type MockLeadMagnet = {
   readonly slug: "quiz" | "webinaire" | "challenge" | "formulaire";
@@ -52,7 +52,7 @@ export const LEAD_MAGNETS: readonly MockLeadMagnet[] = [
   {
     slug: "formulaire",
     name: "Formulaire de contact du site",
-    kind: "Formulaire",
+    kind: "Formulaire d'opt-in",
     status: "Actif",
     statusDetail: "Page « Contact »",
     color: "bleu",
@@ -189,3 +189,109 @@ export const FORM_FIELDS = [
   { label: "Vous êtes", type: "Choix : Particulière, Entreprise", required: true },
   { label: "Votre message", type: "Texte long", required: false },
 ] as const;
+
+/**
+ * Types de lead magnet que l'on crée avec un constructeur dédié, puis que l'on publie.
+ * Le catalogue est ouvert : d'autres types viendront s'ajouter ici.
+ */
+export const LEAD_MAGNET_TYPES = [
+  {
+    slug: "quiz",
+    name: "Quiz",
+    color: "menthe",
+    summary: "Une série de questions qui qualifie la personne et lui révèle un profil.",
+    ideal: "Qualifier et segmenter dès la capture",
+    steps: ["Questions", "Résultats", "Capture", "Publication"],
+    example: "Quiz Talent Impact",
+  },
+  {
+    slug: "formulaire",
+    name: "Formulaire d'opt-in",
+    color: "bleu",
+    summary: "Quelques champs pour offrir un contenu, s'inscrire ou être rappelé.",
+    ideal: "Capturer vite, sans logique de scoring",
+    steps: ["Champs", "Après l'envoi", "Publication"],
+    example: "Formulaire de contact du site",
+  },
+] as const satisfies readonly {
+  slug: string;
+  name: string;
+  color: TagColor;
+  summary: string;
+  ideal: string;
+  steps: readonly string[];
+  example: string;
+}[];
+
+export const QUIZ_CAPTURE = {
+  position: "Avant le résultat",
+  fields: ["Prénom", "Adresse e-mail"],
+  consent: "J'accepte de recevoir mon résultat et des conseils par e-mail. Je peux me désinscrire à tout moment.",
+  effects: [
+    "Contact créé ou retrouvé par son adresse e-mail (POST /api/contacts).",
+    "Origine « Quiz en ligne », étape « Nouveau ».",
+    "Étiquettes « Quiz terminé » et le profil obtenu (Stratège, Leader…).",
+    "Score du contact calculé à partir des réponses.",
+    "Séquence « Résultats du quiz » déclenchée.",
+  ],
+} as const;
+
+export const FORM_AFTER_SUBMIT = {
+  thanks: "Merci, votre message est bien reçu. Nous vous répondons sous 48 heures.",
+  redirect: "Rester sur la page et afficher le message",
+  notify: "Medo reçoit un e-mail à chaque envoi",
+  effects: [
+    "Appel de POST /api/contacts : un contact par adresse e-mail, jamais de doublon.",
+    "Origine « Formulaire de contact », étape « Nouveau ».",
+    "Étiquette « Particulière » ou « Entreprise » selon la réponse au champ « Vous êtes ».",
+    "Consentement enregistré avec sa date et sa source.",
+  ],
+} as const;
+
+export const FORM_STATS = {
+  views: 4120,
+  submissions: 312,
+  /** Envois par semaine, 8 dernières semaines. */
+  trend: [28, 31, 36, 33, 41, 45, 47, 51],
+  sources: [
+    { label: "Page Contact du site", value: 168, color: "bleu" },
+    { label: "Pied de page du site", value: 79, color: "ardoise" },
+    { label: "Articles du blog", value: 41, color: "menthe" },
+    { label: "Lien direct", value: 24, color: "ocre" },
+  ],
+} as const satisfies {
+  views: number;
+  submissions: number;
+  trend: readonly number[];
+  sources: readonly { label: string; value: number; color: TagColor }[];
+};
+
+/** Éléments à vérifier avant (ou après) la publication, par lead magnet. */
+export const PUBLICATION = {
+  quiz: {
+    status: "Publié",
+    note: "Publié le 12 mars, dernière mise à jour il y a 6 jours",
+    url: "https://quiz.blm-consulting.test/talent-impact",
+    embed:
+      '<iframe src="https://quiz.blm-consulting.test/talent-impact" title="Quiz Talent Impact" width="100%" height="680"></iframe>',
+    checks: [
+      { label: "4 questions, chacune avec au moins 2 réponses", ok: true },
+      { label: "Chaque profil a son résultat rédigé", ok: true },
+      { label: "Le consentement est demandé avec l'e-mail", ok: true },
+      { label: "La séquence « Résultats du quiz » est active", ok: true },
+      { label: "Un texte de remerciement est défini", ok: false },
+    ],
+  },
+  formulaire: {
+    status: "Publié",
+    note: "Publié le 3 février, dernière mise à jour il y a 3 semaines",
+    url: "https://blm.example/f/contact",
+    embed: '<iframe src="https://blm.example/f/contact" title="Contact" width="100%" height="520"></iframe>',
+    checks: [
+      { label: "Le champ « Adresse e-mail » est présent et obligatoire", ok: true },
+      { label: "Le consentement est demandé", ok: true },
+      { label: "Un message de remerciement est défini", ok: true },
+      { label: "Une notification est envoyée à Medo", ok: true },
+    ],
+  },
+} as const;
