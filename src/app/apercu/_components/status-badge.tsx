@@ -17,6 +17,13 @@ const STATUS_TONE: Record<string, keyof typeof TONES> = {
   Terminé: "neutral",
   Brouillon: "neutral",
   "Nouveau contact": "info",
+  Publié: "success",
+  Publiée: "success",
+  Confirmé: "success",
+  Connecté: "success",
+  "À confirmer": "warning",
+  Passé: "neutral",
+  Annulé: "warning",
 };
 
 /** Statut en pastille : le texte porte l'information, la couleur la renforce (jamais seule). */

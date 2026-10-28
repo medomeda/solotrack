@@ -85,10 +85,16 @@ export const sidebarItems: NavGroup[] = [
     items: [
       { id: "lead-magnets", title: "Lead magnets", url: "/apercu/lead-magnets", icon: Magnet, badge: "preview" },
       { id: "emails", title: "Emails", url: "/apercu/emails", icon: Mail, badge: "preview" },
-      { id: "rendez-vous", title: "Rendez-vous", url: "/apercu/rendez-vous", icon: CalendarDays, badge: "soon" },
-      { id: "reseaux-sociaux", title: "Réseaux sociaux", url: "/apercu/reseaux-sociaux", icon: Share2, badge: "soon" },
-      { id: "formations", title: "Formations", url: "/apercu/formations", icon: GraduationCap, badge: "soon" },
-      { id: "blog", title: "Blog", url: "/apercu/blog", icon: Newspaper, badge: "soon" },
+      { id: "rendez-vous", title: "Rendez-vous", url: "/apercu/rendez-vous", icon: CalendarDays, badge: "preview" },
+      {
+        id: "reseaux-sociaux",
+        title: "Réseaux sociaux",
+        url: "/apercu/reseaux-sociaux",
+        icon: Share2,
+        badge: "preview",
+      },
+      { id: "formations", title: "Formations", url: "/apercu/formations", icon: GraduationCap, badge: "preview" },
+      { id: "blog", title: "Blog", url: "/apercu/blog", icon: Newspaper, badge: "preview" },
     ],
   },
   {
