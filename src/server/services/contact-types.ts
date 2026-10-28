@@ -7,7 +7,14 @@ import type { ContactType } from "@/db/constants";
  */
 
 export type StageOption = { id: string; name: string; color: string; position: number };
+export type SourceOption = { id: string; name: string };
 export type TagOption = { id: string; name: string; color: string };
+
+/** Étiquette et nombre de contacts qui la portent (écran Paramètres > Étiquettes). */
+export type TagWithCount = TagOption & { contactCount: number };
+
+/** Résultat d'une action groupée : `affected` réellement modifiés, `skipped` déjà à jour. */
+export type BulkResult = { affected: number; skipped: number };
 
 /** Étape et nombre de contacts qui y sont rattachés (écran de configuration des étapes). */
 export type StageWithCount = StageOption & { contactCount: number };

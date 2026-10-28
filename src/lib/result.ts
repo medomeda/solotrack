@@ -18,6 +18,8 @@ export type ResultErrorCode =
 export type ResultErrorDetails = {
   /** Identifiant du contact déjà existant dans le MÊME workspace, pour proposer « Voir la fiche ». */
   existingContactId?: string;
+  /** Nombre actuel de contacts correspondant au filtre (actions groupées : l'ensemble a changé). */
+  currentCount?: number;
 };
 
 export type Result<T> =
@@ -42,8 +44,8 @@ export function ok<T>(data: T): Result<T> {
   return { success: true, data };
 }
 
-export function fail(code: ResultErrorCode, details?: ResultErrorDetails): Result<never> {
-  return details
-    ? { success: false, error: RESULT_MESSAGES[code], code, details }
-    : { success: false, error: RESULT_MESSAGES[code], code };
+/** `message` : texte plus précis que le message générique du code (jamais de détail interne). */
+export function fail(code: ResultErrorCode, details?: ResultErrorDetails, message?: string): Result<never> {
+  const error = message ?? RESULT_MESSAGES[code];
+  return details ? { success: false, error, code, details } : { success: false, error, code };
 }

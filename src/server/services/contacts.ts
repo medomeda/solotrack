@@ -6,9 +6,11 @@ import { db } from "@/lib/db";
 import { isUniqueViolation } from "@/lib/db-errors";
 import { log } from "@/lib/logger";
 import { fail, ok, type Result } from "@/lib/result";
+import type { ContactListQuery } from "@/server/schemas/contact-filters";
 import { CONTACTS_PAGE_SIZE, type ContactPatchData, type CreateContactData } from "@/server/schemas/contacts";
 import type { ContactApiData } from "@/server/schemas/contacts-api";
 import { KANBAN_COLUMN_LIMIT } from "@/server/schemas/pipeline-stages";
+import { buildContactFilterCondition, buildContactOrderBy } from "@/server/services/contact-filters";
 import type {
   ContactDetail,
   ContactListItem,
@@ -67,11 +69,11 @@ async function listContactTags(ctx: WorkspaceContext, contactId: string): Promis
 /* Lectures                                                                   */
 /* -------------------------------------------------------------------------- */
 
-export async function listContacts(ctx: WorkspaceContext, page: number): Promise<ContactListPage> {
-  const [totalRow] = await db
-    .select({ total: count() })
-    .from(contacts)
-    .where(eq(contacts.workspaceId, ctx.workspaceId));
+/** Liste filtrée, triée et paginée. `query.page` hors limites est ramenée dans [1, totalPages]. */
+export async function listContacts(ctx: WorkspaceContext, query: ContactListQuery): Promise<ContactListPage> {
+  const where = buildContactFilterCondition(ctx, query);
+  const page = query.page;
+  const [totalRow] = await db.select({ total: count() }).from(contacts).where(where);
   const total = totalRow?.total ?? 0;
   const totalPages = Math.max(1, Math.ceil(total / CONTACTS_PAGE_SIZE));
   const requested = Number.isInteger(page) && page >= 1 ? page : 1;
@@ -95,8 +97,8 @@ export async function listContacts(ctx: WorkspaceContext, page: number): Promise
       and(eq(pipelineStages.workspaceId, contacts.workspaceId), eq(pipelineStages.id, contacts.pipelineStageId)),
     )
     .leftJoin(sources, and(eq(sources.workspaceId, contacts.workspaceId), eq(sources.id, contacts.sourceId)))
-    .where(eq(contacts.workspaceId, ctx.workspaceId))
-    .orderBy(desc(contacts.createdAt), desc(contacts.id))
+    .where(where)
+    .orderBy(...buildContactOrderBy(query))
     .limit(CONTACTS_PAGE_SIZE)
     .offset((currentPage - 1) * CONTACTS_PAGE_SIZE);
 

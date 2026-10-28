@@ -8,13 +8,19 @@ import { NewContactDialog } from "@/components/contacts/new-contact-dialog";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
-import { parsePageParam } from "@/server/schemas/contacts";
+import { hasActiveContactFilters, parseContactListQuery } from "@/server/schemas/contact-filters";
 import { listContacts } from "@/server/services/contacts";
 import { can } from "@/server/services/permissions";
-import { listStageOptions } from "@/server/services/workspace-catalog";
+import {
+  countWorkspaceContacts,
+  listSourceOptions,
+  listStageOptions,
+  listTagOptions,
+} from "@/server/services/workspace-catalog";
 import { getWorkspaceContext } from "@/server/services/workspace-context";
 
-import { ContactsTable } from "./_components/contacts-table";
+import { describeContactTotal } from "./_components/contact-list-helpers";
+import { ContactsView } from "./_components/contacts-view";
 
 export const metadata: Metadata = {
   title: "Contacts",
@@ -28,14 +34,20 @@ export default async function Page({
   const ctx = await getWorkspaceContext();
   if (!ctx) redirect("/connexion");
 
-  const { page } = await searchParams;
+  const query = parseContactListQuery(await searchParams);
   const canWrite = can(ctx.role, "write");
-  const [contacts, stages] = await Promise.all([
-    listContacts(ctx, parsePageParam(page)),
-    canWrite ? listStageOptions(ctx) : Promise.resolve([]),
+  const hasFilters = hasActiveContactFilters(query);
+  const [contacts, stages, tags, sources, overallTotal] = await Promise.all([
+    listContacts(ctx, query),
+    listStageOptions(ctx),
+    listTagOptions(ctx),
+    listSourceOptions(ctx),
+    // Le total sans filtre ne sert qu'au résumé « x résultats sur y contacts »
+    hasFilters ? countWorkspaceContacts(ctx) : Promise.resolve(0),
   ]);
 
-  if (contacts.total === 0) {
+  // L'état « base vide » ne concerne que l'absence de contact sans aucun filtre
+  if (contacts.total === 0 && !hasFilters) {
     return (
       <div className="space-y-6">
         <PageHeader title="Contacts" />
@@ -73,7 +85,7 @@ export default async function Page({
     <div className="space-y-6">
       <PageHeader
         title="Contacts"
-        description={`${contacts.total} ${contacts.total > 1 ? "contacts" : "contact"}`}
+        description={describeContactTotal(contacts.total, hasFilters ? overallTotal : contacts.total, hasFilters)}
         actions={
           canWrite ? (
             <>
@@ -88,7 +100,7 @@ export default async function Page({
           ) : null
         }
       />
-      <ContactsTable data={contacts} />
+      <ContactsView data={contacts} query={query} stages={stages} tags={tags} sources={sources} canWrite={canWrite} />
     </div>
   );
 }

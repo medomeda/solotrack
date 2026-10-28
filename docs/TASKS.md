@@ -80,24 +80,32 @@
 | | Attribution automatique de l'origine "Import manuel" horodatée | ✅ |
 | | Étape des contacts importés = première étape (import refusé si aucune étape) | ✅ |
 | | Activité « création du contact » pour chaque contact importé | ✅ |
-| En tant qu'admin, je veux exporter une sélection de contacts | Export CSV depuis la Liste : sélection ou tous les contacts (le filtre attend l'épic 1.4) | 🟨 |
+| En tant qu'admin, je veux exporter une sélection de contacts | Export CSV depuis la Liste : sélection, résultats du filtre ou tous les contacts | ✅ |
 
 **Critère de fin d'épic :** l'import du fichier de 5000 contacts existants se déroule sans erreur bloquante, avec un rapport exploitable.
 
 ---
 
-## Épic 1.4 — Segmentation (étiquettes, filtres, recherche)
+## Épic 1.4 — Segmentation (étiquettes, filtres, recherche, segments enregistrés)
 
 | User story | Tâches | Statut |
 |---|---|---|
-| En tant qu'admin, je veux retrouver un contact rapidement | Barre de recherche temps réel (nom/email) | ⬜ |
-| | Filtres combinables : Type, Origine, Étiquette, Étape | ⬜ |
-| | Tri par colonne (date de création, nom) | ⬜ |
-| En tant qu'admin, je veux organiser mes contacts par étiquette | Création/suppression d'étiquettes | ⬜ |
-| | Ajout/retrait d'étiquette sur une fiche contact | ⬜ |
-| | Suppression d'une étiquette utilisée → retirée de tous les contacts sans les supprimer | ⬜ |
-| En tant qu'admin, je veux agir sur plusieurs contacts à la fois | Sélection multiple depuis la Liste | ⬜ |
-| | Actions groupées : ajouter une étiquette, changer l'étape | ⬜ |
+| En tant qu'admin, je veux retrouver un contact rapidement | Barre de recherche temps réel (nom/email) | ✅ |
+| | Filtres combinables : Type, Origine, Étiquette, Étape | ✅ |
+| | Filtre par date de création (depuis / jusqu'au), pour « importés il y a moins d'un mois » | ✅ |
+| | Tri par colonne (date de création, nom) | ✅ |
+| | Filtres et tri portés par l'adresse (lien partageable, retour arrière fidèle) | ✅ |
+| En tant qu'admin, je veux organiser mes contacts par étiquette | Écran Paramètres > Étiquettes : création, renommage, couleur (palette), suppression | ✅ |
+| | Ajout/retrait d'étiquette sur une fiche contact | ✅ |
+| | Suppression d'une étiquette utilisée → retirée de tous les contacts sans les supprimer (nombre de contacts concernés annoncé avant confirmation) | ✅ |
+| En tant qu'admin, je veux agir sur plusieurs contacts à la fois | Sélection multiple depuis la Liste | ✅ |
+| | Actions groupées : ajouter une étiquette, changer l'étape | ✅ |
+| | Portée : la sélection, ou tous les contacts qui correspondent au filtre (nombre exact confirmé avant l'action) | ✅ |
+| | Une Activité par contact réellement modifié : changement d'étape ✅ ; ajout d'étiquette en attente d'un type d'Activité « étiquette » (migration, voir Journal) | 🟨 |
+| En tant qu'admin, je veux exporter le résultat d'un filtre | Export CSV des résultats du filtre en cours (clôt I-24 de l'épic 1.3) | ✅ |
+| En tant qu'admin, je veux enregistrer un filtre comme Segment | Enregistrer le filtre courant sous un nom (table `segments`, après avis `architect` et `/migrate-db`) | ⬜ |
+| | Liste des Segments avec effectif ; ouvrir un Segment applique son filtre à la Liste | ⬜ |
+| | Renommer et supprimer un Segment | ⬜ |
 
 **Critère de fin d'épic :** un segment de contacts (ex: "Prospects chauds importés il y a moins d'un mois") peut être isolé en quelques clics.
 
@@ -124,8 +132,8 @@
 | 1.6 Fondations techniques | ✅ |
 | 1.1 Gestion des contacts | ✅ |
 | 1.2 Parcours commercial | ✅ |
-| 1.3 Import / export | ⬜ |
-| 1.4 Segmentation | ⬜ |
+| 1.3 Import / export | ✅ (export du résultat d'un filtre livré avec 1.4) |
+| 1.4 Segmentation | 🟨 En cours |
 | 1.5 Fil d'activité | ⬜ |
 
 **Phase 1 terminée quand :** tous les épics ci-dessus sont ✅, et les critères d'acceptation du `docs/phases/phase-1-prd.md` (section 6) sont validés par Medo en conditions réelles (avec les vrais 5000 contacts importés).

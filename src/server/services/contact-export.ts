@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray, type SQL } from "drizzle-orm";
 
 import { CONTACT_TYPES, type ContactType } from "@/db/constants";
 import { contacts, pipelineStages, sources } from "@/db/schema";
@@ -6,7 +6,8 @@ import { db } from "@/lib/db";
 import { CONTACT_TYPE_LABELS } from "@/lib/labels";
 import { log } from "@/lib/logger";
 import { fail, ok, type Result } from "@/lib/result";
-import { type ContactsExport, EXPORT_MAX_ROWS, type ExportContactsInput } from "@/server/schemas/contact-import";
+import { type ContactsExport, EXPORT_MAX_ROWS, type ExportContactsData } from "@/server/schemas/contact-import";
+import { buildContactFilterCondition } from "@/server/services/contact-filters";
 import { listTagsForContacts } from "@/server/services/contacts";
 import type { WorkspaceContext } from "@/server/services/workspace-context";
 
@@ -68,13 +69,21 @@ function typeLabel(value: string): string {
   return type ? CONTACT_TYPE_LABELS[type] : value;
 }
 
+/** Clause WHERE de l'export : la sélection, les résultats d'un filtre, ou tout le workspace. */
+function exportCondition(ctx: WorkspaceContext, input: ExportContactsData): SQL {
+  if (input.filter) return buildContactFilterCondition(ctx, input.filter);
+  const inWorkspace = eq(contacts.workspaceId, ctx.workspaceId);
+  return input.ids ? (and(inWorkspace, inArray(contacts.id, input.ids)) ?? inWorkspace) : inWorkspace;
+}
+
 /**
- * Export CSV des contacts du workspace (au plus `EXPORT_MAX_ROWS`). `ids` absent = tous ;
- * les identifiants d'un autre workspace sont ignorés silencieusement (filtre `workspaceId` dans la requête).
+ * Export CSV des contacts du workspace (au plus `EXPORT_MAX_ROWS`). `ids` = la sélection, `filter` = les résultats
+ * d'un filtre, aucun des deux = tous ; les identifiants d'un autre workspace sont ignorés silencieusement
+ * (filtre `workspaceId` dans la requête elle-même).
  */
 export async function exportContacts(
   ctx: WorkspaceContext,
-  input: ExportContactsInput,
+  input: ExportContactsData,
 ): Promise<Result<ContactsExport>> {
   try {
     const rows = await db
@@ -96,7 +105,7 @@ export async function exportContacts(
         and(eq(pipelineStages.workspaceId, contacts.workspaceId), eq(pipelineStages.id, contacts.pipelineStageId)),
       )
       .leftJoin(sources, and(eq(sources.workspaceId, contacts.workspaceId), eq(sources.id, contacts.sourceId)))
-      .where(and(eq(contacts.workspaceId, ctx.workspaceId), input.ids ? inArray(contacts.id, input.ids) : undefined))
+      .where(exportCondition(ctx, input))
       .orderBy(desc(contacts.createdAt), desc(contacts.id))
       .limit(EXPORT_MAX_ROWS + 1);
 

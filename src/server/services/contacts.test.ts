@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { contacts, contactTags, interactions, pipelineStages } from "@/db/schema";
 import { db } from "@/lib/db";
+import { DEFAULT_CONTACT_LIST_QUERY } from "@/server/schemas/contact-filters";
 import {
   type ContactPatchInput,
   type CreateContactInput,
@@ -23,6 +24,8 @@ import {
 import { cleanup, createTestWorkspace, insertTestContact, type TestWorkspace, uniqueSuffix } from "@/test/helpers";
 
 const UNKNOWN_ID = "00000000-0000-4000-8000-000000000000";
+
+const pageQuery = (page: number) => ({ ...DEFAULT_CONTACT_LIST_QUERY, page });
 
 let ws: TestWorkspace;
 
@@ -360,26 +363,26 @@ describe("listContacts", () => {
       const { id } = await insertTestContact(ws, { stageId: ws.stageIds[0], createdAt: new Date(base + i * 1000) });
       ids.push(id);
     }
-    const page1 = await listContacts(ws.ctx(), 1);
+    const page1 = await listContacts(ws.ctx(), pageQuery(1));
     expect(page1).toMatchObject({ page: 1, pageSize: 50, total: 51, totalPages: 2 });
     expect(page1.items).toHaveLength(50);
     expect(page1.items.map((i) => i.id)).toEqual([...ids].reverse().slice(0, 50));
 
-    const page2 = await listContacts(ws.ctx(), 2);
+    const page2 = await listContacts(ws.ctx(), pageQuery(2));
     expect(page2.page).toBe(2);
     expect(page2.items.map((i) => i.id)).toEqual([ids[0]]);
   }, 30_000);
 
   it("page hors limites ou invalide : bornée", async () => {
     await insertTestContact(ws);
-    expect((await listContacts(ws.ctx(), 99)).page).toBe(1);
-    expect((await listContacts(ws.ctx(), 0)).page).toBe(1);
-    expect((await listContacts(ws.ctx(), -3)).page).toBe(1);
-    expect((await listContacts(ws.ctx(), 1.5)).page).toBe(1);
+    expect((await listContacts(ws.ctx(), pageQuery(99))).page).toBe(1);
+    expect((await listContacts(ws.ctx(), pageQuery(0))).page).toBe(1);
+    expect((await listContacts(ws.ctx(), pageQuery(-3))).page).toBe(1);
+    expect((await listContacts(ws.ctx(), pageQuery(1.5))).page).toBe(1);
   });
 
   it("workspace vide : page 1 sur 1, aucun élément", async () => {
-    expect(await listContacts(ws.ctx(), 1)).toMatchObject({ items: [], total: 0, totalPages: 1, page: 1 });
+    expect(await listContacts(ws.ctx(), pageQuery(1))).toMatchObject({ items: [], total: 0, totalPages: 1, page: 1 });
   });
 
   it("les lignes portent étiquettes, étape, origine et type", async () => {
@@ -388,7 +391,7 @@ describe("listContacts", () => {
     await addTagToContact(ws.ctx(), id, ws.tagIds[0] ?? "");
     const bare = await create({ email: newEmail() });
 
-    const { items } = await listContacts(ws.ctx(), 1);
+    const { items } = await listContacts(ws.ctx(), pageQuery(1));
     const row = items.find((i) => i.id === id);
     expect(row).toMatchObject({ type: "client", stageName: "Client", sourceName: "Saisie manuelle" });
     expect(row?.stageColor).toMatch(/^#[0-9a-fA-F]{6}$/);

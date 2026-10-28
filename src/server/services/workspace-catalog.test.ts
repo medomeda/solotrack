@@ -1,11 +1,11 @@
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { pipelineStages, tags } from "@/db/schema";
+import { pipelineStages, sources, tags } from "@/db/schema";
 import { db } from "@/lib/db";
-import { cleanup, createTestWorkspace, type TestWorkspace } from "@/test/helpers";
+import { cleanup, createTestWorkspace, insertTestContact, type TestWorkspace } from "@/test/helpers";
 
-import { listStageOptions, listTagOptions } from "./workspace-catalog";
+import { countWorkspaceContacts, listSourceOptions, listStageOptions, listTagOptions } from "./workspace-catalog";
 
 let ws: TestWorkspace;
 
@@ -40,5 +40,31 @@ describe("listTagOptions", () => {
   it("une étiquette ajoutée s'insère à sa place alphabétique", async () => {
     await db.insert(tags).values({ workspaceId: ws.workspaceId, name: "Ancien" });
     expect((await listTagOptions(ws.ctx())).map((t) => t.name)).toEqual(["Ancien", "Chaud", "Froid", "Tiède"]);
+  });
+});
+
+describe("listSourceOptions", () => {
+  it("ne renvoie que les origines du workspace courant", async () => {
+    const other = await createTestWorkspace("autre");
+    const own = await listSourceOptions(ws.ctx());
+    expect(own.map((s) => s.id)).toContain(ws.sourceId);
+    expect(own.map((s) => s.id)).not.toContain(other.sourceId);
+  });
+
+  it("trie par ordre alphabétique", async () => {
+    await db.insert(sources).values({ workspaceId: ws.workspaceId, name: "AAA première", type: "manual_entry" });
+    const names = (await listSourceOptions(ws.ctx())).map((s) => s.name);
+    expect(names[0]).toBe("AAA première");
+  });
+});
+
+describe("countWorkspaceContacts", () => {
+  it("compte uniquement les contacts du workspace courant", async () => {
+    const other = await createTestWorkspace("autre");
+    await insertTestContact(ws, { email: "un@test.invalid" });
+    await insertTestContact(ws, { email: "deux@test.invalid" });
+    await insertTestContact(other, { email: "ailleurs@test.invalid" });
+    expect(await countWorkspaceContacts(ws.ctx())).toBe(2);
+    expect(await countWorkspaceContacts(other.ctx())).toBe(1);
   });
 });

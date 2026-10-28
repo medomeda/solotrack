@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { contactFiltersSchema } from "@/server/schemas/contact-filters";
 import { emailSchema, firstNameSchema, lastNameSchema, phoneSchema } from "@/server/schemas/contacts";
 
 /** Taille maximale d'un lot d'import (spec Phase 1 §5.1). */
@@ -47,11 +48,16 @@ export const importRowSchema = z.object({
 });
 export type ImportRowData = z.output<typeof importRowSchema>;
 
-export const exportContactsSchema = z.object({
-  /** Sélection ; absent = tous les contacts du workspace. Les identifiants étrangers sont ignorés. */
-  ids: z.array(z.uuid("Identifiant invalide")).min(1, "Sélection vide").max(EXPORT_MAX_ROWS).optional(),
-});
+export const exportContactsSchema = z
+  .object({
+    /** Sélection ; absent = tous les contacts du workspace. Les identifiants étrangers sont ignorés. */
+    ids: z.array(z.uuid("Identifiant invalide")).min(1, "Sélection vide").max(EXPORT_MAX_ROWS).optional(),
+    /** Résultats d'un filtre (mêmes filtres que la Liste, sans tri ni page). Exclusif avec `ids`. */
+    filter: contactFiltersSchema.optional(),
+  })
+  .refine((data) => !(data.ids && data.filter), "Sélection et filtre sont exclusifs");
 export type ExportContactsInput = z.input<typeof exportContactsSchema>;
+export type ExportContactsData = z.output<typeof exportContactsSchema>;
 
 export type ImportRowError = { line: number; reason: string };
 

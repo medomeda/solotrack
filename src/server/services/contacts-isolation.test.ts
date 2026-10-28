@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { contacts, contactTags, interactions } from "@/db/schema";
 import { db } from "@/lib/db";
+import { DEFAULT_CONTACT_LIST_QUERY } from "@/server/schemas/contact-filters";
 import { contactPatchSchema, createContactSchema } from "@/server/schemas/contacts";
 import {
   addTagToContact,
@@ -19,6 +20,8 @@ import {
 } from "@/server/services/contacts";
 import { listStageOptions, listTagOptions } from "@/server/services/workspace-catalog";
 import { cleanup, createTestWorkspace, type TestWorkspace, uniqueSuffix } from "@/test/helpers";
+
+const pageQuery = (page: number) => ({ ...DEFAULT_CONTACT_LIST_QUERY, page });
 
 const UNKNOWN_ID = "00000000-0000-4000-8000-000000000000";
 
@@ -66,10 +69,10 @@ describe("isolation des lectures", () => {
   });
 
   it("ISO-02 : liste et total limités au workspace", async () => {
-    const pageA = await listContacts(a.ctx(), 1);
+    const pageA = await listContacts(a.ctx(), pageQuery(1));
     expect(pageA.total).toBe(1);
     expect(pageA.items.map((i) => i.id)).toEqual([contactA]);
-    const pageB = await listContacts(b.ctx(), 1);
+    const pageB = await listContacts(b.ctx(), pageQuery(1));
     expect(pageB.total).toBe(1);
     expect(pageB.items.map((i) => i.id)).toEqual([contactB]);
   });

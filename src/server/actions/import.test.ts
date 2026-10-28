@@ -91,3 +91,17 @@ describe("validation", () => {
     expect(await startContactImportAction("n'importe quoi")).toMatchObject({ code: "VALIDATION" });
   });
 });
+
+describe("exportContactsAction : filtre", () => {
+  it("exporte les résultats du filtre, viewer autorisé ; ids + filter -> VALIDATION", async () => {
+    await insertTestContact(a, { email: "cherche-moi@test.invalid" });
+    await insertTestContact(a, { email: "autre@test.invalid" });
+    actAs("viewer");
+    const result = await exportContactsAction({ filter: { q: "cherche" } });
+    expect(result).toMatchObject({ success: true, data: { count: 1 } });
+    expect(await exportContactsAction({ filter: { q: "x".repeat(101) } })).toMatchObject({ code: "VALIDATION" });
+    expect(await exportContactsAction({ ids: ["00000000-0000-4000-8000-000000000001"], filter: {} })).toMatchObject({
+      code: "VALIDATION",
+    });
+  });
+});

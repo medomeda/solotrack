@@ -134,12 +134,19 @@ export async function createTestWorkspace(label = "ws"): Promise<TestWorkspace> 
 /** Insère un contact directement en base (sans passer par le service) et renvoie son identifiant. */
 export async function insertTestContact(
   ws: Pick<TestWorkspace, "workspaceId">,
-  opts: { email?: string; stageId?: string | null; createdAt?: Date } = {},
+  opts: {
+    email?: string;
+    stageId?: string | null;
+    createdAt?: Date;
+    /** Champs supplémentaires (nom, type, origine…). */
+    values?: Partial<Pick<typeof contacts.$inferInsert, "firstName" | "lastName" | "type" | "sourceId">>;
+  } = {},
 ): Promise<{ id: string; email: string }> {
   const email = opts.email ?? `c-${uniqueSuffix()}@test.invalid`;
   const [row] = await db
     .insert(contacts)
     .values({
+      ...opts.values,
       workspaceId: ws.workspaceId,
       email,
       pipelineStageId: opts.stageId ?? null,
