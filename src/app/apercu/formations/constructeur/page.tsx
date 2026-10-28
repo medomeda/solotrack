@@ -1,14 +1,14 @@
 import { FileText, GripVertical, HelpCircle, Paperclip, Play, Plus } from "lucide-react";
 import type { Metadata } from "next";
 
-import { PageHeader } from "@/components/page-header";
 import { Panel } from "@/components/panel";
 import { cn } from "@/lib/utils";
-import { COURSE_MODULES, COURSE_TITLE, type LessonKind, SELECTED_LESSON } from "@/mocks/courses";
+import { COURSE_MODULES, type LessonKind, SELECTED_LESSON } from "@/mocks/courses";
 
+import { BuilderFooter } from "../../_components/builder-footer";
 import { MockButton } from "../../_components/mock-button";
 import { StatusBadge } from "../../_components/status-badge";
-import { CourseTabs } from "../_components/course-tabs";
+import { FormationShell } from "./_components/formation-shell";
 
 export const metadata: Metadata = { title: "Constructeur de formation" };
 
@@ -16,21 +16,7 @@ const LESSON_ICONS: Record<LessonKind, typeof Play> = { Vidéo: Play, Texte: Fil
 
 export default function Page() {
   return (
-    <div className="space-y-8">
-      <PageHeader
-        title={`Constructeur : ${COURSE_TITLE}`}
-        description="Modules et leçons à glisser dans l'ordre voulu. Vidéo, texte et quiz se mélangent librement."
-        actions={
-          <>
-            <MockButton variant="outline" message="Aperçu : ouvrira l'espace apprenant tel qu'un élève le voit.">
-              Voir comme un élève
-            </MockButton>
-            <MockButton message="Aperçu : publiera les changements.">Publier</MockButton>
-          </>
-        }
-      />
-      <CourseTabs />
-
+    <FormationShell>
       <div className="grid gap-10 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
         <Panel title="Plan de la formation" description="6 modules, 34 leçons">
           <ol className="space-y-5">
@@ -112,6 +98,7 @@ export default function Page() {
           </Panel>
         </div>
       </div>
-    </div>
+      <BuilderFooter next={{ href: "/apercu/formations/constructeur/prix", label: "Prix et accès" }} />
+    </FormationShell>
   );
 }

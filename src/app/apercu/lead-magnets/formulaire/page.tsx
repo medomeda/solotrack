@@ -7,8 +7,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { FORM_FIELDS } from "@/mocks/lead-magnets";
 
+import { BuilderFooter } from "../../_components/builder-footer";
 import { MockButton } from "../../_components/mock-button";
-import { BuilderFooter } from "../_components/builder-footer";
 import { FormShell } from "./_components/form-shell";
 
 export const metadata: Metadata = { title: "Formulaire d'opt-in : champs" };

@@ -7,8 +7,8 @@ import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
 import { QUIZ_CAPTURE } from "@/mocks/lead-magnets";
 
+import { BuilderFooter } from "../../../_components/builder-footer";
 import { MockButton } from "../../../_components/mock-button";
-import { BuilderFooter } from "../../_components/builder-footer";
 import { QuizShell } from "../_components/quiz-shell";
 
 export const metadata: Metadata = { title: "Quiz : capture" };

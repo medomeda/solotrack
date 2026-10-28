@@ -7,12 +7,14 @@ import { LEARNER_SPACE } from "@/mocks/courses";
 import { BrowserFrame } from "../../_components/browser-frame";
 import { MockButton } from "../../_components/mock-button";
 import { CourseTabs } from "../_components/course-tabs";
+import { SectionSwitch } from "../_components/section-switch";
 
 export const metadata: Metadata = { title: "Espace apprenant" };
 
 export default function Page() {
   return (
     <div className="space-y-8">
+      <SectionSwitch />
       <PageHeader
         title="Espace apprenant"
         description="Ce que voit un élève après son achat : où reprendre, où il en est, ce qui l'attend."

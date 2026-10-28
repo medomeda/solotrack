@@ -6,12 +6,14 @@ import { LEARNERS } from "@/mocks/courses";
 
 import { MockButton } from "../../_components/mock-button";
 import { CourseTabs } from "../_components/course-tabs";
+import { SectionSwitch } from "../_components/section-switch";
 
 export const metadata: Metadata = { title: "Apprenants" };
 
 export default function Page() {
   return (
     <div className="space-y-8">
+      <SectionSwitch />
       <PageHeader
         title="Apprenants"
         description="Chaque élève est un contact : sa progression et ses achats sont aussi visibles sur sa fiche."

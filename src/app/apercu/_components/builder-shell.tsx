@@ -12,6 +12,8 @@ type BuilderShellProps = {
   title: string;
   /** Le type de lead magnet, affiché au-dessus du titre : « Quiz », « Formulaire d'opt-in »… */
   typeLabel: string;
+  /** Page de la liste à laquelle on revient. */
+  back?: { href: string; label: string };
   description?: ReactNode;
   actions?: ReactNode;
   steps: readonly BuilderStep[];
@@ -19,10 +21,11 @@ type BuilderShellProps = {
   children: ReactNode;
 };
 
-/** Coquille commune aux constructeurs de lead magnet : retour à la liste, titre, étapes, contenu de l'étape. */
+/** Coquille commune aux constructeurs (lead magnets, produits digitaux) : retour à la liste, titre, étapes, contenu de l'étape. */
 export function BuilderShell({
   title,
   typeLabel,
+  back = { href: "/apercu/lead-magnets", label: "Lead magnets" },
   description,
   actions,
   steps,
@@ -33,11 +36,11 @@ export function BuilderShell({
     <div className="space-y-8">
       <div className="space-y-4">
         <Link
-          href="/apercu/lead-magnets"
+          href={back.href}
           className="inline-flex cursor-pointer items-center gap-1.5 text-muted-foreground text-sm hover:text-foreground"
         >
           <ArrowLeft className="size-4" strokeWidth={1.75} />
-          Lead magnets
+          {back.label}
         </Link>
         <div className="space-y-1">
           <p className="text-muted-foreground text-xs uppercase tracking-wide">{typeLabel}</p>

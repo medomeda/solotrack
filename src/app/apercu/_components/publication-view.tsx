@@ -1,8 +1,8 @@
 import { Panel } from "@/components/panel";
 import { cn } from "@/lib/utils";
 
-import { MockButton } from "../../_components/mock-button";
-import { StatusBadge } from "../../_components/status-badge";
+import { MockButton } from "./mock-button";
+import { StatusBadge } from "./status-badge";
 
 type PublicationViewProps = {
   status: string;
@@ -51,15 +51,21 @@ export function PublicationView({ status, note, url, embed, checks }: Publicatio
           <div className="flex flex-wrap items-center justify-between gap-3">
             <StatusBadge status={status} />
             <div className="flex flex-wrap gap-2">
-              <MockButton
-                variant="outline"
-                message="Aperçu : retirera la page publique, les données déjà captées restent."
-              >
-                Dépublier
-              </MockButton>
-              <MockButton message="Aperçu : mettra la version actuelle en ligne.">
-                Mettre à jour la publication
-              </MockButton>
+              {status === "Brouillon" ? (
+                <MockButton message="Aperçu : mettra la page de vente en ligne.">Publier</MockButton>
+              ) : (
+                <>
+                  <MockButton
+                    variant="outline"
+                    message="Aperçu : retirera la page publique, les données déjà captées restent."
+                  >
+                    Dépublier
+                  </MockButton>
+                  <MockButton message="Aperçu : mettra la version actuelle en ligne.">
+                    Mettre à jour la publication
+                  </MockButton>
+                </>
+              )}
             </div>
           </div>
         </Panel>

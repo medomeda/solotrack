@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 
 import { PUBLICATION } from "@/mocks/lead-magnets";
 
-import { BuilderFooter } from "../../_components/builder-footer";
-import { PublicationView } from "../../_components/publication-view";
+import { BuilderFooter } from "../../../_components/builder-footer";
+import { PublicationView } from "../../../_components/publication-view";
 import { FormShell } from "../_components/form-shell";
 
 export const metadata: Metadata = { title: "Formulaire d'opt-in : publication" };

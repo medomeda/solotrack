@@ -3,8 +3,8 @@ import type { Metadata } from "next";
 import { Panel } from "@/components/panel";
 import { QUIZ_PROFILES } from "@/mocks/lead-magnets";
 
+import { BuilderFooter } from "../../../_components/builder-footer";
 import { ColorDot } from "../../../_components/tag-pill";
-import { BuilderFooter } from "../../_components/builder-footer";
 import { QuizResultPreview } from "../_components/quiz-result-preview";
 import { QuizShell } from "../_components/quiz-shell";
 

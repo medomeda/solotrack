@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 
 import { Panel } from "@/components/panel";
 
-import { BuilderFooter } from "../_components/builder-footer";
+import { BuilderFooter } from "../../_components/builder-footer";
 import { QuizBuilder } from "./_components/quiz-builder";
 import { QuizShell } from "./_components/quiz-shell";
 

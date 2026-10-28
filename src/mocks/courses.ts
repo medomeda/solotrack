@@ -2,7 +2,7 @@ import type { TagColor } from "./types";
 
 export type MockProduct = {
   readonly name: string;
-  readonly kind: "Formation" | "Masterclass" | "Ebook";
+  readonly kind: "Formation";
   readonly access: string;
   readonly price: string;
   readonly learners: number;
@@ -35,28 +35,6 @@ export const PRODUCTS: readonly MockProduct[] = [
     completion: 34,
     status: "Publié",
     color: "bleu",
-  },
-  {
-    name: "Masterclass : le cap en 90 minutes",
-    kind: "Masterclass",
-    access: "Achat unique",
-    price: "89 €",
-    learners: 127,
-    revenue90d: 6764,
-    completion: 81,
-    status: "Publié",
-    color: "ocre",
-  },
-  {
-    name: "Le carnet du leader",
-    kind: "Ebook",
-    access: "Achat unique",
-    price: "19 €",
-    learners: 212,
-    revenue90d: 2907,
-    completion: null,
-    status: "Publié",
-    color: "prune",
   },
   {
     name: "Parcours cadres 2027",
@@ -195,8 +173,50 @@ export const LEARNER_SPACE = {
 } as const;
 
 export const COURSE_STATS = {
-  revenue90d: 45828,
+  revenue90d: 36157,
   activeLearners: 178,
   completion: 58,
   conversion: "9,2 %",
 } as const;
+
+/** Prix et accès de la formation « Révéler son leadership » (étape 2 du constructeur). */
+export const FORMATION_PRICING = {
+  rows: [
+    { label: "Prix", value: "490 €, TVA incluse" },
+    { label: "Type d'accès", value: "Achat unique" },
+    { label: "Durée d'accès", value: "Illimitée" },
+    { label: "Paiement en plusieurs fois", value: "3 mensualités de 170 €" },
+    { label: "Ouverture des modules", value: "Tous dès l'achat" },
+  ],
+  effects: [
+    "Contact créé ou retrouvé par son adresse e-mail (POST /api/contacts).",
+    "Type « Élève », étape « Élève actif », étiquette de la formation.",
+    "Une Activité « Achat » est ajoutée à son historique.",
+    "Accès à l'espace apprenant et e-mail de bienvenue avec son lien de connexion.",
+  ],
+} as const;
+
+export const FORMATION_PUBLICATION = {
+  status: "Publié",
+  note: "Publiée le 18 mars, dernière mise à jour il y a 4 jours",
+  url: "https://formation.blm-consulting.test/reveler-son-leadership",
+  embed:
+    '<a href="https://formation.blm-consulting.test/reveler-son-leadership" class="bouton">Découvrir la formation</a>',
+  checks: [
+    { label: "6 modules, chacun avec au moins une leçon", ok: true },
+    { label: "Chaque module se termine par un quiz de validation", ok: false },
+    { label: "Le prix et le type d'accès sont définis", ok: true },
+    { label: "La page de présentation est rédigée", ok: true },
+    { label: "L'e-mail de bienvenue est actif", ok: true },
+  ],
+} as const;
+
+/** Élèves ayant ouvert au moins une leçon de chaque module : là où l'on perd du monde. */
+export const FORMATION_REACH = [
+  { label: "1. Se connaître", value: 178 },
+  { label: "2. Définir son cap", value: 161 },
+  { label: "3. Embarquer son équipe", value: 119 },
+  { label: "4. Décider sous pression", value: 84 },
+  { label: "5. Ancrer les habitudes", value: 52 },
+  { label: "6. Bilan et suite", value: 38 },
+] as const;

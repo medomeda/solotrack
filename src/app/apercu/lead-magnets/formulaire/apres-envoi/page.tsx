@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 import { Panel } from "@/components/panel";
 import { FORM_AFTER_SUBMIT } from "@/mocks/lead-magnets";
 
-import { BuilderFooter } from "../../_components/builder-footer";
+import { BuilderFooter } from "../../../_components/builder-footer";
 import { FormShell } from "../_components/form-shell";
 
 export const metadata: Metadata = { title: "Formulaire d'opt-in : après l'envoi" };

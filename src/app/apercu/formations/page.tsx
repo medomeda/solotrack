@@ -1,14 +1,17 @@
+import Link from "next/link";
+
 import type { Metadata } from "next";
 
 import { PageHeader } from "@/components/page-header";
 import { Panel } from "@/components/panel";
+import { Button } from "@/components/ui/button";
 import { COURSE_STATS, PRODUCTS } from "@/mocks/courses";
 
 import { KpiStrip } from "../_components/kpi-strip";
-import { MockButton } from "../_components/mock-button";
 import { StatusBadge } from "../_components/status-badge";
 import { ColorDot } from "../_components/tag-pill";
 import { CourseTabs } from "./_components/course-tabs";
+import { SectionSwitch } from "./_components/section-switch";
 
 export const metadata: Metadata = { title: "Formations" };
 
@@ -18,13 +21,14 @@ const euro = new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR"
 export default function Page() {
   return (
     <div className="space-y-8">
+      <SectionSwitch />
       <PageHeader
         title="Formations"
-        description="Formations et produits digitaux. Un achat passe le contact en Élève et s'inscrit dans son historique."
+        description="Vos formations. Un achat passe le contact en Élève et s'inscrit dans son historique. Les produits digitaux ont leur propre section."
         actions={
-          <MockButton message="Aperçu : ouvrira la création d'une formation ou d'un produit.">
-            Nouveau produit
-          </MockButton>
+          <Button asChild className="cursor-pointer">
+            <Link href="/apercu/formations/nouvelle">Nouvelle formation</Link>
+          </Button>
         }
       />
       <CourseTabs />
@@ -42,12 +46,12 @@ export default function Page() {
         ]}
       />
 
-      <Panel title="Votre catalogue" description="Ce que vous vendez, et comment on y accède">
+      <Panel title="Vos formations" description="Ce que vous enseignez, et comment on y accède">
         <div className="overflow-x-auto">
           <table className="w-full min-w-[46rem] text-sm">
             <thead>
               <tr className="border-b text-left text-muted-foreground text-xs">
-                <th className="pb-2 font-medium">Produit</th>
+                <th className="pb-2 font-medium">Formation</th>
                 <th className="pb-2 font-medium">Accès</th>
                 <th className="pb-2 text-right font-medium">Élèves</th>
                 <th className="pb-2 text-right font-medium">Chiffre d'affaires</th>
@@ -59,10 +63,13 @@ export default function Page() {
               {PRODUCTS.map((product) => (
                 <tr key={product.name} className="h-14">
                   <td className="pr-4">
-                    <span className="flex items-center gap-2 font-medium">
+                    <Link
+                      href="/apercu/formations/constructeur"
+                      className="flex cursor-pointer items-center gap-2 font-medium hover:underline"
+                    >
                       <ColorDot color={product.color} />
                       {product.name}
-                    </span>
+                    </Link>
                     <span className="block pl-4 text-muted-foreground text-xs">{product.kind}</span>
                   </td>
                   <td>

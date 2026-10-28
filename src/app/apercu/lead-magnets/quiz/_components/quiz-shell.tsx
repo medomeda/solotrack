@@ -1,8 +1,8 @@
 import type { ReactNode } from "react";
 
+import { BuilderShell } from "../../../_components/builder-shell";
 import { MockButton } from "../../../_components/mock-button";
 import { StatusBadge } from "../../../_components/status-badge";
-import { BuilderShell } from "../../_components/builder-shell";
 
 export const QUIZ_STEPS = [
   { href: "/apercu/lead-magnets/quiz", label: "Questions" },
