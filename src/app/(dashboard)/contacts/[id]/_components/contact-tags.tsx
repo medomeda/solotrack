@@ -5,7 +5,7 @@ import { useState, useTransition } from "react";
 import { Tags } from "lucide-react";
 
 import { ColorDot } from "@/components/color-dot";
-import { Badge } from "@/components/ui/badge";
+import { ColorPill } from "@/components/color-pill";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
@@ -46,10 +46,7 @@ export function ContactTags({ contactId, initialTags, availableTags, isReadOnly 
           <ul className="flex flex-wrap gap-1" aria-label="Étiquettes du contact">
             {tags.map((tag) => (
               <li key={tag.id}>
-                <Badge variant="outline" className="gap-1.5 rounded-sm">
-                  <ColorDot color={tag.color} />
-                  {tag.name}
-                </Badge>
+                <ColorPill color={tag.color}>{tag.name}</ColorPill>
               </li>
             ))}
           </ul>

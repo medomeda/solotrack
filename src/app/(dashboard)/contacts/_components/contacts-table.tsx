@@ -8,9 +8,9 @@ import { useRouter } from "next/navigation";
 import { type ColumnDef, useTable } from "@tanstack/react-table";
 import { ChevronLeft, ChevronRight, TriangleAlert, X } from "lucide-react";
 
-import { ColorDot } from "@/components/color-dot";
+import { ColorPill } from "@/components/color-pill";
+import { ContactAvatar } from "@/components/contact-avatar";
 import { Alert, AlertAction, AlertDescription } from "@/components/ui/alert";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -22,6 +22,7 @@ import type { ContactListItem, ContactListPage } from "@/server/services/contact
 import { ExportContactsButton } from "./export-contacts-button";
 
 const EMPTY_VALUE = "—";
+const MAX_VISIBLE_TAGS = 2;
 
 const columns: ColumnDef<DataTableFeatures, ContactListItem>[] = [
   {
@@ -49,31 +50,30 @@ const columns: ColumnDef<DataTableFeatures, ContactListItem>[] = [
   },
   {
     id: "name",
-    header: "Nom",
+    header: "Contact",
     cell: ({ row }) => (
-      <Link
-        href={`/contacts/${row.original.id}`}
-        // La ligne entière est cliquable : on évite une double navigation
-        onClick={(event) => event.stopPropagation()}
-        className="focus-visible:ring-ring/50 cursor-pointer rounded-sm font-medium outline-none hover:underline focus-visible:ring-3"
-      >
-        {getDisplayName(row.original)}
-      </Link>
+      <div className="flex min-w-0 items-center gap-3">
+        <ContactAvatar contact={row.original} />
+        <div className="min-w-0">
+          <Link
+            href={`/contacts/${row.original.id}`}
+            // La ligne entière est cliquable : on évite une double navigation
+            onClick={(event) => event.stopPropagation()}
+            className="focus-visible:ring-ring/50 block max-w-64 cursor-pointer overflow-hidden text-ellipsis whitespace-nowrap rounded-sm font-medium outline-none hover:underline focus-visible:ring-3"
+          >
+            {getDisplayName(row.original)}
+          </Link>
+          <span className="block max-w-64 overflow-hidden text-ellipsis whitespace-nowrap text-muted-foreground text-xs">
+            {row.original.email}
+          </span>
+        </div>
+      </div>
     ),
-  },
-  {
-    id: "email",
-    header: "E-mail",
-    cell: ({ row }) => <span className="text-muted-foreground">{row.original.email}</span>,
   },
   {
     id: "type",
     header: "Type",
-    cell: ({ row }) => (
-      <Badge variant="outline" className="rounded-sm">
-        {formatContactType(row.original.type)}
-      </Badge>
-    ),
+    cell: ({ row }) => <span className="text-sm">{formatContactType(row.original.type)}</span>,
   },
   {
     id: "source",
@@ -85,10 +85,7 @@ const columns: ColumnDef<DataTableFeatures, ContactListItem>[] = [
     header: "Étape",
     cell: ({ row }) =>
       row.original.stageName ? (
-        <Badge variant="outline" className="gap-1.5 rounded-sm">
-          {row.original.stageColor ? <ColorDot color={row.original.stageColor} /> : null}
-          {row.original.stageName}
-        </Badge>
+        <ColorPill color={row.original.stageColor ?? "#888888"}>{row.original.stageName}</ColorPill>
       ) : (
         EMPTY_VALUE
       ),
@@ -98,15 +95,17 @@ const columns: ColumnDef<DataTableFeatures, ContactListItem>[] = [
     header: "Étiquettes",
     cell: ({ row }) =>
       row.original.tags.length > 0 ? (
-        <ul className="flex flex-wrap gap-1">
-          {row.original.tags.map((tag) => (
+        <ul className="flex flex-wrap items-center gap-1">
+          {row.original.tags.slice(0, MAX_VISIBLE_TAGS).map((tag) => (
             <li key={tag.id}>
-              <Badge variant="outline" className="gap-1.5 rounded-sm">
-                <ColorDot color={tag.color} />
-                {tag.name}
-              </Badge>
+              <ColorPill color={tag.color}>{tag.name}</ColorPill>
             </li>
           ))}
+          {row.original.tags.length > MAX_VISIBLE_TAGS ? (
+            <li className="text-muted-foreground text-xs" title={row.original.tags.map((tag) => tag.name).join(", ")}>
+              +{row.original.tags.length - MAX_VISIBLE_TAGS}
+            </li>
+          ) : null}
         </ul>
       ) : (
         EMPTY_VALUE
@@ -114,8 +113,10 @@ const columns: ColumnDef<DataTableFeatures, ContactListItem>[] = [
   },
   {
     id: "createdAt",
-    header: "Date de création",
-    cell: ({ row }) => <span className="whitespace-nowrap">{formatDate(row.original.createdAt)}</span>,
+    header: "Créé le",
+    cell: ({ row }) => (
+      <span className="whitespace-nowrap text-muted-foreground">{formatDate(row.original.createdAt)}</span>
+    ),
   },
 ];
 
@@ -142,7 +143,12 @@ export function ContactsTable({ data }: { data: ContactListPage }) {
 
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      <div
+        className={cn(
+          "flex min-h-10 flex-wrap items-center justify-between gap-2 rounded-lg px-3 transition-colors",
+          selectedIds.length > 0 ? "bg-accent" : "px-0",
+        )}
+      >
         <p role="status" aria-live="polite" className="text-muted-foreground text-sm">
           {selectedIds.length > 0
             ? `${selectedIds.length} contact${selectedIds.length > 1 ? "s" : ""} sélectionné${selectedIds.length > 1 ? "s" : ""} sur cette page`
@@ -168,7 +174,7 @@ export function ContactsTable({ data }: { data: ContactListPage }) {
           </AlertAction>
         </Alert>
       ) : null}
-      <div className="overflow-hidden rounded-lg border">
+      <div className="overflow-hidden rounded-lg border bg-card">
         <Table>
           <TableHeader>
             {table.getHeaderGroups().map((headerGroup) => (
@@ -177,7 +183,7 @@ export function ContactsTable({ data }: { data: ContactListPage }) {
                   <TableHead
                     key={header.id}
                     className={cn(
-                      "text-foreground h-10 px-4 font-medium",
+                      "h-10 px-4 font-medium text-muted-foreground text-xs uppercase tracking-wide",
                       header.column.id === "select" && "w-10 pr-0",
                     )}
                   >
@@ -192,7 +198,7 @@ export function ContactsTable({ data }: { data: ContactListPage }) {
               table.getRowModel().rows.map((row) => (
                 <TableRow
                   key={row.id}
-                  className="hover:bg-muted/40 h-12 cursor-pointer"
+                  className="hover:bg-muted/50 h-16 cursor-pointer"
                   onClick={() => router.push(`/contacts/${row.original.id}`)}
                 >
                   {row.getVisibleCells().map((cell) => (

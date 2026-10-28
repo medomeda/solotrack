@@ -5,6 +5,7 @@ import { Upload, Users } from "lucide-react";
 import type { Metadata } from "next";
 
 import { NewContactDialog } from "@/components/contacts/new-contact-dialog";
+import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { parsePageParam } from "@/server/schemas/contacts";
@@ -36,8 +37,8 @@ export default async function Page({
 
   if (contacts.total === 0) {
     return (
-      <div className="space-y-4">
-        <h1 className="text-2xl font-semibold">Contacts</h1>
+      <div className="space-y-6">
+        <PageHeader title="Contacts" />
         <Empty className="border border-dashed">
           <EmptyHeader>
             <EmptyMedia variant="icon">
@@ -69,26 +70,24 @@ export default async function Page({
   }
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h1 className="text-2xl font-semibold">Contacts</h1>
-          <p className="text-muted-foreground text-sm">
-            {contacts.total} {contacts.total > 1 ? "contacts" : "contact"}
-          </p>
-        </div>
-        {canWrite ? (
-          <div className="flex flex-wrap items-center gap-2">
-            <Button asChild variant="outline" className="cursor-pointer">
-              <Link href="/contacts/import">
-                <Upload />
-                Importer des contacts
-              </Link>
-            </Button>
-            <NewContactDialog stages={stages} />
-          </div>
-        ) : null}
-      </div>
+    <div className="space-y-6">
+      <PageHeader
+        title="Contacts"
+        description={`${contacts.total} ${contacts.total > 1 ? "contacts" : "contact"}`}
+        actions={
+          canWrite ? (
+            <>
+              <Button asChild variant="outline" className="cursor-pointer">
+                <Link href="/contacts/import">
+                  <Upload />
+                  Importer des contacts
+                </Link>
+              </Button>
+              <NewContactDialog stages={stages} />
+            </>
+          ) : null
+        }
+      />
       <ContactsTable data={contacts} />
     </div>
   );
