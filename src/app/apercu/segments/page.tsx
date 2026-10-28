@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
 
+import { PageHeader } from "@/components/page-header";
 import { MOCK_SEGMENTS } from "@/mocks/segments";
 
 import { MockButton } from "../_components/mock-button";
-import { PageHeader } from "../_components/page-header";
 import { SegmentExplorer } from "./_components/segment-explorer";
 
 export const metadata: Metadata = { title: "Segments" };

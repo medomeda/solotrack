@@ -7,7 +7,8 @@ export const APP_CONFIG = {
   version: packageJson.version,
   copyright: `© ${currentYear}, BLM Consulting.`,
   meta: {
-    title: "BLM Consulting : CRM",
-    description: "Plateforme de gestion des contacts et du parcours commercial pour coachs et formateurs.",
+    title: "BLM Consulting",
+    description:
+      "Plateforme tout-en-un pour coachs et formateurs : contacts, Parcours, e-mails, rendez-vous et formations.",
   },
 };

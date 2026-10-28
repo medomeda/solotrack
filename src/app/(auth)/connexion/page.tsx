@@ -8,7 +8,7 @@ import { LoginForm } from "../_components/login-form";
 
 export const metadata: Metadata = {
   title: "Connexion",
-  description: "Connectez-vous à votre espace pour retrouver vos contacts et votre parcours commercial.",
+  description: "Connectez-vous à votre espace pour retrouver vos contacts et votre Parcours.",
 };
 
 export default function ConnexionPage() {

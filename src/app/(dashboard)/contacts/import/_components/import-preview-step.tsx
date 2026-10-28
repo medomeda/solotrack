@@ -35,7 +35,7 @@ export function ImportPreviewStep({
     <div className="space-y-6">
       <p className="text-muted-foreground text-sm">
         Voici les {preview.length} premières lignes telles qu'elles seront importées. Les contacts rejoindront la
-        première étape du parcours commercial, avec l'origine « Import manuel ».
+        première étape du Parcours, avec l'origine « Import manuel ».
       </p>
 
       <div className="overflow-x-auto rounded-lg border">

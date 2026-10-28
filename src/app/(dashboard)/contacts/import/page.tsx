@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { ArrowLeft, ShieldAlert, Workflow } from "lucide-react";
 import type { Metadata } from "next";
 
+import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { can } from "@/server/services/permissions";
@@ -45,7 +46,7 @@ export default async function Page() {
   const stages = await listStageOptions(ctx);
 
   return (
-    <div className="max-w-4xl space-y-4">
+    <div className="max-w-4xl space-y-6">
       <div className="space-y-2">
         <Button asChild variant="ghost" size="sm" className="-ml-2 cursor-pointer">
           <Link href="/contacts">
@@ -53,11 +54,10 @@ export default async function Page() {
             Contacts
           </Link>
         </Button>
-        <h1 className="text-2xl font-semibold">Importer des contacts</h1>
-        <p className="text-muted-foreground text-sm">
-          Importez un fichier CSV exporté depuis votre tableur ou un autre outil. Les contacts déjà présents (même
-          e-mail) sont ignorés et leur fiche n'est pas modifiée.
-        </p>
+        <PageHeader
+          title="Importer des contacts"
+          description="Importez un fichier CSV exporté depuis votre tableur ou un autre outil. Les contacts déjà présents (même e-mail) sont ignorés et leur fiche n'est pas modifiée."
+        />
       </div>
 
       {stages.length === 0 ? (
@@ -68,8 +68,8 @@ export default async function Page() {
             </EmptyMedia>
             <EmptyTitle>Créez d'abord une étape</EmptyTitle>
             <EmptyDescription>
-              Les contacts importés sont placés dans la première étape du parcours commercial. Aucune étape n'existe
-              encore dans cet espace de travail.
+              Les contacts importés sont placés dans la première étape du Parcours. Aucune étape n'existe encore dans
+              cet espace de travail.
             </EmptyDescription>
           </EmptyHeader>
           <EmptyContent>

@@ -5,6 +5,7 @@ import { member, organization, pipelineStages, sources, tags } from "@/db/schema
 import type { WorkspaceRole } from "@/lib/auth-permissions";
 import { db } from "@/lib/db";
 import { log } from "@/lib/logger";
+import { paletteHex } from "@/lib/tag-palette";
 
 import { randomBytes } from "node:crypto";
 
@@ -12,17 +13,17 @@ import { randomBytes } from "node:crypto";
 const CREATOR_ROLE: WorkspaceRole = "admin";
 
 const DEFAULT_STAGES = [
-  { name: "Nouveau", color: "#64748b" },
-  { name: "Contacté", color: "#3b82f6" },
-  { name: "Qualifié", color: "#8b5cf6" },
-  { name: "Client", color: "#16a34a" },
-  { name: "Élève actif", color: "#0d9488" },
+  { name: "Nouveau", color: paletteHex("Ardoise") },
+  { name: "Contacté", color: paletteHex("Bleu") },
+  { name: "Qualifié", color: paletteHex("Ocre") },
+  { name: "Client", color: paletteHex("Olive") },
+  { name: "Élève actif", color: paletteHex("Menthe") },
 ] as const;
 
 const DEFAULT_TAGS = [
-  { name: "Chaud", color: "#dc2626" },
-  { name: "Tiède", color: "#f59e0b" },
-  { name: "Froid", color: "#0ea5e9" },
+  { name: "Chaud", color: paletteHex("Brique") },
+  { name: "Tiède", color: paletteHex("Ocre") },
+  { name: "Froid", color: paletteHex("Ardoise") },
 ] as const;
 
 const DEFAULT_SOURCE: { name: string; type: SourceType } = { name: "Saisie manuelle", type: "manual_entry" };

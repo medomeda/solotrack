@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
 
+import { PageHeader } from "@/components/page-header";
+import { Panel } from "@/components/panel";
 import { ATTRIBUTION_CHANNELS, TOP_POSTS } from "@/mocks/attribution";
 
-import { PageHeader } from "../_components/page-header";
-import { Panel } from "../_components/panel";
 import { ChannelTable } from "./_components/channel-table";
 import { TrackedLinkBuilder } from "./_components/tracked-link-builder";
 

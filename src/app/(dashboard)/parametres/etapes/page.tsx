@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 
 import type { Metadata } from "next";
 
+import { PageHeader } from "@/components/page-header";
 import { can } from "@/server/services/permissions";
 import { listPipelineStages } from "@/server/services/pipeline-stages";
 import { getWorkspaceContext } from "@/server/services/workspace-context";
@@ -20,14 +21,11 @@ export default async function Page() {
   const canConfigure = can(ctx.role, "configure");
 
   return (
-    <div className="max-w-3xl space-y-4">
-      <div>
-        <h1 className="font-semibold text-2xl">Étapes</h1>
-        <p className="text-muted-foreground text-sm">
-          Organisez les étapes du parcours commercial. Elles apparaissent dans cet ordre dans le Kanban et sur la fiche
-          contact.
-        </p>
-      </div>
+    <div className="max-w-3xl space-y-6">
+      <PageHeader
+        title="Étapes"
+        description="Organisez les étapes du Parcours. Elles apparaissent dans cet ordre dans le Parcours et sur la fiche contact."
+      />
       <StagesManager stages={stages} canConfigure={canConfigure} />
     </div>
   );

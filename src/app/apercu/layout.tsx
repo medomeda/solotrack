@@ -48,7 +48,7 @@ export default async function ApercuLayout({ children }: Readonly<{ children: Re
       defaultOpen={defaultOpen}
       style={{ "--sidebar-width": "calc(var(--spacing) * 64)" } as React.CSSProperties}
     >
-      <AppSidebar user={user} variant={variant} collapsible={collapsible} section="apercu" />
+      <AppSidebar user={user} variant={variant} collapsible={collapsible} />
       <SidebarInset
         className={cn(
           "[html[data-content-layout=centered]_&>*]:mx-auto",

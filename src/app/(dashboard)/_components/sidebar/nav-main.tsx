@@ -272,6 +272,8 @@ function NavCollapsibleItem({ item, isActive, defaultOpen, isSubItemActive }: Na
   );
 }
 
+const BADGE_LABELS: Record<NavBadge, string> = { new: "nouveau", preview: "aperçu", soon: "bientôt" };
+
 function NavItemBadge({ badge }: { badge?: NavBadge }) {
   if (!badge) {
     return null;
@@ -283,10 +285,12 @@ function NavItemBadge({ badge }: { badge?: NavBadge }) {
         "rounded-sm border capitalize",
         badge === "new" &&
           "border-green-600 text-green-600 peer-hover/menu-button:text-green-600 peer-data-active/menu-button:text-green-600",
+        badge === "preview" &&
+          "border-info text-info peer-hover/menu-button:text-info peer-data-active/menu-button:text-info",
         badge === "soon" && "border-muted-foreground text-muted-foreground",
       )}
     >
-      {badge === "new" ? "nouveau" : "bientôt"}
+      {BADGE_LABELS[badge]}
     </SidebarMenuBadge>
   );
 }

@@ -6,6 +6,7 @@ import { useDraggable } from "@dnd-kit/react";
 import { GripVertical, MoreHorizontal } from "lucide-react";
 
 import { ColorDot } from "@/components/color-dot";
+import { ColorPill } from "@/components/color-pill";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -30,7 +31,7 @@ type KanbanCardProps = {
 };
 
 /**
- * Carte du Parcours commercial. Le glisser-déposer passe par la poignée `GripVertical` :
+ * Carte du Parcours. Le glisser-déposer passe par la poignée `GripVertical` :
  * un clic sur le nom ouvre la fiche, et le menu « Changer l'étape » reste l'alternative sans souris.
  */
 export function KanbanCard({ contact, stageId, stages, canWrite, onMove }: KanbanCardProps) {
@@ -74,10 +75,7 @@ export function KanbanCard({ contact, stageId, stages, canWrite, onMove }: Kanba
             <ul className="mt-2 flex flex-wrap gap-1">
               {visibleTags.map((tag) => (
                 <li key={tag.id}>
-                  <Badge variant="outline" className="gap-1.5 rounded-full px-2 py-0 text-xs">
-                    <ColorDot color={tag.color} />
-                    {tag.name}
-                  </Badge>
+                  <ColorPill color={tag.color}>{tag.name}</ColorPill>
                 </li>
               ))}
               {hiddenTags > 0 ? (

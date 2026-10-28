@@ -4,10 +4,9 @@ import { notFound } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import type { Metadata } from "next";
 
+import { PageHeader } from "@/components/page-header";
+import { Panel } from "@/components/panel";
 import { MOCK_MODULES, moduleBySlug } from "@/mocks/modules";
-
-import { PageHeader } from "../_components/page-header";
-import { Panel } from "../_components/panel";
 
 type Params = { module: string };
 

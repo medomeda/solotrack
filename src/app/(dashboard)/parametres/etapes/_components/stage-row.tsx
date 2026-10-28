@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 import { ArrowDown, ArrowUp, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
+import { ColorSwatchPopover } from "@/components/color-swatch-popover";
 import { DeleteConfirmationDialog } from "@/components/delete-confirmation-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -72,13 +73,11 @@ export function StageRow({ stage, canConfigure, canMoveUp, canMoveDown, isLastSt
 
   return (
     <li className="flex flex-wrap items-center gap-3 p-3">
-      <Input
-        type="color"
-        aria-label={`Couleur de l'étape ${stage.name}`}
+      <ColorSwatchPopover
+        label={`Couleur de l'étape ${stage.name}`}
         value={color}
-        onChange={(event) => setColor(event.target.value)}
+        onChange={setColor}
         disabled={!canConfigure || isSaving}
-        className="h-8 w-10 shrink-0 cursor-pointer rounded-md p-0.5"
       />
 
       <div className="grid min-w-40 flex-1 gap-1">
@@ -165,7 +164,7 @@ export function StageRow({ stage, canConfigure, canMoveUp, canMoveDown, isLastSt
         open={isDeleteOpen}
         onOpenChange={setIsDeleteOpen}
         title="Supprimer cette étape ?"
-        description={`« ${stage.name} » sera supprimée définitivement du parcours commercial.`}
+        description={`« ${stage.name} » sera supprimée définitivement du Parcours.`}
         isPending={isDeleting}
         errorMessage={deleteError}
         onConfirm={() => void confirmDelete()}

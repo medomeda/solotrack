@@ -3,6 +3,8 @@ import Link from "next/link";
 import { Upload } from "lucide-react";
 import type { Metadata } from "next";
 
+import { PageHeader } from "@/components/page-header";
+import { Panel } from "@/components/panel";
 import { Button } from "@/components/ui/button";
 import {
   MOCK_TODAY,
@@ -15,8 +17,6 @@ import {
 import { ActivityFeed } from "./_components/activity-feed";
 import { FunnelBars } from "./_components/funnel-bars";
 import { MockButton } from "./_components/mock-button";
-import { PageHeader } from "./_components/page-header";
-import { Panel } from "./_components/panel";
 import { ReplacedTools } from "./_components/replaced-tools";
 import { StackedBars } from "./_components/stacked-bars";
 import { SuccessStrip } from "./_components/success-strip";

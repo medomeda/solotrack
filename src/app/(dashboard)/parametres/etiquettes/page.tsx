@@ -1,14 +1,15 @@
 import type { Metadata } from "next";
 
+import { PageHeader } from "@/components/page-header";
+
 export const metadata: Metadata = {
   title: "Étiquettes",
 };
 
 export default function Page() {
   return (
-    <div className="space-y-2">
-      <h1 className="font-semibold text-2xl">Étiquettes</h1>
-      <p className="text-muted-foreground">Cet écran sera construit par l'épic 1.4 (gestion des Étiquettes).</p>
+    <div className="space-y-6">
+      <PageHeader title="Étiquettes" description="Cet écran sera construit par l'épic 1.4 (gestion des Étiquettes)." />
     </div>
   );
 }

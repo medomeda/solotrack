@@ -7,12 +7,13 @@ import { useRouter } from "next/navigation";
 import { Plus } from "lucide-react";
 import { toast } from "sonner";
 
+import { ColorSwatchPicker } from "@/components/color-swatch-picker";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Spinner } from "@/components/ui/spinner";
+import { paletteHex } from "@/lib/tag-palette";
 import { createPipelineStageAction, reorderPipelineStagesAction } from "@/server/actions/pipeline-stages";
-import { DEFAULT_STAGE_COLOR } from "@/server/schemas/pipeline-stages";
 import type { StageWithCount } from "@/server/services/contact-types";
 
 import { StageRow } from "./stage-row";
@@ -21,7 +22,7 @@ import { StageRow } from "./stage-row";
 export function StagesManager({ stages, canConfigure }: { stages: StageWithCount[]; canConfigure: boolean }) {
   const router = useRouter();
   const [name, setName] = useState("");
-  const [color, setColor] = useState(DEFAULT_STAGE_COLOR);
+  const [color, setColor] = useState(paletteHex("Ardoise"));
   const [isCreating, setIsCreating] = useState(false);
   const [isReordering, setIsReordering] = useState(false);
 
@@ -76,14 +77,8 @@ export function StagesManager({ stages, canConfigure }: { stages: StageWithCount
             />
           </div>
           <div className="grid gap-1.5">
-            <Label htmlFor="new-stage-color">Couleur</Label>
-            <Input
-              id="new-stage-color"
-              type="color"
-              value={color}
-              onChange={(event) => setColor(event.target.value)}
-              className="w-16 cursor-pointer p-1"
-            />
+            <span className="font-medium text-sm leading-none">Couleur</span>
+            <ColorSwatchPicker label="Couleur de la nouvelle étape" value={color} onChange={setColor} />
           </div>
           <Button type="submit" className="cursor-pointer" disabled={isCreating}>
             {isCreating ? <Spinner aria-label="Création en cours" /> : <Plus />}

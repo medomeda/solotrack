@@ -11,7 +11,7 @@ export function PreviewBanner() {
         venir, ils ne sont pas encore branchés à la base.
       </p>
       <Link href="/contacts" className="cursor-pointer font-medium underline underline-offset-4">
-        Retour à l'application
+        Aller au CRM
       </Link>
     </div>
   );

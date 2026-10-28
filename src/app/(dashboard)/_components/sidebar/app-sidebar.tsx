@@ -15,7 +15,6 @@ import {
   SidebarMenuItem,
 } from "@/components/ui/sidebar";
 import { APP_CONFIG } from "@/config/app-config";
-import { apercuItems } from "@/navigation/sidebar/apercu-items";
 import { sidebarItems } from "@/navigation/sidebar/sidebar-items";
 import { usePreferencesStore } from "@/stores/preferences/preferences-provider";
 
@@ -24,13 +23,9 @@ import { NavUser } from "./nav-user";
 
 type AppSidebarProps = React.ComponentProps<typeof Sidebar> & {
   readonly user: { readonly name: string; readonly email: string };
-  /** Navigation à afficher. Un identifiant et non la liste : les icônes sont des fonctions, non sérialisables vers un composant client. */
-  readonly section?: "app" | "apercu";
 };
 
-export function AppSidebar({ user, section = "app", ...props }: AppSidebarProps) {
-  const items = section === "apercu" ? apercuItems : sidebarItems;
-  const homeUrl = section === "apercu" ? "/apercu" : "/contacts";
+export function AppSidebar({ user, ...props }: AppSidebarProps) {
   const { sidebarVariant, sidebarCollapsible, isSynced } = usePreferencesStore(
     useShallow((s) => ({
       sidebarVariant: s.values.sidebar_variant,
@@ -48,7 +43,7 @@ export function AppSidebar({ user, section = "app", ...props }: AppSidebarProps)
         <SidebarMenu>
           <SidebarMenuItem>
             <SidebarMenuButton asChild>
-              <Link prefetch={false} href={homeUrl}>
+              <Link prefetch={false} href="/contacts">
                 <Command />
                 <span className="font-semibold text-base">{APP_CONFIG.name}</span>
               </Link>
@@ -57,7 +52,7 @@ export function AppSidebar({ user, section = "app", ...props }: AppSidebarProps)
         </SidebarMenu>
       </SidebarHeader>
       <SidebarContent>
-        <NavMain items={items} />
+        <NavMain items={sidebarItems} />
       </SidebarContent>
       <SidebarFooter>
         <NavUser user={user} />

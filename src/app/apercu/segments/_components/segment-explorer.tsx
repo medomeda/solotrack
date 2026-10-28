@@ -61,7 +61,7 @@ export function SegmentExplorer({ segments }: { segments: readonly MockSegment[]
         <section className="space-y-3">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="min-w-0">
-              <h2 className="font-semibold text-2xl leading-7">{selected.name}</h2>
+              <h2 className="font-heading font-semibold text-2xl leading-7">{selected.name}</h2>
               <p className="mt-1 max-w-xl text-muted-foreground text-sm">{selected.description}</p>
             </div>
             <p className="text-right">

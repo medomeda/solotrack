@@ -5,6 +5,7 @@ import { Kanban, Settings2 } from "lucide-react";
 import type { Metadata } from "next";
 
 import { NewContactDialog } from "@/components/contacts/new-contact-dialog";
+import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { listKanban } from "@/server/services/contacts";
@@ -14,7 +15,7 @@ import { getWorkspaceContext } from "@/server/services/workspace-context";
 import { KanbanBoard } from "./_components/kanban-board";
 
 export const metadata: Metadata = {
-  title: "Parcours commercial",
+  title: "Parcours",
 };
 
 export default async function Page() {
@@ -28,26 +29,24 @@ export default async function Page() {
   const total = columns.reduce((sum, column) => sum + column.total, 0);
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h1 className="font-semibold text-2xl">Parcours commercial</h1>
-          <p className="text-muted-foreground text-sm">
-            {total} {total > 1 ? "contacts" : "contact"} répartis par étape
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {canConfigure ? (
-            <Button variant="outline" className="cursor-pointer" asChild>
-              <Link href="/parametres/etapes">
-                <Settings2 />
-                Gérer les étapes
-              </Link>
-            </Button>
-          ) : null}
-          {canWrite ? <NewContactDialog stages={stages} variant="outline" /> : null}
-        </div>
-      </div>
+    <div className="space-y-6">
+      <PageHeader
+        title="Parcours"
+        description={`${total} ${total > 1 ? "contacts" : "contact"} répartis par étape`}
+        actions={
+          <>
+            {canConfigure ? (
+              <Button variant="outline" className="cursor-pointer" asChild>
+                <Link href="/parametres/etapes">
+                  <Settings2 />
+                  Gérer les étapes
+                </Link>
+              </Button>
+            ) : null}
+            {canWrite ? <NewContactDialog stages={stages} variant="outline" /> : null}
+          </>
+        }
+      />
 
       {columns.length === 0 ? (
         <Empty className="border border-dashed">
@@ -58,7 +57,7 @@ export default async function Page() {
             <EmptyTitle>Aucune étape configurée</EmptyTitle>
             <EmptyDescription>
               {canConfigure
-                ? "Créez au moins une étape pour organiser vos contacts dans le parcours commercial."
+                ? "Créez au moins une étape pour organiser vos contacts dans le Parcours."
                 : "Aucune étape n'a encore été configurée dans cet espace de travail."}
             </EmptyDescription>
           </EmptyHeader>

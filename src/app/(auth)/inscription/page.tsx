@@ -8,7 +8,7 @@ import { RegisterForm } from "../_components/register-form";
 
 export const metadata: Metadata = {
   title: "Inscription",
-  description: "Créez votre compte pour gérer vos contacts et votre parcours commercial.",
+  description: "Créez votre compte pour gérer vos contacts et votre Parcours.",
 };
 
 export default function InscriptionPage() {

@@ -43,13 +43,13 @@ async function stageNames(page: Page): Promise<string[]> {
     .evaluateAll((elements) => elements.map((element) => (element as HTMLInputElement).value));
 }
 
-test.describe("Parcours commercial : colonnes et cartes", () => {
+test.describe("Parcours : colonnes et cartes", () => {
   test("colonnes dans l'ordre configuré, compteurs, carte et état vide", async ({ page, request }) => {
     await createByApi(request, { firstName: "Awa", lastName: "Diallo" });
     await createByApi(request, { firstName: "Moussa", lastName: "Traoré" });
 
     await page.goto("/parcours");
-    await expect(page.getByRole("heading", { level: 1, name: "Parcours commercial" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Parcours" })).toBeVisible();
 
     const regions = page.getByRole("main").getByRole("region");
     await expect(regions).toHaveCount(5);
@@ -82,7 +82,7 @@ test.describe("Parcours commercial : colonnes et cartes", () => {
   });
 });
 
-test.describe("Parcours commercial : changer d'étape", () => {
+test.describe("Parcours : changer d'étape", () => {
   test("glisser-déposer : la carte change de colonne et l'étape persiste sur la fiche (K-05)", async ({
     page,
     request,

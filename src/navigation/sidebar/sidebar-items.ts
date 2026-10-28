@@ -1,6 +1,22 @@
-import { Kanban, type LucideIcon, Sparkles, Tag, Users, Workflow } from "lucide-react";
+import {
+  CalendarDays,
+  GraduationCap,
+  Kanban,
+  LayoutDashboard,
+  ListFilter,
+  type LucideIcon,
+  Magnet,
+  Mail,
+  Newspaper,
+  Share2,
+  Tag,
+  Users,
+  Waypoints,
+  Workflow,
+} from "lucide-react";
 
-export type NavBadge = "new" | "soon";
+/** `preview` : écran de maquette à données fictives ; `soon` : module pas encore dessiné. Sans badge : écran réel. */
+export type NavBadge = "new" | "preview" | "soon";
 
 export interface NavSubItem {
   id: string;
@@ -40,25 +56,47 @@ export interface NavGroup {
   items: NavMainItem[];
 }
 
+/**
+ * Navigation unique du produit : le CRM (Phase 1, écrans réels) en premier, puis les modules des phases suivantes
+ * (maquettes sous `/apercu`). Voir `docs/ROADMAP.md`.
+ */
 export const sidebarItems: NavGroup[] = [
   {
     id: 1,
+    label: "CRM",
     items: [
+      {
+        id: "tableau-de-bord",
+        title: "Tableau de bord",
+        url: "/apercu",
+        icon: LayoutDashboard,
+        exact: true,
+        badge: "preview",
+      },
       { id: "contacts", title: "Contacts", url: "/contacts", icon: Users },
-      { id: "parcours", title: "Parcours commercial", url: "/parcours", icon: Kanban },
+      { id: "parcours", title: "Parcours", url: "/parcours", icon: Kanban },
+      { id: "segments", title: "Segments", url: "/apercu/segments", icon: ListFilter, badge: "preview" },
+      { id: "attribution", title: "Attribution", url: "/apercu/attribution", icon: Waypoints, badge: "preview" },
     ],
   },
   {
     id: 2,
+    label: "Modules",
+    items: [
+      { id: "lead-magnets", title: "Lead magnets", url: "/apercu/lead-magnets", icon: Magnet, badge: "preview" },
+      { id: "emails", title: "Emails", url: "/apercu/emails", icon: Mail, badge: "preview" },
+      { id: "rendez-vous", title: "Rendez-vous", url: "/apercu/rendez-vous", icon: CalendarDays, badge: "soon" },
+      { id: "reseaux-sociaux", title: "Réseaux sociaux", url: "/apercu/reseaux-sociaux", icon: Share2, badge: "soon" },
+      { id: "formations", title: "Formations", url: "/apercu/formations", icon: GraduationCap, badge: "soon" },
+      { id: "blog", title: "Blog", url: "/apercu/blog", icon: Newspaper, badge: "soon" },
+    ],
+  },
+  {
+    id: 3,
     label: "Paramètres",
     items: [
       { id: "etapes", title: "Étapes", url: "/parametres/etapes", icon: Workflow },
       { id: "etiquettes", title: "Étiquettes", url: "/parametres/etiquettes", icon: Tag },
     ],
-  },
-  {
-    id: 3,
-    label: "Produit",
-    items: [{ id: "apercu", title: "Aperçu des modules", url: "/apercu", icon: Sparkles, badge: "new" }],
   },
 ];
