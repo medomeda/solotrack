@@ -75,7 +75,7 @@ export const sidebarItems: NavGroup[] = [
       },
       { id: "contacts", title: "Contacts", url: "/contacts", icon: Users },
       { id: "parcours", title: "Parcours", url: "/parcours", icon: Kanban },
-      { id: "segments", title: "Segments", url: "/apercu/segments", icon: ListFilter, badge: "preview" },
+      { id: "segments", title: "Segments", url: "/segments", icon: ListFilter },
       { id: "attribution", title: "Attribution", url: "/apercu/attribution", icon: Waypoints, badge: "preview" },
     ],
   },

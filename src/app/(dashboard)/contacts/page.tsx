@@ -11,6 +11,7 @@ import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTi
 import { hasActiveContactFilters, parseContactListQuery } from "@/server/schemas/contact-filters";
 import { listContacts } from "@/server/services/contacts";
 import { can } from "@/server/services/permissions";
+import { listSegments } from "@/server/services/segments";
 import {
   countWorkspaceContacts,
   listSourceOptions,
@@ -37,11 +38,12 @@ export default async function Page({
   const query = parseContactListQuery(await searchParams);
   const canWrite = can(ctx.role, "write");
   const hasFilters = hasActiveContactFilters(query);
-  const [contacts, stages, tags, sources, overallTotal] = await Promise.all([
+  const [contacts, stages, tags, sources, segments, overallTotal] = await Promise.all([
     listContacts(ctx, query),
     listStageOptions(ctx),
     listTagOptions(ctx),
     listSourceOptions(ctx),
+    listSegments(ctx, { withCount: false }),
     // Le total sans filtre ne sert qu'au résumé « x résultats sur y contacts »
     hasFilters ? countWorkspaceContacts(ctx) : Promise.resolve(0),
   ]);
@@ -100,7 +102,16 @@ export default async function Page({
           ) : null
         }
       />
-      <ContactsView data={contacts} query={query} stages={stages} tags={tags} sources={sources} canWrite={canWrite} />
+      <ContactsView
+        data={contacts}
+        query={query}
+        stages={stages}
+        tags={tags}
+        sources={sources}
+        segments={segments}
+        canWrite={canWrite}
+        canConfigure={can(ctx.role, "configure")}
+      />
     </div>
   );
 }

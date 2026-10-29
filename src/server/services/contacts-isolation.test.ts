@@ -164,6 +164,11 @@ describe("isolation des écritures", () => {
 
     expect(await db.select().from(contactTags).where(eq(contactTags.contactId, contactA))).toHaveLength(0);
     expect(await db.select().from(contactTags).where(eq(contactTags.contactId, contactB))).toHaveLength(0);
+    // Aucune Activité d'étiquette n'a été écrite, ni dans A ni dans B
+    const tagActs = (await db.select().from(interactions)).filter(
+      (i) => (i.type === "tag_added" || i.type === "tag_removed") && [contactA, contactB].includes(i.contactId),
+    );
+    expect(tagActs).toHaveLength(0);
     expect(await snapshotOfB()).toEqual(beforeB);
   });
 

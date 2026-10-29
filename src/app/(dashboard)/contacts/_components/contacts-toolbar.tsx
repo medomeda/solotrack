@@ -9,11 +9,14 @@ import { Input } from "@/components/ui/input";
 import { CONTACT_TYPES } from "@/db/constants";
 import { CONTACT_TYPE_LABELS } from "@/lib/labels";
 import { CONTACT_TAG_NONE, type ContactListQuery, hasActiveContactFilters } from "@/server/schemas/contact-filters";
+import type { SegmentSummary } from "@/server/schemas/segments";
 import type { SourceOption, StageOption, TagOption } from "@/server/services/contact-types";
 
-import { clearFilters } from "./contact-list-helpers";
+import { clearFilters, pickFilters } from "./contact-list-helpers";
 import { CreatedFilter } from "./created-filter";
 import { FacetFilter, type FacetOption } from "./facet-filter";
+import { SaveSegmentDialog } from "./save-segment-dialog";
+import { SegmentsPicker } from "./segments-picker";
 
 const SEARCH_DEBOUNCE_MS = 300;
 
@@ -22,12 +25,24 @@ export type ContactsToolbarProps = {
   stages: StageOption[];
   tags: TagOption[];
   sources: SourceOption[];
+  /** Segments enregistrés (filtres effectifs) : appliqués en un clic. */
+  segments: SegmentSummary[];
+  /** Administrateur : peut enregistrer le filtre actif comme Segment. */
+  canConfigure: boolean;
   /** Applique une nouvelle requête (remise à la page 1 par l'appelant) ; `replace` évite d'empiler l'historique. */
   onQueryChange: (next: ContactListQuery, mode?: "push" | "replace") => void;
 };
 
 /** Barre d'outils de la Liste : recherche, filtres et réinitialisation. L'état vit dans l'URL. */
-export function ContactsToolbar({ query, stages, tags, sources, onQueryChange }: ContactsToolbarProps) {
+export function ContactsToolbar({
+  query,
+  stages,
+  tags,
+  sources,
+  segments,
+  canConfigure,
+  onQueryChange,
+}: ContactsToolbarProps) {
   const [search, setSearch] = useState(query.q);
   // Dernière valeur envoyée à l'URL : distingue un changement venu de la frappe d'un changement venu d'ailleurs
   const lastPushed = useRef(query.q);
@@ -148,9 +163,21 @@ export function ContactsToolbar({ query, stages, tags, sources, onQueryChange }:
       <CreatedFilter
         from={query.createdFrom}
         to={query.createdTo}
-        onChange={({ from, to }) => apply({ createdFrom: from, createdTo: to })}
+        withinDays={query.createdWithinDays}
+        onChange={({ from, to, withinDays }) =>
+          apply({ createdFrom: from, createdTo: to, createdWithinDays: withinDays })
+        }
+      />
+      <SegmentsPicker
+        segments={segments}
+        onApply={(segment) => {
+          lastPushed.current = segment.filters.q;
+          setSearch(segment.filters.q);
+          onQueryChange({ ...clearFilters(query), ...segment.filters, page: 1 });
+        }}
       />
 
+      {hasFilters && canConfigure ? <SaveSegmentDialog filters={pickFilters(query)} /> : null}
       {hasFilters ? (
         <Button type="button" variant="ghost" size="sm" className="cursor-pointer max-md:h-9" onClick={reset}>
           <RotateCcw />

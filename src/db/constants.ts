@@ -17,7 +17,14 @@ export const SOURCE_TYPES = [
 export type SourceType = (typeof SOURCE_TYPES)[number];
 
 // Types d'interaction écrits dès la Phase 1
-export const INTERACTION_TYPES_PHASE_1 = ["contact_created", "stage_changed", "note"] as const;
+export const INTERACTION_TYPES_PHASE_1 = [
+  "contact_created",
+  "stage_changed",
+  "note",
+  // Étiquette ajoutée / retirée : metadata { tagId, tagName } (ADR 003)
+  "tag_added",
+  "tag_removed",
+] as const;
 
 // Types réservés aux phases futures : autorisés par le CHECK, jamais écrits en Phase 1
 export const INTERACTION_TYPES_RESERVED = [

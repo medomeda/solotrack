@@ -26,7 +26,7 @@ export type SeedContact = {
   daysAgo?: number;
 };
 
-async function withPool<T>(run: (pool: Pool) => Promise<T>): Promise<T> {
+export async function withPool<T>(run: (pool: Pool) => Promise<T>): Promise<T> {
   try {
     process.loadEnvFile(".env");
   } catch {
@@ -42,7 +42,7 @@ async function withPool<T>(run: (pool: Pool) => Promise<T>): Promise<T> {
 
 const WORKSPACE_SQL = `SELECT m.organization_id AS id FROM "member" m JOIN "user" u ON u.id = m.user_id WHERE u.email = $1 LIMIT 1`;
 
-async function workspaceIdOf(pool: Pool, email: string): Promise<string> {
+export async function workspaceIdOf(pool: Pool, email: string): Promise<string> {
   const { rows } = await pool.query<{ id: string }>(WORKSPACE_SQL, [email]);
   const id = rows[0]?.id;
   if (!id) throw new Error("Workspace de test introuvable");
@@ -236,6 +236,7 @@ export async function resetCatalog(email: string): Promise<void> {
   await withPool(async (pool) => {
     const ws = await workspaceIdOf(pool, email);
     await pool.query(`UPDATE "member" SET role = 'admin' WHERE organization_id = $1`, [ws]);
+    await pool.query(`DELETE FROM segments WHERE workspace_id = $1`, [ws]);
     await pool.query(`DELETE FROM tags WHERE workspace_id = $1 AND name <> ALL($2::text[])`, [
       ws,
       [...DEFAULT_TAG_NAMES],

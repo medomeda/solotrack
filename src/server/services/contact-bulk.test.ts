@@ -63,7 +63,7 @@ describe("schémas de portée", () => {
 });
 
 describe("bulkAddTag", () => {
-  it("sélection : ajoute l'étiquette, ignore ceux qui l'ont déjà (skipped), sans Activité", async () => {
+  it("sélection : ajoute l'étiquette, ignore ceux qui l'ont déjà (skipped), une Activité tag_added par contact modifié", async () => {
     const tagId = ws.tagIds[0] ?? "";
     const a = await insertTestContact(ws);
     const b = await insertTestContact(ws);
@@ -73,13 +73,36 @@ describe("bulkAddTag", () => {
     const result = await bulkAddTag(ws.ctx(), { tagId, scope: idsScope([a.id, b.id, c.id]) });
     expect(result).toEqual({ success: true, data: { affected: 2, skipped: 1 } });
     for (const id of [a.id, b.id, c.id]) expect(await hasTag(id, tagId)).toBe(true);
-    expect(await activitiesOf(a.id)).toHaveLength(0);
+    const tagActs = async (id: string) => (await activitiesOf(id)).filter((x) => x.type === "tag_added");
+    expect(await tagActs(a.id)).toHaveLength(1);
+    expect(await tagActs(a.id)).toMatchObject([{ metadata: { tagId, tagName: "Chaud" }, createdBy: ws.userId }]);
+    expect(await tagActs(c.id)).toHaveLength(1);
+    // b avait déjà l'étiquette : aucune Activité
+    expect(await tagActs(b.id)).toHaveLength(0);
 
     // Deuxième passage : tout est déjà à jour
     expect(await bulkAddTag(ws.ctx(), { tagId, scope: idsScope([a.id, b.id, c.id]) })).toEqual({
       success: true,
       data: { affected: 0, skipped: 3 },
     });
+  });
+
+  it("n'écrit aucune Activité hors workspace ni quand l'opération échoue", async () => {
+    const other = await createTestWorkspace("bulk-other");
+    const foreign = await insertTestContact(other);
+    const mine = await insertTestContact(ws);
+    // étiquette du workspace A, contact du workspace B : rien ne se passe
+    expect(await bulkAddTag(ws.ctx(), { tagId: ws.tagIds[0] ?? "", scope: idsScope([foreign.id]) })).toMatchObject({
+      success: false,
+      code: "NOT_FOUND",
+    });
+    // étiquette du workspace B, contact du workspace A
+    expect(await bulkAddTag(ws.ctx(), { tagId: other.tagIds[0] ?? "", scope: idsScope([mine.id]) })).toMatchObject({
+      success: false,
+      code: "NOT_FOUND",
+    });
+    expect(await activitiesOf(foreign.id)).toHaveLength(0);
+    expect(await activitiesOf(mine.id)).toHaveLength(0);
   });
 
   it("filtre : agit sur tous les contacts correspondants quand expectedCount est exact", async () => {

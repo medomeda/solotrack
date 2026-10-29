@@ -304,6 +304,28 @@ describe("étiquettes", () => {
     expect(removedAgain.success && removedAgain.data.tags).toHaveLength(1);
   });
 
+  it("trace tag_added / tag_removed (une seule fois, nom au moment de l'action), jamais pour un no-op", async () => {
+    const id = await create({ email: newEmail() });
+    const chaud = ws.tagIds[0] ?? "";
+    const tagActs = async () =>
+      (await activitiesOf(id)).filter((a) => a.type === "tag_added" || a.type === "tag_removed");
+
+    await addTagToContact(ws.ctx(), id, chaud);
+    await addTagToContact(ws.ctx(), id, chaud); // déjà lié : aucune Activité
+    expect(await tagActs()).toHaveLength(1);
+    expect((await tagActs())[0]).toMatchObject({
+      type: "tag_added",
+      metadata: { tagId: chaud, tagName: "Chaud" },
+      createdBy: ws.userId,
+    });
+
+    await removeTagFromContact(ws.ctx(), id, chaud);
+    await removeTagFromContact(ws.ctx(), id, chaud); // plus lié : aucune Activité
+    const acts = await tagActs();
+    expect(acts.map((a) => a.type).sort()).toEqual(["tag_added", "tag_removed"]);
+    expect(acts.find((a) => a.type === "tag_removed")?.metadata).toEqual({ tagId: chaud, tagName: "Chaud" });
+  });
+
   it("étiquette ou contact inexistant -> NOT_FOUND", async () => {
     const id = await create({ email: newEmail() });
     expect(await addTagToContact(ws.ctx(), id, UNKNOWN_ID)).toMatchObject({ success: false, code: "NOT_FOUND" });
@@ -332,7 +354,8 @@ describe("deleteContact", () => {
     expect(await activitiesOf(id)).toHaveLength(0);
     expect(await db.select().from(contactTags).where(eq(contactTags.contactId, id))).toHaveLength(0);
     // Le contact voisin est intact
-    expect(await activitiesOf(keeper)).toHaveLength(1);
+    // création + tag_added
+    expect(await activitiesOf(keeper)).toHaveLength(2);
     expect(await db.select().from(contactTags).where(eq(contactTags.contactId, keeper))).toHaveLength(1);
     // Aucune Activité ni liaison orpheline dans le workspace
     const remainingIds = (await db.select({ id: contacts.id }).from(contacts)).map((c) => c.id);

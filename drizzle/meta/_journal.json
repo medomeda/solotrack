@@ -8,6 +8,13 @@
       "when": 1792669696808,
       "tag": "0000_init_phase_1",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1793262826852,
+      "tag": "0001_segments_et_activites_etiquette",
+      "breakpoints": true
     }
   ]
 }

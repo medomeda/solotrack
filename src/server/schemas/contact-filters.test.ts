@@ -33,6 +33,7 @@ describe("parseContactListQuery", () => {
       tagIds: [ID_1, ID_2],
       noTag: false,
       createdFrom: "2026-01-05",
+      createdWithinDays: null,
       createdTo: "2026-02-10",
       sort: "name",
       dir: "asc",
@@ -129,6 +130,7 @@ describe("serializeContactListQuery", () => {
       tagIds: [ID_1],
       noTag: true,
       createdFrom: "2026-03-01",
+      createdWithinDays: null,
       createdTo: "2026-03-31",
       sort: "name",
       dir: "asc",
@@ -156,5 +158,35 @@ describe("contactFiltersSchema", () => {
     expect(hasActiveContactFilters(sorted)).toBe(false);
     expect(hasActiveContactFilters({ ...DEFAULT_CONTACT_LIST_QUERY, noTag: true })).toBe(true);
     expect(hasActiveContactFilters({ ...DEFAULT_CONTACT_LIST_QUERY, q: "a" })).toBe(true);
+  });
+});
+
+describe("durée glissante createdWithinDays", () => {
+  it("accepte un entier de 1 à 3650, refuse le reste", () => {
+    expect(contactFiltersSchema.parse({}).createdWithinDays).toBeNull();
+    expect(contactFiltersSchema.safeParse({ createdWithinDays: 30 }).success).toBe(true);
+    expect(contactFiltersSchema.safeParse({ createdWithinDays: 3650 }).success).toBe(true);
+    for (const bad of [0, -1, 3651, 1.5, "30"]) {
+      expect(contactFiltersSchema.safeParse({ createdWithinDays: bad }).success).toBe(false);
+    }
+  });
+
+  it("URL : paramètre within, valeurs invalides ignorées, `from` l'emporte", () => {
+    expect(parseContactListQuery(new URLSearchParams("within=30")).createdWithinDays).toBe(30);
+    for (const bad of ["0", "3651", "abc", "1.5", "-2", ""]) {
+      expect(parseContactListQuery(new URLSearchParams({ within: bad })).createdWithinDays).toBeNull();
+    }
+    const both = parseContactListQuery(new URLSearchParams("from=2026-01-01&within=30"));
+    expect(both.createdFrom).toBe("2026-01-01");
+    expect(both.createdWithinDays).toBeNull();
+  });
+
+  it("aller-retour, hasActiveContactFilters et sérialisation exclusive", () => {
+    const query: ContactListQuery = { ...DEFAULT_CONTACT_LIST_QUERY, createdWithinDays: 90 };
+    expect(serializeContactListQuery(query).get("within")).toBe("90");
+    expect(parseContactListQuery(serializeContactListQuery(query))).toEqual(query);
+    expect(hasActiveContactFilters(query)).toBe(true);
+    const both: ContactListQuery = { ...query, createdFrom: "2026-01-01" };
+    expect(serializeContactListQuery(both).has("within")).toBe(false);
   });
 });

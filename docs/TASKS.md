@@ -101,11 +101,11 @@
 | En tant qu'admin, je veux agir sur plusieurs contacts à la fois | Sélection multiple depuis la Liste | ✅ |
 | | Actions groupées : ajouter une étiquette, changer l'étape | ✅ |
 | | Portée : la sélection, ou tous les contacts qui correspondent au filtre (nombre exact confirmé avant l'action) | ✅ |
-| | Une Activité par contact réellement modifié : changement d'étape ✅ ; ajout d'étiquette en attente d'un type d'Activité « étiquette » (migration, voir Journal) | 🟨 |
+| | Une Activité par contact réellement modifié : changement d'étape, étiquette ajoutée ou retirée (types `tag_added` / `tag_removed`, ADR 003) ; la suppression d'une étiquette n'en écrit pas | ✅ |
 | En tant qu'admin, je veux exporter le résultat d'un filtre | Export CSV des résultats du filtre en cours (clôt I-24 de l'épic 1.3) | ✅ |
-| En tant qu'admin, je veux enregistrer un filtre comme Segment | Enregistrer le filtre courant sous un nom (table `segments`, après avis `architect` et `/migrate-db`) | ⬜ |
-| | Liste des Segments avec effectif ; ouvrir un Segment applique son filtre à la Liste | ⬜ |
-| | Renommer et supprimer un Segment | ⬜ |
+| En tant qu'admin, je veux enregistrer un filtre comme Segment | Enregistrer le filtre courant sous un nom (table `segments`, ADR 003) ; réservé à l'admin ; filtre glissant « depuis moins de N jours » en plus des dates fixes | ✅ |
+| | Liste des Segments avec effectif ; ouvrir un Segment applique son filtre à la Liste (écran `/segments` et sélecteur dans la Liste) ; critères devenus caducs ignorés et signalés | ✅ |
+| | Renommer et supprimer un Segment (admin seul) | ✅ |
 
 **Critère de fin d'épic :** un segment de contacts (ex: "Prospects chauds importés il y a moins d'un mois") peut être isolé en quelques clics.
 
@@ -133,7 +133,7 @@
 | 1.1 Gestion des contacts | ✅ |
 | 1.2 Parcours commercial | ✅ |
 | 1.3 Import / export | ✅ (export du résultat d'un filtre livré avec 1.4) |
-| 1.4 Segmentation | 🟨 En cours |
+| 1.4 Segmentation | ✅ |
 | 1.5 Fil d'activité | ⬜ |
 
 **Phase 1 terminée quand :** tous les épics ci-dessus sont ✅, et les critères d'acceptation du `docs/phases/phase-1-prd.md` (section 6) sont validés par Medo en conditions réelles (avec les vrais 5000 contacts importés).

@@ -47,6 +47,11 @@ function startOfParisDay(date: string, dayOffset = 0): SQL {
   return sql`((${date}::date + ${dayOffset}::int)::timestamp at time zone 'Europe/Paris')`;
 }
 
+/** Début du jour courant à Paris moins `days` jours (durée glissante). */
+function startOfParisDayMinus(days: number): SQL {
+  return sql`((((now() at time zone 'Europe/Paris')::date - ${days}::int))::timestamp at time zone 'Europe/Paris')`;
+}
+
 /**
  * Clause WHERE des filtres, TOUJOURS bornée au workspace du contexte. Les identifiants d'étapes, d'origines
  * et d'étiquettes reçus ne sont que des filtres : celui d'un autre workspace ne correspond à rien.
@@ -90,7 +95,11 @@ export function buildContactFilterCondition(ctx: WorkspaceContext, filters: Cont
     );
   }
 
+  // `createdFrom` l'emporte sur la durée glissante (les deux sont exclusifs)
   if (filters.createdFrom) conditions.push(sql`${contacts.createdAt} >= ${startOfParisDay(filters.createdFrom)}`);
+  else if (filters.createdWithinDays) {
+    conditions.push(sql`${contacts.createdAt} >= ${startOfParisDayMinus(filters.createdWithinDays)}`);
+  }
   if (filters.createdTo) {
     conditions.push(sql`${contacts.createdAt} < ${startOfParisDay(filters.createdTo, 1)}`);
   }

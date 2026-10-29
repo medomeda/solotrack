@@ -220,6 +220,40 @@ describe("filtre par date de création (fuseau Europe/Paris, bornes incluses)", 
   });
 });
 
+describe("filtre glissant « créé depuis moins de N jours »", () => {
+  const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000);
+
+  beforeEach(async () => {
+    await addContact("today@test.invalid", { createdAt: daysAgo(0) });
+    await addContact("d5@test.invalid", { createdAt: daysAgo(5) });
+    await addContact("d29@test.invalid", { createdAt: daysAgo(29) });
+    await addContact("d40@test.invalid", { createdAt: daysAgo(40) });
+  });
+
+  it("ne garde que les contacts créés dans la fenêtre", async () => {
+    expect((await emails({ createdWithinDays: 30 })).sort()).toEqual([
+      "d29@test.invalid",
+      "d5@test.invalid",
+      "today@test.invalid",
+    ]);
+    expect((await emails({ createdWithinDays: 7 })).sort()).toEqual(["d5@test.invalid", "today@test.invalid"]);
+    expect((await emails({ createdWithinDays: 3650 })).sort()).toHaveLength(4);
+  });
+
+  it("se combine avec « jusqu'au »", async () => {
+    const yesterday = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Paris" }).format(daysAgo(1));
+    expect((await emails({ createdWithinDays: 30, createdTo: yesterday })).sort()).toEqual([
+      "d29@test.invalid",
+      "d5@test.invalid",
+    ]);
+  });
+
+  it("`createdFrom` l'emporte si les deux sont fournis", async () => {
+    const result = await emails({ createdWithinDays: 7, createdFrom: "2000-01-01" });
+    expect(result).toHaveLength(4);
+  });
+});
+
 describe("tri et pagination", () => {
   it("tri par nom croissant : nom, prénom, valeurs nulles en dernier", async () => {
     await addContact("1@test.invalid", { first: "Zoé", last: "Martin" });

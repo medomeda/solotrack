@@ -58,6 +58,7 @@ export function pickFilters(query: ContactListQuery): ContactFilters {
     tagIds: query.tagIds,
     noTag: query.noTag,
     createdFrom: query.createdFrom,
+    createdWithinDays: query.createdWithinDays,
     createdTo: query.createdTo,
   };
 }

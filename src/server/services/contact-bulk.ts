@@ -56,8 +56,8 @@ async function resolveScope(tx: Tx, ctx: WorkspaceContext, scope: BulkScope): Pr
 /**
  * Ajoute une étiquette à tous les contacts de la portée, en une instruction (INSERT ... SELECT ... ON CONFLICT
  * DO NOTHING RETURNING) dans une transaction `repeatable read` : le recomptage et l'écriture voient le même état.
- * Aucune Activité : l'ajout unitaire (`addTagToContact`) n'en crée pas et le CHECK de `interactions` n'a pas de
- * type « étiquette » (voir le compte rendu de l'épic 1.4).
+ * Une Activité `tag_added` (metadata { tagId, tagName }) par contact RÉELLEMENT lié, dans la même instruction :
+ * un contact qui avait déjà l'étiquette n'en reçoit aucune.
  */
 export async function bulkAddTag(
   ctx: WorkspaceContext,
@@ -67,7 +67,7 @@ export async function bulkAddTag(
     return await db.transaction(
       async (tx) => {
         const [tag] = await tx
-          .select({ id: tags.id })
+          .select({ id: tags.id, name: tags.name })
           .from(tags)
           .where(and(eq(tags.workspaceId, ctx.workspaceId), eq(tags.id, data.tagId)))
           .limit(1);
@@ -77,11 +77,22 @@ export async function bulkAddTag(
         if (!scope.success) return scope;
 
         const inserted = await tx.execute(sql`
-          insert into contact_tags (workspace_id, contact_id, tag_id)
-          select ${contacts.workspaceId}, ${contacts.id}, ${tag.id}::uuid
-          from ${contacts}
-          where ${scope.data.where}
-          on conflict do nothing
+          with linked as (
+            insert into contact_tags (workspace_id, contact_id, tag_id)
+            select ${contacts.workspaceId}, ${contacts.id}, ${tag.id}::uuid
+            from ${contacts}
+            where ${scope.data.where}
+            on conflict do nothing
+            returning contact_id
+          )
+          insert into interactions (workspace_id, contact_id, type, metadata, created_by)
+          select
+            ${ctx.workspaceId}::uuid,
+            linked.contact_id,
+            'tag_added',
+            jsonb_build_object('tagId', ${tag.id}::uuid, 'tagName', ${tag.name}::text),
+            ${ctx.userId}::uuid
+          from linked
           returning contact_id
         `);
         const affected = inserted.rows.length;

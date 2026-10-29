@@ -9,6 +9,8 @@ export const CONTACT_FACET_MAX_VALUES = 50;
 /** Valeur spéciale de `tag` dans l'URL : contacts sans aucune étiquette. */
 export const CONTACT_TAG_NONE = "none";
 const MAX_PAGE = 1_000_000;
+/** Durée glissante maximale du filtre « créé depuis moins de N jours ». */
+export const CONTACT_WITHIN_DAYS_MAX = 3650;
 
 export const CONTACT_SORTS = ["created", "name"] as const;
 export const CONTACT_SORT_DIRECTIONS = ["asc", "desc"] as const;
@@ -21,6 +23,7 @@ function isCalendarDate(value: string): boolean {
   return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
 }
 
+const withinDaysSchema = z.number().int().min(1).max(CONTACT_WITHIN_DAYS_MAX);
 const dateSchema = z.string().refine(isCalendarDate, "Date invalide");
 const uuidSchema = z.uuid("Identifiant invalide");
 const facet = <T extends z.ZodType>(item: T) => z.array(item).max(CONTACT_FACET_MAX_VALUES).default([]);
@@ -46,6 +49,11 @@ export const contactFiltersSchema = z.object({
   noTag: z.boolean().default(false),
   /** Créés à partir de ce jour (inclus), AAAA-MM-JJ, fuseau Europe/Paris. */
   createdFrom: dateSchema.nullable().default(null),
+  /**
+   * Créés depuis moins de N jours (durée glissante, entier 1 à 3650) : équivaut à `createdFrom` = aujourd'hui
+   * (Europe/Paris) moins N jours. Exclusif avec `createdFrom`, qui l'emporte si les deux sont fournis.
+   */
+  createdWithinDays: withinDaysSchema.nullable().default(null),
   /** Créés jusqu'à ce jour (inclus), AAAA-MM-JJ, fuseau Europe/Paris. */
   createdTo: dateSchema.nullable().default(null),
 });
@@ -105,12 +113,16 @@ function cleanSearch(raw: string | undefined): string {
 
 /**
  * Lit les paramètres d'URL de la Liste. Tolérant : une valeur invalide est ignorée (jamais d'exception).
- * Paramètres : q, type, stage, source, tag (répétables ; `tag=none` = sans étiquette), from, to (AAAA-MM-JJ),
+ * Paramètres : q, type, stage, source, tag (répétables ; `tag=none` = sans étiquette), from, to (AAAA-MM-JJ), within (jours, ignoré si `from` est présent),
  * sort (created|name), dir (asc|desc), page.
  */
 export function parseContactListQuery(input: SearchParamsInput): ContactListQuery {
   const rawTags = valuesOf(input, "tag");
   const pageValue = Number(valuesOf(input, "page")[0]);
+  const createdFrom = firstValid(valuesOf(input, "from"), dateSchema) ?? null;
+  const withinRaw = valuesOf(input, "within")[0];
+  const withinValue = withinRaw !== undefined && /^\d+$/.test(withinRaw) ? Number(withinRaw) : Number.NaN;
+  const createdWithinDays = withinDaysSchema.safeParse(withinValue).success && !createdFrom ? withinValue : null;
 
   return {
     q: cleanSearch(valuesOf(input, "q")[0]),
@@ -119,7 +131,8 @@ export function parseContactListQuery(input: SearchParamsInput): ContactListQuer
     sourceIds: validValues(valuesOf(input, "source"), uuidSchema),
     tagIds: validValues(rawTags, uuidSchema),
     noTag: rawTags.includes(CONTACT_TAG_NONE),
-    createdFrom: firstValid(valuesOf(input, "from"), dateSchema) ?? null,
+    createdFrom,
+    createdWithinDays,
     createdTo: firstValid(valuesOf(input, "to"), dateSchema) ?? null,
     sort: firstValid(valuesOf(input, "sort"), z.enum(CONTACT_SORTS)) ?? DEFAULT_CONTACT_LIST_QUERY.sort,
     dir: firstValid(valuesOf(input, "dir"), z.enum(CONTACT_SORT_DIRECTIONS)) ?? DEFAULT_CONTACT_LIST_QUERY.dir,
@@ -137,6 +150,7 @@ export function serializeContactListQuery(query: ContactListQuery): URLSearchPar
   for (const id of query.tagIds) params.append("tag", id);
   if (query.noTag) params.append("tag", CONTACT_TAG_NONE);
   if (query.createdFrom) params.set("from", query.createdFrom);
+  if (query.createdWithinDays && !query.createdFrom) params.set("within", String(query.createdWithinDays));
   if (query.createdTo) params.set("to", query.createdTo);
   if (query.sort !== DEFAULT_CONTACT_LIST_QUERY.sort) params.set("sort", query.sort);
   if (query.dir !== DEFAULT_CONTACT_LIST_QUERY.dir) params.set("dir", query.dir);
@@ -154,6 +168,7 @@ export function hasActiveContactFilters(filters: ContactFilters): boolean {
     filters.tagIds.length > 0 ||
     filters.noTag ||
     filters.createdFrom !== null ||
+    filters.createdWithinDays !== null ||
     filters.createdTo !== null
   );
 }

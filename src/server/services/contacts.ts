@@ -403,30 +403,54 @@ export async function changeContactStage(
   }
 }
 
-/** Vérifie que le contact ET l'étiquette appartiennent au workspace. */
-async function contactAndTagExist(ctx: WorkspaceContext, contactId: string, tagId: string): Promise<boolean> {
-  const [contact] = await db
+/** Nom de l'étiquette si le contact ET l'étiquette appartiennent au workspace, sinon `null`. */
+async function contactAndTagName(
+  tx: Pick<typeof db, "select">,
+  ctx: WorkspaceContext,
+  contactId: string,
+  tagId: string,
+): Promise<string | null> {
+  const [contact] = await tx
     .select({ id: contacts.id })
     .from(contacts)
     .where(and(eq(contacts.workspaceId, ctx.workspaceId), eq(contacts.id, contactId)))
     .limit(1);
-  if (!contact) return false;
-  const [tag] = await db
-    .select({ id: tags.id })
+  if (!contact) return null;
+  const [tag] = await tx
+    .select({ name: tags.name })
     .from(tags)
     .where(and(eq(tags.workspaceId, ctx.workspaceId), eq(tags.id, tagId)))
     .limit(1);
-  return Boolean(tag);
+  return tag?.name ?? null;
 }
 
+/** Ajoute l'étiquette ; une Activité `tag_added` n'est écrite que si la liaison n'existait pas (même transaction). */
 export async function addTagToContact(
   ctx: WorkspaceContext,
   contactId: string,
   tagId: string,
 ): Promise<Result<{ tags: TagOption[] }>> {
   try {
-    if (!(await contactAndTagExist(ctx, contactId, tagId))) return fail("NOT_FOUND");
-    await db.insert(contactTags).values({ workspaceId: ctx.workspaceId, contactId, tagId }).onConflictDoNothing();
+    const found = await db.transaction(async (tx) => {
+      const tagName = await contactAndTagName(tx, ctx, contactId, tagId);
+      if (tagName === null) return false;
+      const inserted = await tx
+        .insert(contactTags)
+        .values({ workspaceId: ctx.workspaceId, contactId, tagId })
+        .onConflictDoNothing()
+        .returning({ tagId: contactTags.tagId });
+      if (inserted.length > 0) {
+        await tx.insert(interactions).values({
+          workspaceId: ctx.workspaceId,
+          contactId,
+          type: "tag_added",
+          metadata: { tagId, tagName },
+          createdBy: ctx.userId,
+        });
+      }
+      return true;
+    });
+    if (!found) return fail("NOT_FOUND");
     return ok({ tags: await listContactTags(ctx, contactId) });
   } catch (e) {
     logFailure("contact.tag_add_failed", ctx, e);
@@ -434,22 +458,38 @@ export async function addTagToContact(
   }
 }
 
+/** Retire l'étiquette ; une Activité `tag_removed` n'est écrite que si la liaison existait (même transaction). */
 export async function removeTagFromContact(
   ctx: WorkspaceContext,
   contactId: string,
   tagId: string,
 ): Promise<Result<{ tags: TagOption[] }>> {
   try {
-    if (!(await contactAndTagExist(ctx, contactId, tagId))) return fail("NOT_FOUND");
-    await db
-      .delete(contactTags)
-      .where(
-        and(
-          eq(contactTags.workspaceId, ctx.workspaceId),
-          eq(contactTags.contactId, contactId),
-          eq(contactTags.tagId, tagId),
-        ),
-      );
+    const found = await db.transaction(async (tx) => {
+      const tagName = await contactAndTagName(tx, ctx, contactId, tagId);
+      if (tagName === null) return false;
+      const removed = await tx
+        .delete(contactTags)
+        .where(
+          and(
+            eq(contactTags.workspaceId, ctx.workspaceId),
+            eq(contactTags.contactId, contactId),
+            eq(contactTags.tagId, tagId),
+          ),
+        )
+        .returning({ tagId: contactTags.tagId });
+      if (removed.length > 0) {
+        await tx.insert(interactions).values({
+          workspaceId: ctx.workspaceId,
+          contactId,
+          type: "tag_removed",
+          metadata: { tagId, tagName },
+          createdBy: ctx.userId,
+        });
+      }
+      return true;
+    });
+    if (!found) return fail("NOT_FOUND");
     return ok({ tags: await listContactTags(ctx, contactId) });
   } catch (e) {
     logFailure("contact.tag_remove_failed", ctx, e);
