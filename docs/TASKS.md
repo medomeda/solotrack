@@ -1,6 +1,8 @@
-# Backlog détaillé — Phase 1 : CRM
+# Backlog détaillé — Phase 1 : CRM et Phase 2 : Lead Magnet Manager
 
-**Documents liés :** `docs/phases/phase-1-spec-technique.md` (schéma, API, sécurité), `docs/phases/phase-1-prd.md` (comportements, règles métier, écrans), `docs/phases/phase-1-plan-de-tests.md` (plan de tests)
+> **Phase 2 démarrée le 28/11/2026** (voir `docs/JOURNAL.md`, ligne du 28/11/2026 « Démarrage de la Phase 2 ») avant la validation formelle de la Phase 1 : tous ses épics sont livrés, seul manque l'import réel des 5 000 contacts par Medo. La Phase 1 reste ci-dessous, statuts inchangés, jusqu'à cette validation ; elle sera alors archivée dans `docs/phases/phase-1-backlog.md`. Un défaut révélé par l'import réel passe avant la suite de la Phase 2. Backlog de la Phase 2 : [en fin de fichier](#phase-2--lead-magnet-manager).
+
+**Documents liés :** `docs/phases/phase-1-spec-technique.md` (schéma, API, sécurité), `docs/phases/phase-1-prd.md` (comportements, règles métier, écrans), `docs/phases/phase-1-plan-de-tests.md` (plan de tests) ; Phase 2 : `docs/phases/phase-2-prd.md` (spécification technique à produire par `architect`)
 **Légende statut :** ⬜ À faire · 🟨 En cours · ✅ Fait · 🔁 À revoir (voir Journal de bord)
 
 > **Ordre de livraison révisé (27/10/2026, voir Journal) :** 1.3 Import / export → 1.4 Segmentation (avec segments enregistrés) → 1.5 Fil d'activité → re-habillage (identité, libellés « Parcours » et « Segment »). Les épics 1.6, 1.1 et 1.2 sont faits.
@@ -147,6 +149,59 @@
 
 **Phase 1 terminée quand :** tous les épics ci-dessus sont ✅, et les critères d'acceptation du `docs/phases/phase-1-prd.md` (section 6) sont validés par Medo en conditions réelles (avec les vrais 5000 contacts importés).
 
+*Pour toute tâche découverte manquante ou mal faite après le passage à la Phase 2, consigner l'écart dans `docs/JOURNAL.md` avant de revenir modifier ce backlog.*
+
 ---
 
-*Pour toute tâche découverte manquante ou mal faite après le passage à la Phase 2, consigner l'écart dans `docs/JOURNAL.md` avant de revenir modifier ce backlog.*
+# Phase 2 — Lead Magnet Manager
+
+**Documents liés :** `docs/phases/phase-2-prd.md` (vision, épic 2.1 détaillé : règles, critères d'acceptation, hors périmètre), `docs/phases/phase-2-spec-technique.md` (spécification technique), `docs/adr/004-module-quiz.md`
+**Ordre des épics :** 2.1 Quiz (M/L, en cours de cadrage) → 2.2 Formulaire d'opt-in (S, réutilise la page publique et l'écriture de 2.1) → 2.5 Attribution (S, s'appuie sur les UTM collectés dès 2.1) → 2.4 Webinaire (M) → 2.3 Challenge (L, dépend de l'envoi d'e-mails de la Phase 3). Seul 2.1 est découpé ; les autres le seront à leur démarrage.
+
+## Épic 2.1 — Quiz
+*(Ordre des lignes = ordre d'exécution. Agent responsable entre crochets.)*
+
+| User story | Tâches | Statut |
+|---|---|---|
+| Préalable : fondations du module | [architect] Trancher les questions ouvertes de `phase-2-prd.md` §2.8 avec l'utilisateur (consignées au Journal) | ✅ |
+| | [architect] ADR et spécification technique `docs/phases/phase-2-spec-technique.md` (inspiration : Leadora, lecture seule) : tables du quiz (contenu, profils, questions, réponses, **versions publiées**, participations, comptages anonymes) et du profil de marque, toutes avec `workspaceId` ; participation liée à sa version ; slug unique ; type d'Activité `quiz_completed` ; version du texte de consentement ; écriture depuis la page publique sans session via le service d'upsert existant ; limitation de débit par IP et par quiz, taille de requête bornée | ✅ |
+| | [backend] Migration via `/migrate-db` (plan, confirmation de l'utilisateur, rollback dans `drizzle/rollbacks/`) : `0002_module_quiz`, 6 tables neuves ; le CHECK des types d'Activité autorisait déjà `quiz_completed` (aucune modification) | ✅ |
+| En tant qu'admin, je veux définir le profil de marque de mon workspace | [backend] Lecture et mise à jour (nom affiché, logo, couleur principale), réservées à l'admin, validées par Zod | ⬜ |
+| | [frontend] Écran Paramètres > Profil de marque, avec aperçu de l'en-tête de la page publique | ⬜ |
+| En tant que coach, je veux gérer mes quiz | [backend] Liste des quiz du workspace (statut Brouillon / Publié / Archivé, indicateur « modifications non publiées », quiz terminés) ; dupliquer (nouveau brouillon sans participations) ; dépublier, archiver, restaurer (admin) ; supprimer (admin) avec calcul de l'impact annoncé, contacts et Activités conservés | ⬜ |
+| | [frontend] Vue d'ensemble Lead magnets réelle : liste et filtre par statut, actions avec confirmation (`DeleteConfirmationDialog`, impact affiché), bouton « Nouveau » vers le choix du type ; l'entrée de navigation perd son badge « aperçu » pour le quiz | ⬜ |
+| En tant qu'éditeur, je veux construire un quiz | [frontend] Coquille du constructeur en 5 étapes (Informations, Questions, Résultats, Capture, Publication), **enregistrement automatique**, aperçu ordinateur / mobile | ⬜ |
+| | [backend] + [frontend] Étape Informations : titre, introduction, slug proposé depuis le titre, unicité vérifiée | ⬜ |
+| | [backend] + [frontend] Étape Questions : ajouter, modifier, réordonner, supprimer questions et réponses (choix unique) ; chaque réponse rattachée à un profil | ⬜ |
+| En tant qu'éditeur, je veux rédiger les résultats | [backend] Profils : nom, priorité, titre et texte du résultat, Étiquette (existante ou créée sur place), appel à l'action (texte + lien `http(s)`) | ⬜ |
+| | [frontend] Étape Résultats, avec aperçu de la page de résultat (70/30) et explication de l'égalité (priorité puis ordre de définition) | ⬜ |
+| En tant qu'éditeur, je veux configurer la capture | [backend] + [frontend] Étape Capture : texte de l'écran, libellé du consentement (chaque modification = nouvelle version du texte), question facultative « Comment nous avez-vous connu ? » (activable, choix modifiables, « Autre ») | ⬜ |
+| En tant qu'éditeur, je veux publier mon quiz et partager son lien | [backend] Contrôles bloquants avant publication (`phase-2-prd.md` §2.4), chacun rattaché à son étape ; publier fige une version ; modifications non publiées sans effet sur le lien public jusqu'à republication ; création de l'Origine du quiz à la première publication | ⬜ |
+| | [frontend] Étape Publication : liste des problèmes avec lien vers l'étape, « Publier » / « Republier », lien public copiable, liens de partage par canal (Facebook, e-mail, WhatsApp, lien direct) avec UTM pré-remplis | ⬜ |
+| En tant que répondante, je veux passer le quiz sur mon téléphone | [frontend] Page publique mobile-first aux couleurs du profil de marque : accueil, une question à la fois, barre de progression, retour arrière, reprise après rechargement dans le même onglet ; brouillon, dépublié, archivé ou adresse inconnue : aucun contenu affiché | ⬜ |
+| | [backend] Lecture publique de la seule version publiée et du profil de marque ; participation liée à la version au démarrage ; comptage anonyme des visites (une par session) et des démarrages, avec UTM et référent ; limitation de débit par IP et par quiz | ⬜ |
+| En tant que répondante, je veux laisser mon e-mail et découvrir mon profil | [frontend] Écran de capture (prénom, e-mail, consentement distinct, facultatif et non coché, « Comment nous avez-vous connu ? »), erreurs en français, réponses conservées en cas d'échec ; page de résultat (titre, texte, bouton d'action) | ⬜ |
+| | [backend] Soumission : validation stricte (Zod, taille bornée, réponses = identifiants de la version concernée), profil recalculé côté serveur à partir des identifiants (majoritaire, égalité par priorité puis ordre de définition, aucun score accepté du navigateur), upsert par e-mail via le service de `POST /api/contacts`, origine = le quiz pour un nouveau contact, Étiquette du profil (`tag_added`), Activité `quiz_completed` (quiz, version, profil, questions et réponses affichées, « connu par », UTM, référent), consentement tracé si coché (date, source, version du texte), le tout dans une transaction ; anti-spam et limitation de débit | ⬜ |
+| En tant que coach, je veux lire les réponses d'une répondante sur sa fiche | [frontend] Entrée du fil « Quiz complété : <quiz> — profil <X> », dépliable (questions et réponses, « connu par », UTM), icône de la famille lead magnet | ⬜ |
+| En tant que coach, je veux mesurer ce que rapporte mon quiz | [backend] Statistiques scopées au workspace : visites, démarrages, terminés, taux de complétion, répartition par profil, origine du trafic (UTM, à défaut référent, à défaut « Lien direct ») | ⬜ |
+| | [frontend] Page Statistiques du quiz (graphiques SVG comme le tableau de bord), état vide avant le premier passage | ⬜ |
+| Qualité et sécurité | [qa] Tests Vitest : calcul du profil (majorité, priorité, ordre de définition, réponses manquantes, profil forgé ignoré), contrôles de publication, versions (modifications non publiées, participation liée à sa version), soumission (nouveau contact, contact existant non écrasé, consentement coché / non coché avec version, UTM et référent), suppression avec contacts conservés | ⬜ |
+| | [qa] Tests d'isolation : lecture, modification, statistiques et soumission ne franchissent jamais la frontière du workspace ; rôles viewer / editor / admin | ⬜ |
+| | [qa] Parcours Playwright : construire, publier, modifier sans republier puis republier un quiz, le passer sur une fenêtre mobile (360 px) avec rechargement en cours, retrouver le contact, son Étiquette et l'Activité dépliable, voir les statistiques ; limitation de débit et requête trop grosse ; checklist de `security.md` | ⬜ |
+| Mise en service | Recréer le quiz « Talent Impact » de Medo dans le constructeur et le passer de bout en bout sur un téléphone (recette avec Medo) | ⬜ |
+
+**Critère de fin d'épic :** le quiz « Talent Impact » de Medo, recréé dans le constructeur et publié par son lien public, est passé sur un téléphone par une personne non connectée ; elle voit son profil après avoir laissé son e-mail, et sa fiche apparaît dans le CRM avec l'origine du quiz, l'Étiquette de son profil et l'Activité « Quiz complété » dépliable ; les statistiques du quiz comptent ce passage ; une modification non publiée ne change pas le lien public avant republication ; tous les critères d'acceptation de `phase-2-prd.md` §2.5 sont vérifiés par exécution.
+
+---
+
+## Suivi global de la Phase 2
+
+| Épic | Statut global |
+|---|---|
+| 2.1 Quiz | ⬜ (PRD rédigé, spécification technique à produire) |
+| 2.2 Formulaire d'opt-in | ⬜ (à détailler) |
+| 2.3 Challenge multi-jours | ⬜ (à détailler) |
+| 2.4 Webinaire | ⬜ (à détailler) |
+| 2.5 Attribution (UTM) | ⬜ (à détailler) |
+
+**Phase 2 terminée quand :** tous les épics ci-dessus sont ✅ et leurs critères d'acceptation (`docs/phases/phase-2-prd.md`) validés par Medo en conditions réelles.

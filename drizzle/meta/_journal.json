@@ -15,6 +15,13 @@
       "when": 1793262826852,
       "tag": "0001_segments_et_activites_etiquette",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1795892034975,
+      "tag": "0002_module_quiz",
+      "breakpoints": true
     }
   ]
 }
