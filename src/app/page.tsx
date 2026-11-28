@@ -1,5 +1,7 @@
 import { redirect } from "next/navigation";
 
+import { HOME_PATH } from "@/lib/auth-redirect";
+
 export default function Page() {
-  redirect("/contacts");
+  redirect(HOME_PATH);
 }

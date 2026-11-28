@@ -1,8 +1,8 @@
+import { KpiStrip } from "@/components/kpi-strip";
 import { Panel } from "@/components/panel";
 import { DIGITAL_SALES } from "@/mocks/digital-products";
 
 import { BarList } from "../../../../_components/bar-list";
-import { KpiStrip } from "../../../../_components/kpi-strip";
 import { ProductShell, resolveProduct } from "../_components/product-shell";
 
 export async function generateMetadata({ params }: { params: Promise<{ type: string }> }) {

@@ -14,6 +14,7 @@ import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { authClient } from "@/lib/auth-client";
+import { HOME_PATH } from "@/lib/auth-redirect";
 
 import { getLoginErrorMessage, UNEXPECTED_ERROR_MESSAGE } from "./auth-errors";
 
@@ -42,7 +43,7 @@ export function LoginForm() {
         form.resetField("password");
         return;
       }
-      router.push("/contacts");
+      router.push(HOME_PATH);
       router.refresh();
     } catch {
       setFormError(UNEXPECTED_ERROR_MESSAGE);

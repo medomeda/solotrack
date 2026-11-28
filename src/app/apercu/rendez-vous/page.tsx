@@ -1,10 +1,10 @@
 import type { Metadata } from "next";
 
+import { KpiStrip } from "@/components/kpi-strip";
 import { PageHeader } from "@/components/page-header";
 import { Panel } from "@/components/panel";
 import { APPOINTMENT_STATS, APPOINTMENT_TYPES, formatHour, WEEK_APPOINTMENTS } from "@/mocks/appointments";
 
-import { KpiStrip } from "../_components/kpi-strip";
 import { MockButton } from "../_components/mock-button";
 import { StatusBadge } from "../_components/status-badge";
 import { ColorDot } from "../_components/tag-pill";

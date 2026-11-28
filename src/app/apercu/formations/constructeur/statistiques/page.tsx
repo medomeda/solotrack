@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
 
+import { KpiStrip } from "@/components/kpi-strip";
 import { Panel } from "@/components/panel";
 import { COURSE_STATS, FORMATION_REACH } from "@/mocks/courses";
 
-import { KpiStrip } from "../../../_components/kpi-strip";
 import { StepBars } from "../../../_components/step-bars";
 import { FormationShell } from "../_components/formation-shell";
 

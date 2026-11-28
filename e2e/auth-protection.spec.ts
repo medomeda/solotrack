@@ -45,8 +45,8 @@ test.describe("Protection des routes (visiteur non connecté)", () => {
     await page.getByLabel("Mot de passe", { exact: true }).fill(E2E_PASSWORD);
     await page.getByLabel("Confirmer le mot de passe").fill(E2E_PASSWORD);
     await page.getByRole("button", { name: "Créer mon compte" }).click();
-    await expect(page).toHaveURL(/\/contacts$/);
-    await expect(page.getByRole("heading", { name: "Contacts" })).toBeVisible();
+    await expect(page).toHaveURL(/\/tableau-de-bord$/);
+    await expect(page.getByRole("heading", { name: "Tableau de bord" })).toBeVisible();
 
     // Déconnexion (menu utilisateur de la sidebar)
     await page.getByRole("button", { name: new RegExp(email) }).click();
@@ -61,8 +61,8 @@ test.describe("Protection des routes (visiteur non connecté)", () => {
     await page.getByLabel("Adresse e-mail").fill(email);
     await page.getByLabel("Mot de passe").fill(E2E_PASSWORD);
     await page.getByRole("button", { name: "Se connecter" }).click();
-    await expect(page).toHaveURL(/\/contacts$/);
-    await expect(page.getByRole("heading", { name: "Contacts" })).toBeVisible();
+    await expect(page).toHaveURL(/\/tableau-de-bord$/);
+    await expect(page.getByRole("heading", { name: "Tableau de bord" })).toBeVisible();
   });
 });
 
@@ -75,8 +75,8 @@ test.describe("Utilisateur connecté (état partagé de global-setup)", () => {
     await expect(page.getByRole("heading", { name: "Contacts" })).toBeVisible();
   });
 
-  test("est renvoyé vers /contacts s'il ouvre /connexion", async ({ page }) => {
+  test("est renvoyé vers le tableau de bord s'il ouvre /connexion", async ({ page }) => {
     await page.goto("/connexion");
-    await expect(page).toHaveURL(/\/contacts$/);
+    await expect(page).toHaveURL(/\/tableau-de-bord$/);
   });
 });

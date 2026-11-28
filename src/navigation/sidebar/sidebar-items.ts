@@ -68,10 +68,8 @@ export const sidebarItems: NavGroup[] = [
       {
         id: "tableau-de-bord",
         title: "Tableau de bord",
-        url: "/apercu",
+        url: "/tableau-de-bord",
         icon: LayoutDashboard,
-        exact: true,
-        badge: "preview",
       },
       { id: "contacts", title: "Contacts", url: "/contacts", icon: Users },
       { id: "parcours", title: "Parcours", url: "/parcours", icon: Kanban },

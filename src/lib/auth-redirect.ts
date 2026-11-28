@@ -4,7 +4,8 @@ const PUBLIC_PATHS = ["/connexion", "/inscription", "/non-autorise"] as const;
 const GUEST_ONLY_PATHS = ["/connexion", "/inscription"] as const;
 
 const LOGIN_PATH = "/connexion";
-const HOME_PATH = "/contacts";
+/** Page d'accueil d'un utilisateur connecté (après connexion, inscription ou visite de « / »). */
+export const HOME_PATH = "/tableau-de-bord";
 
 function matchesPath(pathname: string, paths: readonly string[]): boolean {
   // Tolère le slash final ("/connexion/")

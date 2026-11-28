@@ -129,7 +129,8 @@
 |---|---|---|
 | En tant que coach, je veux écrire à un contact sur WhatsApp depuis sa fiche | Bouton « WhatsApp » (lien `wa.me`) construit depuis le téléphone ; numéro national à 10 chiffres commençant par 0 lu comme français (+33) ; bouton absent si le numéro est inexploitable ; les boutons « Appeler » et « Écrire » sont retirés (demande de l'utilisateur : les échanges passeront par l'emailing ; numéro et adresse restent copiables) ; « Supprimer » redevient un bouton visible (admin) au lieu d'un menu | ✅ |
 | En tant que coach, je veux noter une séance de coaching | Choix « Note » / « Note de séance » dans la saisie du fil ; la note de séance propose un canevas (objectif, travail réalisé, prochaine étape) et s'affiche comme « Note de séance » (Activité `note`, `metadata.kind = "session"`, sans migration) | ✅ |
-| En tant que coach, je veux voir l'état de ma base en arrivant | Tableau de bord réel minimal : contacts par origine, par Étape, nouveaux contacts du mois | ⬜ |
+| En tant que coach, je veux voir l'état de ma base en arrivant | Tableau de bord réel minimal (`/tableau-de-bord`, page d'accueil) : total, nouveaux contacts du mois comparés au mois précédent, part de contacts segmentés (au moins une étiquette), répartition par Étape et par origine (chaque ligne ouvre la Liste filtrée), derniers contacts créés ; l'entrée de navigation perd son badge « aperçu » | ✅ |
+| | Sélecteur de période dans l'adresse (7 jours, 30 jours par défaut, 12 mois, Tout depuis le premier contact, personnalisé) : nouveaux contacts comparés à la période précédente, graphique des nouveaux contacts (par jour, semaine ou mois), origines des nouveaux contacts ; total, segmentation, clients et Étapes restent un état de toute la base ; boutons « Importer » et « Nouveau contact » retirés de l'en-tête (demande de l'utilisateur) | ✅ |
 
 ---
 

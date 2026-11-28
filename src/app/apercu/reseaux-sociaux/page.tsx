@@ -1,10 +1,10 @@
 import type { Metadata } from "next";
 
+import { KpiStrip } from "@/components/kpi-strip";
 import { PageHeader } from "@/components/page-header";
 import { Panel } from "@/components/panel";
 import { NETWORK_COLORS, POSTS, SOCIAL_STATS } from "@/mocks/social";
 
-import { KpiStrip } from "../_components/kpi-strip";
 import { MockButton } from "../_components/mock-button";
 import { MonthCalendar } from "../_components/month-calendar";
 import { ColorDot } from "../_components/tag-pill";

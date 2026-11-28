@@ -2,11 +2,11 @@ import Link from "next/link";
 
 import type { Metadata } from "next";
 
+import { KpiStrip } from "@/components/kpi-strip";
 import { PageHeader } from "@/components/page-header";
 import { Panel } from "@/components/panel";
 import { ARTICLES, BLOG_STATS, CATEGORY_COLORS } from "@/mocks/blog";
 
-import { KpiStrip } from "../_components/kpi-strip";
 import { MockButton } from "../_components/mock-button";
 import { StatusBadge } from "../_components/status-badge";
 import { ColorDot } from "../_components/tag-pill";

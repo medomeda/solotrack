@@ -2,12 +2,12 @@ import Link from "next/link";
 
 import type { Metadata } from "next";
 
+import { KpiStrip } from "@/components/kpi-strip";
 import { PageHeader } from "@/components/page-header";
 import { Panel } from "@/components/panel";
 import { Button } from "@/components/ui/button";
 import { COURSE_STATS, PRODUCTS } from "@/mocks/courses";
 
-import { KpiStrip } from "../_components/kpi-strip";
 import { StatusBadge } from "../_components/status-badge";
 import { ColorDot } from "../_components/tag-pill";
 import { CourseTabs } from "./_components/course-tabs";

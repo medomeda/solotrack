@@ -1,10 +1,10 @@
 import type { Metadata } from "next";
 
+import { KpiStrip } from "@/components/kpi-strip";
 import { Panel } from "@/components/panel";
 import { FORM_STATS } from "@/mocks/lead-magnets";
 
 import { BarList } from "../../../_components/bar-list";
-import { KpiStrip } from "../../../_components/kpi-strip";
 import { LineChart } from "../../../_components/line-chart";
 import { FormShell } from "../_components/form-shell";
 

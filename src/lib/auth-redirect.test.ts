@@ -4,7 +4,7 @@ import { resolveProxyDecision } from "@/lib/auth-redirect";
 
 const NEXT = { type: "next" };
 const toLogin = { type: "redirect", path: "/connexion" };
-const toHome = { type: "redirect", path: "/contacts" };
+const toHome = { type: "redirect", path: "/tableau-de-bord" };
 
 describe("resolveProxyDecision", () => {
   describe("pages sans cookie de session", () => {
