@@ -4,21 +4,15 @@ import { useState } from "react";
 
 import { useRouter } from "next/navigation";
 
-import { MoreHorizontal, Trash2 } from "lucide-react";
+import { Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
 import { DeleteConfirmationDialog } from "@/components/delete-confirmation-dialog";
 import { Button } from "@/components/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import { deleteContactAction } from "@/server/actions/contacts";
 
-/** Menu « Plus d'actions » (rôle admin) : suppression du contact, avec confirmation. */
-export function ContactActionsMenu({ contactId, contactName }: { contactId: string; contactName: string }) {
+/** Bouton « Supprimer » (rôle admin uniquement) et sa confirmation. */
+export function DeleteContactButton({ contactId, contactName }: { contactId: string; contactName: string }) {
   const router = useRouter();
   const [isOpen, setIsOpen] = useState(false);
   const [isPending, setIsPending] = useState(false);
@@ -39,26 +33,19 @@ export function ContactActionsMenu({ contactId, contactName }: { contactId: stri
 
   return (
     <>
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button type="button" variant="outline" size="icon" className="cursor-pointer" aria-label="Plus d'actions">
-            <MoreHorizontal />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
-          <DropdownMenuItem
-            variant="destructive"
-            className="cursor-pointer"
-            onSelect={() => {
-              setErrorMessage(null);
-              setIsOpen(true);
-            }}
-          >
-            <Trash2 />
-            Supprimer le contact
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
+      <Button
+        type="button"
+        variant="outline"
+        className="cursor-pointer text-destructive hover:bg-destructive/10 hover:text-destructive"
+        aria-label="Supprimer le contact"
+        onClick={() => {
+          setErrorMessage(null);
+          setIsOpen(true);
+        }}
+      >
+        <Trash2 />
+        Supprimer
+      </Button>
       <DeleteConfirmationDialog
         open={isOpen}
         onOpenChange={setIsOpen}

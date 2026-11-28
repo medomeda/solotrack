@@ -15,10 +15,10 @@ export async function listContactActivitiesAction(input: unknown): Promise<Resul
   );
 }
 
-/** Entrée : `{ contactId: uuid, content: string (rogné, 1-5000) }`. Rôles : admin, editor. */
+/** Entrée : `{ contactId: uuid, content: string (rogné, 1-5000), kind?: "note" | "session" }`. Rôles : admin, editor. */
 export async function addContactNoteAction(input: unknown): Promise<Result<ContactActivity>> {
   const result = await runAction(input, addNoteSchema, "write", (ctx, data) =>
-    addContactNote(ctx, data.contactId, data.content),
+    addContactNote(ctx, data.contactId, data.content, data.kind),
   );
   if (result.success) revalidatePath("/contacts/[id]", "page");
   return result;

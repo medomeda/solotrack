@@ -39,10 +39,9 @@ async function createByApi(
   return { id: body.data.id, email };
 }
 
-/** « Supprimer le contact » vit désormais dans le menu « Plus d'actions » de l'en-tête de la fiche. */
+/** Bouton « Supprimer » de l'en-tête de la fiche (nom accessible « Supprimer le contact »). */
 async function clickDeleteContact(page: Page) {
-  await page.getByRole("button", { name: "Plus d'actions" }).click();
-  await page.getByRole("menuitem", { name: "Supprimer le contact" }).click();
+  await page.getByRole("button", { name: "Supprimer le contact" }).click();
 }
 
 async function fillNewContact(

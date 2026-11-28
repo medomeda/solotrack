@@ -1,11 +1,11 @@
 import type { ReactNode } from "react";
 
-import { CalendarDays, Mail, Phone } from "lucide-react";
+import { CalendarDays, Mail, MessageCircle, Phone } from "lucide-react";
 
 import { ColorPill } from "@/components/color-pill";
 import { ContactAvatar } from "@/components/contact-avatar";
 import { Button } from "@/components/ui/button";
-import { formatContactType, formatDate, getDisplayName } from "@/lib/contact-format";
+import { formatContactType, formatDate, getDisplayName, toWhatsAppNumber } from "@/lib/contact-format";
 import type { ContactDetail } from "@/server/services/contact-types";
 
 import { CopyButton } from "./copy-button";
@@ -14,14 +14,15 @@ type ContactHeaderProps = {
   contact: ContactDetail;
   /** Couleur de l'Étape (hexadécimal) ; absente = pastille neutre. */
   stageColor: string | null;
-  /** Menu d'actions secondaires (admin). */
-  menu?: ReactNode;
+  /** Actions réservées à certains rôles (suppression pour l'admin). */
+  actions?: ReactNode;
 };
 
-/** En-tête de la fiche : identité, Type, Étape, Étiquettes, coordonnées copiables et actions rapides. */
-export function ContactHeader({ contact, stageColor, menu }: ContactHeaderProps) {
+/** En-tête de la fiche : identité, Type, Étape, Étiquettes, coordonnées copiables, WhatsApp et suppression. */
+export function ContactHeader({ contact, stageColor, actions }: ContactHeaderProps) {
   const displayName = getDisplayName(contact);
   const hasName = displayName !== contact.email;
+  const whatsAppNumber = toWhatsAppNumber(contact.phone);
 
   return (
     <header className="flex flex-col gap-5 sm:flex-row sm:items-start sm:justify-between">
@@ -77,21 +78,16 @@ export function ContactHeader({ contact, stageColor, menu }: ContactHeaderProps)
         </div>
       </div>
       <div className="flex shrink-0 flex-wrap items-center gap-2">
-        <Button asChild className="cursor-pointer">
-          <a href={`mailto:${contact.email}`}>
-            <Mail />
-            Écrire
-          </a>
-        </Button>
-        {contact.phone ? (
+        {whatsAppNumber ? (
           <Button asChild variant="outline" className="cursor-pointer">
-            <a href={`tel:${contact.phone.replace(/\s/g, "")}`}>
-              <Phone />
-              Appeler
+            <a href={`https://wa.me/${whatsAppNumber}`} target="_blank" rel="noopener noreferrer">
+              <MessageCircle />
+              WhatsApp
+              <span className="sr-only"> (s'ouvre dans un nouvel onglet)</span>
             </a>
           </Button>
         ) : null}
-        {menu}
+        {actions}
       </div>
     </header>
   );

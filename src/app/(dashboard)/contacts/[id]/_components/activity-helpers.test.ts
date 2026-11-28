@@ -65,6 +65,12 @@ describe("describeActivity", () => {
     expect(describeActivity(activity({ id: "1", content: "   " })).body).toBeNull();
   });
 
+  it("note de séance : famille et libellé propres, texte conservé", () => {
+    const view = describeActivity(activity({ id: "1", content: "Objectif : tarifs", metadata: { kind: "session" } }));
+    expect(view).toMatchObject({ family: "session", label: "Note de séance", body: "Objectif : tarifs" });
+    expect(describeActivity(activity({ id: "1", content: "x", metadata: { kind: "autre" } })).family).toBe("note");
+  });
+
   it("types futurs reconnus, type inconnu dégradé proprement", () => {
     expect(
       describeActivity(activity({ id: "1", type: "email_sent", metadata: { subject: "Bienvenue" } })),

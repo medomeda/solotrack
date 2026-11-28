@@ -16,7 +16,10 @@ test.afterAll(async () => {
   await setRole(readCredentials().email, "admin");
 });
 
-async function createByApi(request: APIRequestContext, data: { firstName?: string; lastName?: string } = {}) {
+async function createByApi(
+  request: APIRequestContext,
+  data: { firstName?: string; lastName?: string; phone?: string } = {},
+) {
   const email = uniqueE2EEmail("fil");
   const response = await request.post("/api/contacts", { data: { ...data, email } });
   expect(response.status()).toBe(201);
@@ -77,6 +80,36 @@ test.describe("Fil d'activité (épic 1.5)", () => {
     await page.reload();
     await expect(feed(page).getByText("Premier échange")).toBeVisible();
     await expect(feed(page).getByText("Deuxième note au clavier")).toBeVisible();
+  });
+
+  test("note de séance : canevas proposé, libellé distinct dans le fil", async ({ page, request }) => {
+    const { id } = await createByApi(request);
+    await page.goto(`/contacts/${id}`);
+    await page.getByRole("radio", { name: "Note de séance" }).click();
+    const composer = page.getByLabel("Ajouter une note de séance");
+    await expect(composer).toHaveValue(/Objectif de la séance :/);
+    // Canevas laissé tel quel : rien à enregistrer
+    await expect(page.getByRole("button", { name: "Enregistrer la séance" })).toBeDisabled();
+    await composer.fill("Objectif de la séance : fixer ses tarifs\nProchaine étape : nouvelle grille");
+    await page.getByRole("button", { name: "Enregistrer la séance" }).click();
+    await expect(feed(page).getByText("Note de séance", { exact: true })).toBeVisible();
+    await expect(feed(page).getByText(/fixer ses tarifs/)).toBeVisible();
+    // Retour à la note libre : le canevas vierge est retiré
+    await page.getByRole("radio", { name: "Note", exact: true }).click();
+    await expect(page.getByLabel("Ajouter une note")).toHaveValue("");
+  });
+
+  test("WhatsApp : lien wa.me depuis le téléphone, absent sans numéro exploitable", async ({ page, request }) => {
+    const withPhone = await createByApi(request, { phone: "06 01 02 03 04" });
+    await page.goto(`/contacts/${withPhone.id}`);
+    const link = page.getByRole("link", { name: /WhatsApp/ });
+    await expect(link).toHaveAttribute("href", "https://wa.me/33601020304");
+    await expect(link).toHaveAttribute("target", "_blank");
+
+    const withoutPhone = await createByApi(request);
+    await page.goto(`/contacts/${withoutPhone.id}`);
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    await expect(page.getByRole("link", { name: /WhatsApp/ })).toHaveCount(0);
   });
 
   test("note vide : bouton désactivé", async ({ page, request }) => {

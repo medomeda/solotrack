@@ -64,6 +64,16 @@ describe("fil d'activité : validation et isolation", () => {
     expect(await listContactActivitiesAction({ contactId })).toMatchObject({ data: { items: [] } });
   });
 
+  it("note de séance : la sorte est transmise, une sorte inconnue est refusée", async () => {
+    expect(await addContactNoteAction({ contactId, content: "Séance 1", kind: "session" })).toMatchObject({
+      success: true,
+      data: { metadata: { kind: "session" } },
+    });
+    expect(await addContactNoteAction({ contactId, content: "x", kind: "autre" })).toMatchObject({
+      code: "VALIDATION",
+    });
+  });
+
   it("un workspaceId injecté est ignoré : la note va dans le workspace de la session", async () => {
     const result = await addContactNoteAction({ contactId, content: "ok", workspaceId: b.workspaceId });
     expect(result.success).toBe(true);

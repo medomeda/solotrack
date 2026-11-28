@@ -159,6 +159,21 @@ describe("addContactNote", () => {
     expect(memo?.notes).toBeNull();
   });
 
+  it("note de séance : marquée dans la metadata ; une note libre n'en a pas", async () => {
+    const contact = await insertTestContact(a);
+    const session = await addContactNote(a.ctx(), contact.id, "Objectif : tarifs", "session");
+    expect(session).toMatchObject({ success: true, data: { type: "note", metadata: { kind: "session" } } });
+    const free = await addContactNote(a.ctx(), contact.id, "Rappel");
+    expect(free).toMatchObject({ success: true, data: { metadata: null } });
+  });
+
+  it("schéma : sorte de note « note » par défaut, sorte inconnue refusée", () => {
+    const base = { contactId: UNKNOWN_ID, content: "x" };
+    expect(addNoteSchema.parse(base).kind).toBe("note");
+    expect(addNoteSchema.parse({ ...base, kind: "session" }).kind).toBe("session");
+    expect(addNoteSchema.safeParse({ ...base, kind: "rdv" }).success).toBe(false);
+  });
+
   it("schéma : texte rogné, vide refusé, 5000 caractères max", () => {
     const base = { contactId: UNKNOWN_ID };
     expect(addNoteSchema.parse({ ...base, content: "  salut  " }).content).toBe("salut");

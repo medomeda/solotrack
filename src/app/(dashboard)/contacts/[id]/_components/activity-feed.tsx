@@ -10,6 +10,7 @@ import {
   ClipboardCheck,
   History,
   Mail,
+  NotebookPen,
   Phone,
   ShoppingBag,
   StickyNote,
@@ -45,6 +46,7 @@ const FAMILY_STYLES: Record<ActivityFamily, FamilyStyle> = {
   stage: { icon: ArrowRightLeft, tone: "text-brand-terracotta" },
   tag: { icon: Tag, tone: "text-tag-ocre-dot" },
   note: { icon: StickyNote, tone: "text-foreground" },
+  session: { icon: NotebookPen, tone: "text-primary" },
   email: { icon: Mail, tone: "text-tag-bleu-dot" },
   appointment: { icon: CalendarCheck, tone: "text-tag-menthe-dot" },
   purchase: { icon: ShoppingBag, tone: "text-tag-olive-dot" },
@@ -247,7 +249,7 @@ function ActivityItem({ activity, now, isLast }: { activity: ContactActivity; no
         </div>
         {view.detail ? <p className="text-muted-foreground text-sm">{view.detail}</p> : null}
         {view.body ? <NoteBody text={view.body} /> : null}
-        {view.family === "note" ? (
+        {view.family === "note" || view.family === "session" ? (
           <p className="mt-1.5 text-muted-foreground text-xs">
             {activity.authorName ? `Par ${activity.authorName} · ` : null}
             <span suppressHydrationWarning>{formatTime(date)}</span>
@@ -259,7 +261,7 @@ function ActivityItem({ activity, now, isLast }: { activity: ContactActivity; no
 }
 
 function ActivityTitle({ view }: { view: ActivityView }) {
-  if (view.family === "note") return <span className="font-medium">Note</span>;
+  if (view.family === "note" || view.family === "session") return <span className="font-medium">{view.prefix}</span>;
   if (view.values.length === 0) return <span className="font-medium">{view.prefix}</span>;
   return (
     <>

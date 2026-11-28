@@ -4,7 +4,7 @@ import { contacts, interactions, user } from "@/db/schema";
 import { db } from "@/lib/db";
 import { log } from "@/lib/logger";
 import { fail, ok, type Result } from "@/lib/result";
-import { ACTIVITIES_PAGE_SIZE } from "@/server/schemas/contact-activities";
+import { ACTIVITIES_PAGE_SIZE, type NoteKind } from "@/server/schemas/contact-activities";
 import type { ContactActivity, ContactActivityPage } from "@/server/services/contact-types";
 import type { WorkspaceContext } from "@/server/services/workspace-context";
 
@@ -117,13 +117,21 @@ export async function addContactNote(
   ctx: WorkspaceContext,
   contactId: string,
   content: string,
+  kind: NoteKind = "note",
 ): Promise<Result<ContactActivity>> {
   try {
     if (!(await contactExists(ctx, contactId))) return fail("NOT_FOUND");
 
     const [inserted] = await db
       .insert(interactions)
-      .values({ workspaceId: ctx.workspaceId, contactId, type: "note", content, createdBy: ctx.userId })
+      .values({
+        workspaceId: ctx.workspaceId,
+        contactId,
+        type: "note",
+        content,
+        metadata: kind === "session" ? { kind: "session" } : null,
+        createdBy: ctx.userId,
+      })
       .returning({ id: interactions.id });
     if (!inserted) return fail("INTERNAL");
 

@@ -14,11 +14,11 @@ import { listStageOptions, listTagOptions } from "@/server/services/workspace-ca
 import { getWorkspaceContext } from "@/server/services/workspace-context";
 
 import { ActivityFeed } from "./_components/activity-feed";
-import { ContactActionsMenu } from "./_components/contact-actions-menu";
 import { ContactHeader } from "./_components/contact-header";
 import { ContactInfo } from "./_components/contact-info";
 import { ContactNotes } from "./_components/contact-notes";
 import { ContactTags } from "./_components/contact-tags";
+import { DeleteContactButton } from "./_components/delete-contact-button";
 
 export const metadata: Metadata = {
   title: "Fiche contact",
@@ -57,7 +57,9 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
       <ContactHeader
         contact={contact}
         stageColor={stageColor}
-        menu={can(ctx.role, "delete") ? <ContactActionsMenu contactId={contact.id} contactName={displayName} /> : null}
+        actions={
+          can(ctx.role, "delete") ? <DeleteContactButton contactId={contact.id} contactName={displayName} /> : null
+        }
       />
 
       <div className="grid gap-10 border-t pt-8 lg:grid-cols-[minmax(0,1fr)_21rem] xl:grid-cols-[minmax(0,1fr)_23rem] xl:gap-14">

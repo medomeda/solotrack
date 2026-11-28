@@ -9,6 +9,7 @@ export type ActivityFamily =
   | "stage"
   | "tag"
   | "note"
+  | "session"
   | "email"
   | "appointment"
   | "purchase"
@@ -79,8 +80,13 @@ export function describeActivity(activity: ContactActivity): ActivityView {
       if (!name) return { ...base, family: "tag", label: prefix.replace(" :", ""), prefix: prefix.replace(" :", "") };
       return { ...base, family: "tag", label: `${prefix} ${name}`, prefix, values: [name] };
     }
-    case "note":
-      return { ...base, family: "note", label: "Note", prefix: "Note", body: activity.content?.trim() || null };
+    case "note": {
+      const body = activity.content?.trim() || null;
+      if (readString(metadata, "kind") === "session") {
+        return { ...base, family: "session", label: "Note de séance", prefix: "Note de séance", body };
+      }
+      return { ...base, family: "note", label: "Note", prefix: "Note", body };
+    }
     case "email_sent":
       return {
         ...base,
