@@ -39,6 +39,12 @@ async function createByApi(
   return { id: body.data.id, email };
 }
 
+/** « Supprimer le contact » vit désormais dans le menu « Plus d'actions » de l'en-tête de la fiche. */
+async function clickDeleteContact(page: Page) {
+  await page.getByRole("button", { name: "Plus d'actions" }).click();
+  await page.getByRole("menuitem", { name: "Supprimer le contact" }).click();
+}
+
 async function fillNewContact(
   page: Page,
   values: { email: string; firstName?: string; lastName?: string; phone?: string },
@@ -356,7 +362,7 @@ test.describe("Fiche : suppression et fiche introuvable", () => {
     await page.goto(`/contacts/${id}`);
 
     // Annulation
-    await page.getByRole("button", { name: "Supprimer le contact" }).click();
+    await clickDeleteContact(page);
     const dialog = page.getByRole("alertdialog");
     await expect(dialog.getByRole("heading", { name: "Supprimer ce contact ?" })).toBeVisible();
     await dialog.getByRole("button", { name: "Annuler" }).click();
@@ -365,7 +371,7 @@ test.describe("Fiche : suppression et fiche introuvable", () => {
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Awa Diallo");
 
     // Confirmation
-    await page.getByRole("button", { name: "Supprimer le contact" }).click();
+    await clickDeleteContact(page);
     await page.getByRole("alertdialog").getByRole("button", { name: "Supprimer définitivement" }).click();
     await expect(page).toHaveURL(/\/contacts$/);
     await expect(page.getByText("Aucun contact pour le moment")).toBeVisible();
@@ -379,7 +385,7 @@ test.describe("Fiche : suppression et fiche introuvable", () => {
   test("l'e-mail d'un contact supprimé redevient disponible (C-22)", async ({ page, request }) => {
     const { id, email } = await createByApi(request);
     await page.goto(`/contacts/${id}`);
-    await page.getByRole("button", { name: "Supprimer le contact" }).click();
+    await clickDeleteContact(page);
     await page.getByRole("alertdialog").getByRole("button", { name: "Supprimer définitivement" }).click();
     await expect(page).toHaveURL(/\/contacts$/);
 

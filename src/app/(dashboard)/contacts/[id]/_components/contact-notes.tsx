@@ -77,13 +77,15 @@ export function ContactNotes({ contactId, initialNotes, isReadOnly }: ContactNot
 
   return (
     <div className="space-y-2">
-      <Label htmlFor="contact-notes">Notes libres</Label>
+      <Label htmlFor="contact-notes" className="sr-only">
+        Notes libres
+      </Label>
       <Textarea
         id="contact-notes"
         value={value}
         readOnly={isReadOnly}
         maxLength={MAX_NOTES_LENGTH}
-        rows={6}
+        rows={5}
         placeholder={isReadOnly ? "Aucune note" : "Écrivez vos notes ici, elles sont enregistrées automatiquement."}
         onChange={(event) => handleChange(event.target.value)}
         onBlur={() => void flush()}

@@ -79,3 +79,19 @@ export type ContactDetail = {
   createdAt: Date;
   updatedAt: Date;
 };
+
+/** Activité du fil d'un contact. `type` reste un texte : un type inconnu (futur module) doit dégrader proprement à l'affichage. */
+export type ContactActivity = {
+  id: string;
+  type: string;
+  /** Texte de la note (type `note`), null sinon. */
+  content: string | null;
+  metadata: Record<string, unknown> | null;
+  /** Nom de l'auteur ; null pour une action système (import, API) ou un auteur supprimé. */
+  authorName: string | null;
+  /** Date ISO 8601. */
+  createdAt: string;
+};
+
+/** Page du fil : `nextCursor` est null quand il n'y a plus rien à charger. */
+export type ContactActivityPage = { items: ContactActivity[]; nextCursor: string | null };

@@ -115,11 +115,11 @@
 
 | User story | Tâches | Statut |
 |---|---|---|
-| En tant qu'admin, je veux voir l'historique complet d'un contact | Liste chronologique inversée des Activités sur la fiche contact | ⬜ |
-| | Icône différenciée par type d'Activité | ⬜ |
-| | Affichage de date relative ("il y a 2 jours") | ⬜ |
-| En tant qu'admin, je veux ajouter une note manuelle | Bouton "Ajouter une note" créant une Activité de type note | ⬜ |
-| Structure extensible pour les phases futures | Champ `metadata` (jsonb) prêt à recevoir des événements type "quiz complété", "RDV pris" sans changement de schéma | ⬜ |
+| En tant qu'admin, je veux voir l'historique complet d'un contact | Liste chronologique inversée des Activités sur la fiche contact | ✅ |
+| | Icône différenciée par type d'Activité | ✅ |
+| | Affichage de date relative ("il y a 2 jours") | ✅ |
+| En tant qu'admin, je veux ajouter une note manuelle | Bouton "Ajouter une note" créant une Activité de type note | ✅ |
+| Structure extensible pour les phases futures | Champ `metadata` (jsonb) prêt à recevoir des événements type "quiz complété", "RDV pris" sans changement de schéma | ✅ |
 
 **Critère de fin d'épic :** le fil d'activité affiche correctement la création du contact, les changements d'étape et les notes manuelles.
 
@@ -134,7 +134,7 @@
 | 1.2 Parcours commercial | ✅ |
 | 1.3 Import / export | ✅ (export du résultat d'un filtre livré avec 1.4) |
 | 1.4 Segmentation | ✅ |
-| 1.5 Fil d'activité | ⬜ |
+| 1.5 Fil d'activité | ✅ |
 
 **Phase 1 terminée quand :** tous les épics ci-dessus sont ✅, et les critères d'acceptation du `docs/phases/phase-1-prd.md` (section 6) sont validés par Medo en conditions réelles (avec les vrais 5000 contacts importés).
 

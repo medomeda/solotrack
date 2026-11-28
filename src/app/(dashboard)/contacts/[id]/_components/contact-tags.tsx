@@ -13,8 +13,6 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { addTagToContactAction, removeTagFromContactAction } from "@/server/actions/contacts";
 import type { TagOption } from "@/server/services/contact-types";
 
-import { FieldRow } from "./field-row";
-
 type ContactTagsProps = {
   contactId: string;
   initialTags: TagOption[];
@@ -40,8 +38,8 @@ export function ContactTags({ contactId, initialTags, availableTags, isReadOnly 
   }
 
   return (
-    <FieldRow label="Étiquettes">
-      <div className="flex flex-wrap items-center gap-2 sm:min-h-8">
+    <div className="space-y-2">
+      <div className="flex flex-wrap items-center gap-2">
         {tags.length > 0 ? (
           <ul className="flex flex-wrap gap-1" aria-label="Étiquettes du contact">
             {tags.map((tag) => (
@@ -96,6 +94,6 @@ export function ContactTags({ contactId, initialTags, availableTags, isReadOnly 
           {error}
         </p>
       ) : null}
-    </FieldRow>
+    </div>
   );
 }

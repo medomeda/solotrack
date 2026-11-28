@@ -1,0 +1,167 @@
+import { describe, expect, it } from "vitest";
+
+import type { ContactActivity } from "@/server/services/contact-types";
+
+import {
+  describeActivity,
+  formatDayLabel,
+  formatRelativeTime,
+  groupActivitiesByDay,
+  isLongText,
+  mergeActivities,
+} from "./activity-helpers";
+
+function activity(overrides: Partial<ContactActivity> & { id: string }): ContactActivity {
+  return {
+    type: "note",
+    content: null,
+    metadata: null,
+    authorName: null,
+    createdAt: "2026-10-29T10:00:00.000Z",
+    ...overrides,
+  };
+}
+
+describe("describeActivity", () => {
+  it("contact créé : origine lisible, neutre si inconnue", () => {
+    const manual = describeActivity(activity({ id: "1", type: "contact_created", metadata: { origin: "manual" } }));
+    expect(manual).toMatchObject({ family: "creation", label: "Contact créé", detail: "Saisie manuelle" });
+    expect(describeActivity(activity({ id: "1", type: "contact_created", metadata: { origin: "api" } })).detail).toBe(
+      "Via l'API",
+    );
+    expect(
+      describeActivity(activity({ id: "1", type: "contact_created", metadata: { origin: "zapier" } })).detail,
+    ).toBeNull();
+    expect(describeActivity(activity({ id: "1", type: "contact_created" })).detail).toBeNull();
+  });
+
+  it("changement d'étape : « Étape : A → B », repli si noms absents", () => {
+    const view = describeActivity(
+      activity({ id: "1", type: "stage_changed", metadata: { fromStageName: "Nouveau", toStageName: "Contacté" } }),
+    );
+    expect(view).toMatchObject({
+      family: "stage",
+      label: "Étape : Nouveau → Contacté",
+      values: ["Nouveau", "Contacté"],
+    });
+    expect(
+      describeActivity(activity({ id: "1", type: "stage_changed", metadata: { toStageName: "Gagné" } })).label,
+    ).toBe("Étape : Gagné");
+    expect(describeActivity(activity({ id: "1", type: "stage_changed", metadata: {} })).label).toBe("Étape modifiée");
+  });
+
+  it("étiquettes ajoutée et retirée", () => {
+    const added = describeActivity(
+      activity({ id: "1", type: "tag_added", metadata: { tagId: "t", tagName: "Chaud" } }),
+    );
+    expect(added).toMatchObject({ family: "tag", label: "Étiquette ajoutée : Chaud", values: ["Chaud"] });
+    const removed = describeActivity(activity({ id: "1", type: "tag_removed", metadata: { tagName: "Chaud" } }));
+    expect(removed.label).toBe("Étiquette retirée : Chaud");
+    expect(describeActivity(activity({ id: "1", type: "tag_added" })).label).toBe("Étiquette ajoutée");
+  });
+
+  it("note : texte conservé tel quel (retours à la ligne), vide ignoré", () => {
+    expect(describeActivity(activity({ id: "1", content: "ligne 1\nligne 2" })).body).toBe("ligne 1\nligne 2");
+    expect(describeActivity(activity({ id: "1", content: "   " })).body).toBeNull();
+  });
+
+  it("types futurs reconnus, type inconnu dégradé proprement", () => {
+    expect(
+      describeActivity(activity({ id: "1", type: "email_sent", metadata: { subject: "Bienvenue" } })),
+    ).toMatchObject({
+      family: "email",
+      detail: "Bienvenue",
+    });
+    expect(describeActivity(activity({ id: "1", type: "appointment_booked" })).family).toBe("appointment");
+    expect(describeActivity(activity({ id: "1", type: "purchase" })).family).toBe("purchase");
+    expect(describeActivity(activity({ id: "1", type: "quiz_completed" })).family).toBe("quiz");
+    expect(describeActivity(activity({ id: "1", type: "call" })).family).toBe("call");
+    const unknown = describeActivity(activity({ id: "1", type: "teleportation", metadata: { x: 1 } }));
+    expect(unknown).toMatchObject({ family: "unknown", label: "Activité", body: null });
+  });
+
+  it("metadata aux types inattendus : ignorée sans planter", () => {
+    const view = describeActivity(
+      activity({ id: "1", type: "stage_changed", metadata: { fromStageName: 42, toStageName: null } }),
+    );
+    expect(view.label).toBe("Étape modifiée");
+  });
+});
+
+describe("groupes de jours", () => {
+  const now = new Date("2026-10-29T12:00:00.000Z");
+
+  it("Aujourd'hui, Hier, puis date longue en français", () => {
+    expect(formatDayLabel("2026-10-29", now)).toBe("Aujourd'hui");
+    expect(formatDayLabel("2026-10-28", now)).toBe("Hier");
+    expect(formatDayLabel("2026-10-21", now)).toBe("Mercredi 21 octobre 2026");
+  });
+
+  it("regroupe les Activités consécutives du même jour (fuseau Paris)", () => {
+    const items = [
+      activity({ id: "a", createdAt: "2026-10-29T09:00:00.000Z" }),
+      activity({ id: "b", createdAt: "2026-10-29T07:00:00.000Z" }),
+      activity({ id: "c", createdAt: "2026-10-28T20:00:00.000Z" }),
+      activity({ id: "d", createdAt: "2026-10-01T08:00:00.000Z" }),
+    ];
+    const groups = groupActivitiesByDay(items, now);
+    expect(groups.map((group) => [group.label, group.items.map((item) => item.id)])).toEqual([
+      ["Aujourd'hui", ["a", "b"]],
+      ["Hier", ["c"]],
+      ["Jeudi 1 octobre 2026", ["d"]],
+    ]);
+  });
+
+  it("une Activité à 23 h 30 UTC appartient au jour suivant à Paris", () => {
+    const groups = groupActivitiesByDay([activity({ id: "a", createdAt: "2026-10-28T23:30:00.000Z" })], now);
+    expect(groups[0]?.label).toBe("Aujourd'hui");
+  });
+
+  it("liste vide : aucun groupe", () => {
+    expect(groupActivitiesByDay([], now)).toEqual([]);
+  });
+});
+
+describe("formatRelativeTime", () => {
+  const now = new Date("2026-10-29T12:00:00.000Z");
+  const ago = (ms: number) => new Date(now.getTime() - ms);
+  const MIN = 60_000;
+  const DAY = 86_400_000;
+
+  it("échelle française", () => {
+    expect(formatRelativeTime(ago(10_000), now)).toBe("à l'instant");
+    expect(formatRelativeTime(ago(5 * MIN), now)).toBe("il y a 5 minutes");
+    expect(formatRelativeTime(ago(3 * 60 * MIN), now)).toBe("il y a 3 heures");
+    expect(formatRelativeTime(ago(DAY), now)).toBe("hier");
+    expect(formatRelativeTime(ago(2 * DAY), now)).toBe("avant-hier");
+    expect(formatRelativeTime(ago(3 * DAY), now)).toBe("il y a 3 jours");
+    expect(formatRelativeTime(ago(14 * DAY), now)).toBe("il y a 2 semaines");
+    expect(formatRelativeTime(ago(90 * DAY), now)).toBe("il y a 3 mois");
+    expect(formatRelativeTime(ago(800 * DAY), now)).toBe("il y a 2 ans");
+  });
+
+  it("date dans le futur (horloge décalée) : « à l'instant »", () => {
+    expect(formatRelativeTime(new Date(now.getTime() + 5 * MIN), now)).toBe("à l'instant");
+  });
+});
+
+describe("mergeActivities et isLongText", () => {
+  it("fusionne sans doublon, du plus récent au plus ancien", () => {
+    const a = activity({ id: "a", createdAt: "2026-10-29T10:00:00.000Z" });
+    const b = activity({ id: "b", createdAt: "2026-10-29T11:00:00.000Z" });
+    const c = activity({ id: "c", createdAt: "2026-10-29T09:00:00.000Z" });
+    expect(mergeActivities([a, c], [b, a]).map((item) => item.id)).toEqual(["b", "a", "c"]);
+  });
+
+  it("départage deux dates égales par identifiant décroissant", () => {
+    const x = activity({ id: "x" });
+    const y = activity({ id: "y" });
+    expect(mergeActivities([x], [y]).map((item) => item.id)).toEqual(["y", "x"]);
+  });
+
+  it("note longue : plus de 360 caractères ou plus de 6 lignes", () => {
+    expect(isLongText("court")).toBe(false);
+    expect(isLongText("x".repeat(361))).toBe(true);
+    expect(isLongText(Array.from({ length: 7 }, () => "l").join("\n"))).toBe(true);
+  });
+});

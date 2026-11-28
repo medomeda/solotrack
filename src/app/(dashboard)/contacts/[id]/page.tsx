@@ -1,22 +1,24 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 
-import { ArrowLeft, History } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import type { Metadata } from "next";
 
 import { Panel } from "@/components/panel";
 import { getDisplayName } from "@/lib/contact-format";
 import { contactIdSchema } from "@/server/schemas/contacts";
+import { listContactActivities } from "@/server/services/contact-activities";
 import { getContact } from "@/server/services/contacts";
 import { can } from "@/server/services/permissions";
 import { listStageOptions, listTagOptions } from "@/server/services/workspace-catalog";
 import { getWorkspaceContext } from "@/server/services/workspace-context";
 
+import { ActivityFeed } from "./_components/activity-feed";
+import { ContactActionsMenu } from "./_components/contact-actions-menu";
 import { ContactHeader } from "./_components/contact-header";
 import { ContactInfo } from "./_components/contact-info";
 import { ContactNotes } from "./_components/contact-notes";
 import { ContactTags } from "./_components/contact-tags";
-import { DeleteContactButton } from "./_components/delete-contact-button";
 
 export const metadata: Metadata = {
   title: "Fiche contact",
@@ -34,56 +36,56 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
   if (!contact) notFound();
 
   const canWrite = can(ctx.role, "write");
-  const [stages, tagOptions] = await Promise.all([
-    canWrite ? listStageOptions(ctx) : Promise.resolve([]),
+  const [stages, tagOptions, activities] = await Promise.all([
+    listStageOptions(ctx),
     canWrite ? listTagOptions(ctx) : Promise.resolve([]),
+    listContactActivities(ctx, contact.id),
   ]);
   const displayName = getDisplayName(contact);
+  const stageColor = stages.find((stage) => stage.id === contact.pipelineStageId)?.color ?? null;
 
   return (
-    <div className="space-y-8">
-      <div className="space-y-4">
-        <Link
-          href="/contacts"
-          className="inline-flex cursor-pointer items-center gap-1 rounded-sm text-muted-foreground text-sm outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
-        >
-          <ArrowLeft className="size-4" />
-          Retour aux contacts
-        </Link>
-        <ContactHeader
-          contact={contact}
-          actions={
-            can(ctx.role, "delete") ? <DeleteContactButton contactId={contact.id} contactName={displayName} /> : null
-          }
-        />
-      </div>
+    <div className="space-y-6">
+      <Link
+        href="/contacts"
+        className="inline-flex cursor-pointer items-center gap-1 rounded-sm text-muted-foreground text-sm outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+      >
+        <ArrowLeft className="size-4" />
+        Retour aux contacts
+      </Link>
 
-      <div className="grid gap-10 border-t pt-8 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-        <ContactInfo
-          initialContact={contact}
-          stages={stages}
-          isReadOnly={!canWrite}
-          tagsSlot={
-            <ContactTags
+      <ContactHeader
+        contact={contact}
+        stageColor={stageColor}
+        menu={can(ctx.role, "delete") ? <ContactActionsMenu contactId={contact.id} contactName={displayName} /> : null}
+      />
+
+      <div className="grid gap-10 border-t pt-8 lg:grid-cols-[minmax(0,1fr)_21rem] xl:grid-cols-[minmax(0,1fr)_23rem] xl:gap-14">
+        <div className="min-w-0">
+          <Panel title="Activité" description="Tout ce qui arrive à ce contact, du plus récent au plus ancien">
+            <ActivityFeed
               contactId={contact.id}
-              initialTags={contact.tags}
-              availableTags={tagOptions}
+              initialPage={activities.success ? activities.data : null}
               isReadOnly={!canWrite}
             />
-          }
-        />
-
-        <div className="space-y-10">
-          <Panel title="Notes">
-            <ContactNotes contactId={contact.id} initialNotes={contact.notes} isReadOnly={!canWrite} />
-          </Panel>
-          <Panel title="Fil d'activité" description="Tout ce qui arrive à ce contact, du plus récent au plus ancien">
-            <div className="flex flex-col items-center gap-2 rounded-lg border border-dashed px-6 py-10 text-center">
-              <History className="size-5 text-muted-foreground" strokeWidth={1.75} aria-hidden />
-              <p className="text-muted-foreground text-sm">Le fil d'activité s'affichera ici (épic 1.5).</p>
-            </div>
           </Panel>
         </div>
+
+        <aside aria-label="Informations du contact" className="min-w-0">
+          <ContactInfo initialContact={contact} stages={stages} isReadOnly={!canWrite}>
+            <Panel title="Étiquettes" description="Pour retrouver ce contact dans vos segments">
+              <ContactTags
+                contactId={contact.id}
+                initialTags={contact.tags}
+                availableTags={tagOptions}
+                isReadOnly={!canWrite}
+              />
+            </Panel>
+            <Panel title="Mémo" description="Ce qu'il faut toujours savoir sur ce contact">
+              <ContactNotes contactId={contact.id} initialNotes={contact.notes} isReadOnly={!canWrite} />
+            </Panel>
+          </ContactInfo>
+        </aside>
       </div>
     </div>
   );
