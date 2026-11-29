@@ -184,7 +184,7 @@ describe("contrôles d'entrée", () => {
 });
 
 describe("limitation de débit", () => {
-  it("rafale de soumissions (même IP, même quiz) : limitée à 5 par fenêtre, sans écriture au-delà", async () => {
+  it("rafale de soumissions (même IP, même quiz) : limitée au plafond par fenêtre, sans écriture au-delà", async () => {
     const sessions: string[] = [];
     for (let i = 0; i < RATE_LIMITS.quizComplete + 1; i++) sessions.push(await startedSession());
     const statuses: number[] = [];

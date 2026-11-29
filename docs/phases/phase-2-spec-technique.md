@@ -160,7 +160,7 @@ e-mail ni IP (`quizId`, `workspaceId`, nom d'erreur). Le contexte système n'est
 `resolvePublishedQuiz(slug)` (`server-only`) ; `ContactWriteContext = { workspaceId; userId: string | null }` (ADR 004 §7).
 
 **Limitation de débit** (`src/server/services/rate-limit.ts`, table `public_rate_limits`, fenêtre fixe de 10 min) :
-`public:<ipHash>` 300, tous slugs confondus (freine l'énumération d'adresses) ; `quiz-event:<quizId>:<ipHash>` 60 (visit + start) ; `quiz-complete:<quizId>:<ipHash>` 5 ; `ipHash` = HMAC-SHA256 de
+`public:<ipHash>` 300, tous slugs confondus (freine l'énumération d'adresses) ; `quiz-event:<quizId>:<ipHash>` 60 (visit + start) ; `quiz-complete:<quizId>:<ipHash>` 30 (5 à l'origine, relevé le 2026-11-29 : atelier sur un même Wi-Fi, IP partagées des opérateurs mobiles) ; `ipHash` = HMAC-SHA256 de
 l'IP avec `PUBLIC_HASH_SECRET` (nouvelle variable, `.env.example`). IP : premier élément de `x-forwarded-for` si
 `TRUST_PROXY=1` (Vercel), sinon `local`. Purge `window_started_at < now() - interval '1 day'` à environ 1 % des appels.
 

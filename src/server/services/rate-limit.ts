@@ -19,8 +19,8 @@ export const RATE_LIMITS = {
   public: 300,
   /** Visites et démarrages, par IP et par quiz. */
   quizEvent: 60,
-  /** Soumissions, par IP et par quiz. */
-  quizComplete: 5,
+  /** Soumissions, par IP et par quiz. 30 et non 5 : un atelier sur un même Wi-Fi ou une IP partagée d'opérateur mobile ne doit pas bloquer de vraies répondantes (décision du 2026-11-29). */
+  quizComplete: 30,
 } as const;
 
 const PURGE_PROBABILITY = 0.01;
