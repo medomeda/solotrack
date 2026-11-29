@@ -28,10 +28,10 @@ function toContactType(value: string): ContactType {
 }
 
 /** Journal d'une erreur inattendue : nom de l'erreur uniquement, aucune donnée personnelle. */
-function logFailure(event: string, ctx: WorkspaceContext, error: unknown): void {
+function logFailure(event: string, ctx: { workspaceId: string; userId: string | null }, error: unknown): void {
   log("error", event, {
     workspaceId: ctx.workspaceId,
-    userId: ctx.userId,
+    ...(ctx.userId ? { userId: ctx.userId } : {}),
     errorName: error instanceof Error ? error.name : "unknown",
   });
 }
@@ -513,19 +513,46 @@ export async function deleteContact(ctx: WorkspaceContext, id: string): Promise<
 }
 
 /* -------------------------------------------------------------------------- */
-/* Upsert par e-mail (POST /api/contacts)                                     */
+/* Upsert par e-mail (POST /api/contacts, pages publiques des lead magnets)   */
 /* -------------------------------------------------------------------------- */
+
+/**
+ * Contexte d'écriture d'un contact (ADR 004 §7). `WorkspaceContext` lui est assignable : `POST /api/contacts` et
+ * l'import n'en sont pas affectés. `userId: null` = acteur système (`created_by` nul) : il n'est construit que par
+ * `resolvePublishedQuiz` (`server/services/public-quiz.ts`), qui lit le workspace dans la ligne du quiz publié.
+ */
+export type ContactWriteContext = { workspaceId: string; userId: string | null };
+
+/** Origine tracée dans `contact_created.metadata` à la création. */
+export type ContactCreatedOrigin = { origin: "api" } | { origin: "quiz"; quizId: string };
+
+/** Transaction Drizzle (argument du rappel de `db.transaction`). */
+export type DbTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 type UpsertResult = Result<{ id: string; created: boolean }>;
 
-/** Complète uniquement les champs actuellement `null` du contact ; ne crée aucune Activité. */
-async function enrichContact(
-  ctx: WorkspaceContext,
+async function findContactIdByEmailIn(
+  tx: DbTransaction,
+  ctx: ContactWriteContext,
+  email: string,
+): Promise<string | undefined> {
+  const [row] = await tx
+    .select({ id: contacts.id })
+    .from(contacts)
+    .where(and(eq(contacts.workspaceId, ctx.workspaceId), eq(contacts.email, email)))
+    .limit(1);
+  return row?.id;
+}
+
+/** Complète uniquement les champs actuellement `null` du contact (ligne verrouillée) ; ne crée aucune Activité. */
+async function enrichContactInTx(
+  tx: DbTransaction,
+  ctx: ContactWriteContext,
   contactId: string,
   data: ContactApiData,
   stageId: string | null,
 ): Promise<UpsertResult> {
-  const [current] = await db
+  const [current] = await tx
     .select({
       firstName: contacts.firstName,
       lastName: contacts.lastName,
@@ -537,7 +564,8 @@ async function enrichContact(
     })
     .from(contacts)
     .where(and(eq(contacts.workspaceId, ctx.workspaceId), eq(contacts.id, contactId)))
-    .limit(1);
+    .limit(1)
+    .for("update");
   if (!current) return fail("INTERNAL");
 
   const patch: Partial<typeof contacts.$inferInsert> = {};
@@ -550,7 +578,7 @@ async function enrichContact(
   if (current.pipelineStageId === null && stageId) patch.pipelineStageId = stageId;
 
   if (Object.keys(patch).length > 0) {
-    await db
+    await tx
       .update(contacts)
       .set(patch)
       .where(and(eq(contacts.workspaceId, ctx.workspaceId), eq(contacts.id, contactId)));
@@ -559,83 +587,94 @@ async function enrichContact(
 }
 
 /**
- * Upsert par e-mail dans le workspace du contexte.
- * - E-mail inconnu : création + Activité `contact_created` (`origin: "api"`) dans une transaction.
- * - E-mail existant : aucun écrasement ; seuls les champs `null` sont complétés, aucune Activité.
- * Étape absente : première étape du workspace (`position`) ; `NO_STAGE` si aucune (à la création).
+ * Cœur de l'upsert par e-mail, DANS la transaction de l'appelant (unique chemin d'écriture, PRD §6) :
+ * - références (`sourceId`, `pipelineStageId`) vérifiées dans le workspace du contexte (`NOT_FOUND` sinon) ;
+ * - e-mail inconnu : `INSERT … ON CONFLICT (workspace_id, email) DO NOTHING RETURNING` + Activité `contact_created`
+ *   (`metadata` = `origin`) ; étape absente = première étape (`position`), `NO_STAGE` s'il n'y en a aucune ;
+ * - e-mail existant (ou créé en parallèle) : aucun écrasement, seuls les champs `null` sont complétés, aucune Activité.
+ * Les erreurs techniques sont levées (l'appelant annule sa transaction).
  */
-export async function upsertContactByEmail(ctx: WorkspaceContext, data: ContactApiData): Promise<UpsertResult> {
+export async function upsertContactInTx(
+  tx: DbTransaction,
+  ctx: ContactWriteContext,
+  data: ContactApiData,
+  origin: ContactCreatedOrigin = { origin: "api" },
+): Promise<UpsertResult> {
+  if (data.sourceId) {
+    const [source] = await tx
+      .select({ id: sources.id })
+      .from(sources)
+      .where(and(eq(sources.workspaceId, ctx.workspaceId), eq(sources.id, data.sourceId)))
+      .limit(1);
+    if (!source) return fail("NOT_FOUND");
+  }
+
+  let stageId: string | null;
+  if (data.pipelineStageId) {
+    const [stage] = await tx
+      .select({ id: pipelineStages.id })
+      .from(pipelineStages)
+      .where(and(eq(pipelineStages.workspaceId, ctx.workspaceId), eq(pipelineStages.id, data.pipelineStageId)))
+      .limit(1);
+    if (!stage) return fail("NOT_FOUND");
+    stageId = stage.id;
+  } else {
+    const [first] = await tx
+      .select({ id: pipelineStages.id })
+      .from(pipelineStages)
+      .where(eq(pipelineStages.workspaceId, ctx.workspaceId))
+      .orderBy(asc(pipelineStages.position), asc(pipelineStages.id))
+      .limit(1);
+    stageId = first?.id ?? null;
+  }
+
+  if (!stageId) {
+    // Sans étape, on ne peut pas créer ; l'enrichissement d'un contact existant reste possible
+    const existingId = await findContactIdByEmailIn(tx, ctx, data.email);
+    return existingId ? enrichContactInTx(tx, ctx, existingId, data, null) : fail("NO_STAGE");
+  }
+
+  const [created] = await tx
+    .insert(contacts)
+    .values({
+      workspaceId: ctx.workspaceId,
+      email: data.email,
+      firstName: data.firstName,
+      lastName: data.lastName,
+      phone: data.phone,
+      type: data.type ?? "prospect",
+      sourceId: data.sourceId ?? null,
+      pipelineStageId: stageId,
+      consentAt: data.consentAt ?? null,
+      consentSource: data.consentSource,
+    })
+    .onConflictDoNothing({ target: [contacts.workspaceId, contacts.email] })
+    .returning({ id: contacts.id });
+
+  if (created) {
+    await tx.insert(interactions).values({
+      workspaceId: ctx.workspaceId,
+      contactId: created.id,
+      type: "contact_created",
+      metadata: { ...origin },
+      createdBy: ctx.userId,
+    });
+    return ok({ id: created.id, created: true });
+  }
+
+  // Contact existant, ou créé par un appel concurrent (visible : nouvelle instruction en READ COMMITTED)
+  const existingId = await findContactIdByEmailIn(tx, ctx, data.email);
+  if (!existingId) throw new Error("upsert_conflict_unresolved");
+  return enrichContactInTx(tx, ctx, existingId, data, stageId);
+}
+
+/**
+ * Upsert par e-mail dans le workspace du contexte (enveloppe de `POST /api/contacts`, comportement inchangé) :
+ * une transaction autour de `upsertContactInTx`, Activité `contact_created` d'origine « api » à la création.
+ */
+export async function upsertContactByEmail(ctx: ContactWriteContext, data: ContactApiData): Promise<UpsertResult> {
   try {
-    if (data.sourceId) {
-      const [source] = await db
-        .select({ id: sources.id })
-        .from(sources)
-        .where(and(eq(sources.workspaceId, ctx.workspaceId), eq(sources.id, data.sourceId)))
-        .limit(1);
-      if (!source) return fail("NOT_FOUND");
-    }
-
-    let stageId: string | null;
-    if (data.pipelineStageId) {
-      const [stage] = await db
-        .select({ id: pipelineStages.id })
-        .from(pipelineStages)
-        .where(and(eq(pipelineStages.workspaceId, ctx.workspaceId), eq(pipelineStages.id, data.pipelineStageId)))
-        .limit(1);
-      if (!stage) return fail("NOT_FOUND");
-      stageId = stage.id;
-    } else {
-      const [first] = await db
-        .select({ id: pipelineStages.id })
-        .from(pipelineStages)
-        .where(eq(pipelineStages.workspaceId, ctx.workspaceId))
-        .orderBy(asc(pipelineStages.position), asc(pipelineStages.id))
-        .limit(1);
-      stageId = first?.id ?? null;
-    }
-
-    const existingId = await findContactIdByEmail(ctx, data.email);
-    if (existingId) return await enrichContact(ctx, existingId, data, stageId);
-
-    if (!stageId) return fail("NO_STAGE");
-    const newStageId = stageId;
-
-    try {
-      const created = await db.transaction(async (tx) => {
-        const [contact] = await tx
-          .insert(contacts)
-          .values({
-            workspaceId: ctx.workspaceId,
-            email: data.email,
-            firstName: data.firstName,
-            lastName: data.lastName,
-            phone: data.phone,
-            type: data.type ?? "prospect",
-            sourceId: data.sourceId ?? null,
-            pipelineStageId: newStageId,
-            consentAt: data.consentAt ?? null,
-            consentSource: data.consentSource,
-          })
-          .returning({ id: contacts.id });
-        if (!contact) throw new Error("insert_returned_nothing");
-
-        await tx.insert(interactions).values({
-          workspaceId: ctx.workspaceId,
-          contactId: contact.id,
-          type: "contact_created",
-          metadata: { origin: "api" },
-          createdBy: ctx.userId,
-        });
-        return contact;
-      });
-      return ok({ id: created.id, created: true });
-    } catch (e) {
-      if (!isUniqueViolation(e)) throw e;
-      // Course : un autre appel a créé le contact entre-temps -> on relit et on enrichit
-      const racedId = await findContactIdByEmail(ctx, data.email);
-      if (!racedId) throw e;
-      return await enrichContact(ctx, racedId, data, stageId);
-    }
+    return await db.transaction((tx) => upsertContactInTx(tx, ctx, data));
   } catch (e) {
     logFailure("contact.upsert_failed", ctx, e);
     return fail("INTERNAL");

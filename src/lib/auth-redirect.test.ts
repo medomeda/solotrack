@@ -54,4 +54,28 @@ describe("resolveProxyDecision", () => {
       expect(resolveProxyDecision({ pathname: "/apiary", hasSessionCookie: false })).toEqual(toLogin);
     });
   });
+
+  describe("pages et routes publiques des lead magnets (Phase 2)", () => {
+    it.each(["/q/talent-impact", "/api/public/q/talent-impact", "/api/public/q/talent-impact/logo"])(
+      "laisse passer %s sans cookie",
+      (pathname) => {
+        expect(resolveProxyDecision({ pathname, hasSessionCookie: false })).toEqual(NEXT);
+      },
+    );
+
+    it("ne redirige pas /q/x avec cookie", () => {
+      expect(resolveProxyDecision({ pathname: "/q/x", hasSessionCookie: true })).toEqual(NEXT);
+    });
+
+    it.each(["/qx", "/quiz", "/q"])("protège toujours la page %s", (pathname) => {
+      expect(resolveProxyDecision({ pathname, hasSessionCookie: false })).toEqual(toLogin);
+    });
+
+    it.each(["/api/publicx", "/api/public-q", "/api/public", "/api/contacts"])(
+      "répond toujours 401 sans cookie pour %s",
+      (pathname) => {
+        expect(resolveProxyDecision({ pathname, hasSessionCookie: false })).toEqual({ type: "unauthorized" });
+      },
+    );
+  });
 });

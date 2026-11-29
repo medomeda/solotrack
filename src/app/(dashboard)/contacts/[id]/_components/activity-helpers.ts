@@ -30,6 +30,21 @@ export type ActivityView = {
   detail: string | null;
   /** Texte libre de la note, affiché dans un encadré. */
   body: string | null;
+  /** Liaison entre deux valeurs : « → » pour une transition, « — profil » pour un quiz. */
+  separator: string;
+  /** Détail dépliable d'un quiz complété (réponses, « connu par », UTM) ; null pour les autres types. */
+  quiz: QuizActivityDetails | null;
+};
+
+/** Contenu dépliable d'une Activité `quiz_completed`, lu défensivement dans sa metadata. */
+export type QuizActivityDetails = {
+  answers: { question: string; answer: string }[];
+  heardFrom: string | null;
+  /** Paramètres UTM présents, avec leur libellé français, dans l'ordre source, support, campagne, terme, contenu. */
+  utm: { label: string; value: string }[];
+  referrerHost: string | null;
+  /** `null` si la metadata ne dit rien du consentement. */
+  hasConsent: boolean | null;
 };
 
 function readString(metadata: ContactActivity["metadata"], key: string): string | null {
@@ -41,7 +56,56 @@ const ORIGIN_LABELS: Record<string, string> = {
   manual: "Saisie manuelle",
   api: "Via l'API",
   import: "Via un import",
+  quiz: "Quiz",
 };
+
+const UTM_LABELS = [
+  ["source", "Source"],
+  ["medium", "Support"],
+  ["campaign", "Campagne"],
+  ["term", "Terme"],
+  ["content", "Contenu"],
+] as const;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function nonEmpty(value: unknown): string | null {
+  return typeof value === "string" && value.trim() !== "" ? value.trim() : null;
+}
+
+/** Détail d'un quiz complété : tout champ absent ou mal formé est ignoré, jamais d'erreur. */
+export function readQuizDetails(metadata: ContactActivity["metadata"]): QuizActivityDetails | null {
+  if (!metadata) return null;
+  const answers = Array.isArray(metadata.answers)
+    ? metadata.answers.flatMap((entry) => {
+        if (!isRecord(entry)) return [];
+        const question = nonEmpty(entry.question);
+        const answer = nonEmpty(entry.answer);
+        return question && answer ? [{ question, answer }] : [];
+      })
+    : [];
+  const rawUtm = isRecord(metadata.utm) ? metadata.utm : null;
+  const utm = rawUtm
+    ? UTM_LABELS.flatMap(([key, label]) => {
+        const value = nonEmpty(rawUtm[key]);
+        return value ? [{ label, value }] : [];
+      })
+    : [];
+  const consent =
+    isRecord(metadata.consent) && typeof metadata.consent.given === "boolean" ? metadata.consent.given : null;
+  const details: QuizActivityDetails = {
+    answers,
+    heardFrom: nonEmpty(metadata.heardFrom),
+    utm,
+    referrerHost: nonEmpty(metadata.referrerHost),
+    hasConsent: consent,
+  };
+  const isEmpty =
+    answers.length === 0 && !details.heardFrom && utm.length === 0 && !details.referrerHost && consent === null;
+  return isEmpty ? null : details;
+}
 
 export function describeActivity(activity: ContactActivity): ActivityView {
   const base: ActivityView = {
@@ -51,6 +115,8 @@ export function describeActivity(activity: ContactActivity): ActivityView {
     values: [],
     detail: null,
     body: null,
+    separator: " → ",
+    quiz: null,
   };
   const { metadata } = activity;
 
@@ -99,8 +165,25 @@ export function describeActivity(activity: ContactActivity): ActivityView {
       return { ...base, family: "appointment", label: "Rendez-vous pris", prefix: "Rendez-vous pris" };
     case "purchase":
       return { ...base, family: "purchase", label: "Achat", prefix: "Achat" };
-    case "quiz_completed":
-      return { ...base, family: "quiz", label: "Quiz complété", prefix: "Quiz complété" };
+    case "quiz_completed": {
+      const quizTitle = readString(metadata, "quizTitle");
+      const profileName = readString(metadata, "profileName");
+      const quiz = readQuizDetails(metadata);
+      if (!quizTitle) {
+        const label = profileName ? `Quiz complété — profil ${profileName}` : "Quiz complété";
+        return { ...base, family: "quiz", label, prefix: label, quiz };
+      }
+      const values = profileName ? [quizTitle, profileName] : [quizTitle];
+      return {
+        ...base,
+        family: "quiz",
+        label: `Quiz complété : ${values.join(" — profil ")}`,
+        prefix: "Quiz complété :",
+        values,
+        separator: " — profil ",
+        quiz,
+      };
+    }
     case "call":
       return { ...base, family: "call", label: "Appel", prefix: "Appel", body: activity.content?.trim() || null };
     default:

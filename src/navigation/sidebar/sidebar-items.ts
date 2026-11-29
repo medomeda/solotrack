@@ -8,6 +8,7 @@ import {
   Magnet,
   Mail,
   Newspaper,
+  Palette,
   Share2,
   Tag,
   Users,
@@ -81,7 +82,7 @@ export const sidebarItems: NavGroup[] = [
     id: 2,
     label: "Modules",
     items: [
-      { id: "lead-magnets", title: "Lead magnets", url: "/apercu/lead-magnets", icon: Magnet, badge: "preview" },
+      { id: "lead-magnets", title: "Lead magnets", url: "/lead-magnets", icon: Magnet },
       { id: "emails", title: "Emails", url: "/apercu/emails", icon: Mail, badge: "preview" },
       { id: "rendez-vous", title: "Rendez-vous", url: "/apercu/rendez-vous", icon: CalendarDays, badge: "preview" },
       {
@@ -101,6 +102,7 @@ export const sidebarItems: NavGroup[] = [
     items: [
       { id: "etapes", title: "Étapes", url: "/parametres/etapes", icon: Workflow },
       { id: "etiquettes", title: "Étiquettes", url: "/parametres/etiquettes", icon: Tag },
+      { id: "profil-de-marque", title: "Profil de marque", url: "/parametres/profil-de-marque", icon: Palette },
     ],
   },
 ];

@@ -20,6 +20,15 @@ export async function createTagAction(input: unknown): Promise<Result<TagOption>
   return runAction(input, createTagSchema, "configure", (ctx, data) => createTag(ctx, data), REVALIDATED_PATHS);
 }
 
+/**
+ * Création seule d'une Étiquette depuis le constructeur de quiz (étape Résultats), décision de l'utilisateur du
+ * 28/11/2026 (spec Phase 2 §10 point 1) : droit `write` (éditeur et admin). Renommer et supprimer restent réservés
+ * à l'admin. Entrée et sortie identiques à `createTagAction`.
+ */
+export async function createTagFromQuizAction(input: unknown): Promise<Result<TagOption>> {
+  return runAction(input, createTagSchema, "write", (ctx, data) => createTag(ctx, data), REVALIDATED_PATHS);
+}
+
 /** Entrée : `{ id: uuid, name?: string, color?: "#RRGGBB" }` (au moins un des deux). Rôle : admin. */
 export async function updateTagAction(input: unknown): Promise<Result<TagOption>> {
   return runAction(input, updateTagSchema, "configure", (ctx, data) => updateTag(ctx, data), REVALIDATED_PATHS);

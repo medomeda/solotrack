@@ -1,0 +1,57 @@
+import type { QuizListFilter } from "@/server/schemas/quizzes";
+
+/** Filtres de la liste, dans l'ordre d'affichage ; `active` (défaut) = tout sauf les quiz archivés. */
+export const QUIZ_FILTERS: readonly { value: QuizListFilter; label: string }[] = [
+  { value: "active", label: "En cours" },
+  { value: "draft", label: "Brouillons" },
+  { value: "published", label: "Publiés" },
+  { value: "archived", label: "Archivés" },
+  { value: "all", label: "Tous" },
+];
+
+/** Lecture tolérante du paramètre `?statut=` : valeur inconnue = filtre par défaut. */
+export function parseQuizFilter(value: string | string[] | undefined): QuizListFilter {
+  const raw = Array.isArray(value) ? value[0] : value;
+  return QUIZ_FILTERS.find((filter) => filter.value === raw)?.value ?? "active";
+}
+
+export function quizFilterHref(filter: QuizListFilter): string {
+  return filter === "active" ? "/lead-magnets" : `/lead-magnets?statut=${filter}`;
+}
+
+const numberFormat = new Intl.NumberFormat("fr-FR");
+
+export function formatCount(value: number): string {
+  return numberFormat.format(value);
+}
+
+/** « 1 quiz terminé », « 3 quiz terminés » (quiz est invariable). */
+export function completedLabel(count: number): string {
+  return `${formatCount(count)} ${count > 1 ? "terminés" : "terminé"}`;
+}
+
+const dateFormat = new Intl.DateTimeFormat("fr-FR", {
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+  timeZone: "Europe/Paris",
+});
+
+export function formatShortDate(date: Date): string {
+  return dateFormat.format(date);
+}
+
+/** Texte de la confirmation de suppression : l'impact chiffré, puis ce qui est conservé (PRD §2.4). */
+export function describeDeletionImpact(impact: { completed: number; started: number; visits: number }): string {
+  const parts = [
+    `${formatCount(impact.completed)} quiz ${impact.completed > 1 ? "terminés" : "terminé"}`,
+    `${formatCount(impact.started)} ${impact.started > 1 ? "démarrages" : "démarrage"}`,
+    `${formatCount(impact.visits)} ${impact.visits > 1 ? "visites" : "visite"}`,
+  ];
+  return `Cette action est définitive : ${parts.join(", ")} et toutes les versions publiées seront perdus. Les contacts, leurs Étiquettes et leurs Activités sont conservés.`;
+}
+
+/** Titre affiché d'un quiz dont le titre est encore vide (brouillon). */
+export function quizDisplayTitle(title: string): string {
+  return title.trim() === "" ? "Quiz sans titre" : title;
+}

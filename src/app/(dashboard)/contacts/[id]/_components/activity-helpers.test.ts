@@ -9,6 +9,7 @@ import {
   groupActivitiesByDay,
   isLongText,
   mergeActivities,
+  readQuizDetails,
 } from "./activity-helpers";
 
 function activity(overrides: Partial<ContactActivity> & { id: string }): ContactActivity {
@@ -91,6 +92,85 @@ describe("describeActivity", () => {
       activity({ id: "1", type: "stage_changed", metadata: { fromStageName: 42, toStageName: null } }),
     );
     expect(view.label).toBe("Étape modifiée");
+  });
+});
+
+describe("Activité quiz_completed (épic 2.1)", () => {
+  // Forme écrite par completeQuizSubmission (src/server/services/public-quiz.ts)
+  const metadata = {
+    quizId: "q",
+    quizTitle: "Talent Impact",
+    versionId: "v",
+    versionNumber: 2,
+    submissionId: "s",
+    profileId: "p",
+    profileName: "Bâtisseuse",
+    answers: [
+      { question: "Votre force ?", answer: "Construire" },
+      { question: "Votre rythme ?", answer: "Régulier" },
+    ],
+    heardFrom: "Instagram",
+    utm: { source: "facebook", medium: "social", campaign: null, term: null, content: "story" },
+    referrerHost: "l.facebook.com",
+    consent: { given: true, at: "2026-11-28T10:00:00.000Z", textVersion: 1, text: "J'accepte…" },
+  };
+
+  it("« Quiz complété : <quiz> — profil <X> », famille quiz, détail dépliable", () => {
+    const view = describeActivity(activity({ id: "1", type: "quiz_completed", metadata }));
+    expect(view).toMatchObject({
+      family: "quiz",
+      label: "Quiz complété : Talent Impact — profil Bâtisseuse",
+      prefix: "Quiz complété :",
+      values: ["Talent Impact", "Bâtisseuse"],
+      separator: " — profil ",
+    });
+    expect(view.quiz).toEqual({
+      answers: metadata.answers,
+      heardFrom: "Instagram",
+      utm: [
+        { label: "Source", value: "facebook" },
+        { label: "Support", value: "social" },
+        { label: "Contenu", value: "story" },
+      ],
+      referrerHost: "l.facebook.com",
+      hasConsent: true,
+    });
+  });
+
+  it("lecture défensive : metadata absente ou partielle = libellé seul, jamais d'erreur", () => {
+    const bare = describeActivity(activity({ id: "1", type: "quiz_completed" }));
+    expect(bare).toMatchObject({ label: "Quiz complété", values: [], quiz: null });
+    const noProfile = describeActivity(
+      activity({ id: "1", type: "quiz_completed", metadata: { quizTitle: "Talent" } }),
+    );
+    expect(noProfile).toMatchObject({ label: "Quiz complété : Talent", values: ["Talent"], quiz: null });
+    const noTitle = describeActivity(activity({ id: "1", type: "quiz_completed", metadata: { profileName: "X" } }));
+    expect(noTitle).toMatchObject({ label: "Quiz complété — profil X", values: [] });
+  });
+
+  it("readQuizDetails ignore les entrées mal formées", () => {
+    const details = readQuizDetails({
+      answers: [{ question: "Q", answer: "R" }, { question: "Q" }, "texte", null, { question: 1, answer: "R" }],
+      utm: "facebook",
+      heardFrom: 12,
+      consent: { given: "oui" },
+    });
+    expect(details).toEqual({
+      answers: [{ question: "Q", answer: "R" }],
+      heardFrom: null,
+      utm: [],
+      referrerHost: null,
+      hasConsent: null,
+    });
+    expect(readQuizDetails({ answers: "non" })).toBeNull();
+    expect(readQuizDetails(null)).toBeNull();
+  });
+
+  it("contact créé par un quiz : origine « Quiz »", () => {
+    const view = describeActivity(
+      activity({ id: "1", type: "contact_created", metadata: { origin: "quiz", quizId: "q" } }),
+    );
+    expect(view).toMatchObject({ family: "creation", label: "Contact créé", detail: "Quiz" });
   });
 });
 

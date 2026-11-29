@@ -14,8 +14,15 @@ function matchesPath(pathname: string, paths: readonly string[]): boolean {
 }
 
 const API_PREFIX = "/api/";
-// Aucune route /api/* n'est publique en Phase 1. Les webhooks Stripe (Phase 6) n'ont pas de cookie : leur exception
-// devra être ajoutée ici avec son test, en même temps que la route qui vérifie la signature.
+// Pages publiques des lead magnets (Phase 2, spec §7) : jamais redirigées, avec ou sans cookie.
+const PUBLIC_PAGE_PREFIXES = ["/q/"] as const;
+// Routes API publiques (Phase 2) : jamais 401 ; elles font leurs propres contrôles (Origin, taille, débit, Zod).
+// Les webhooks Stripe (Phase 6) n'ont pas de cookie : leur exception devra être ajoutée avec son test.
+const PUBLIC_API_PREFIXES = ["/api/public/"] as const;
+
+function matchesPrefix(pathname: string, prefixes: readonly string[]): boolean {
+  return prefixes.some((prefix) => pathname.startsWith(prefix));
+}
 
 /** Décision du proxy : laisser passer, rediriger (pages) ou répondre 401 JSON (API). */
 export type ProxyDecision = { type: "next" } | { type: "redirect"; path: string } | { type: "unauthorized" };
@@ -36,6 +43,7 @@ export function resolveProxyDecision({
   pathname: string;
   hasSessionCookie: boolean;
 }): ProxyDecision {
+  if (matchesPrefix(pathname, PUBLIC_API_PREFIXES) || matchesPrefix(pathname, PUBLIC_PAGE_PREFIXES)) return NEXT;
   if (pathname.startsWith(API_PREFIX) || pathname === "/api") {
     return hasSessionCookie ? NEXT : { type: "unauthorized" };
   }

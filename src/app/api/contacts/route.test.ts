@@ -190,7 +190,8 @@ describe("POST /api/contacts : erreurs", () => {
 
   it("500 : erreur interne sans trace ni message interne", async () => {
     const secret = "mot de passe de la base: hunter2";
-    const spy = vi.spyOn(db, "select").mockImplementation(() => {
+    // Panne simulée sur la transaction de l'upsert (le service lit et écrit dans une seule transaction)
+    const spy = vi.spyOn(db, "transaction").mockImplementation(() => {
       throw new Error(secret);
     });
     const result = await call({ email: newEmail() });

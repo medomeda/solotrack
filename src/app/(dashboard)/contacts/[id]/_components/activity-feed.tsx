@@ -7,8 +7,8 @@ import {
   CalendarCheck,
   ChevronDown,
   CircleDot,
-  ClipboardCheck,
   History,
+  Magnet,
   Mail,
   NotebookPen,
   Phone,
@@ -37,6 +37,7 @@ import {
   mergeActivities,
 } from "./activity-helpers";
 import { NoteComposer } from "./note-composer";
+import { QuizActivityDetailsPanel } from "./quiz-activity-details";
 
 type FamilyStyle = { icon: ComponentType<{ className?: string; "aria-hidden"?: boolean }>; tone: string };
 
@@ -50,7 +51,8 @@ const FAMILY_STYLES: Record<ActivityFamily, FamilyStyle> = {
   email: { icon: Mail, tone: "text-tag-bleu-dot" },
   appointment: { icon: CalendarCheck, tone: "text-tag-menthe-dot" },
   purchase: { icon: ShoppingBag, tone: "text-tag-olive-dot" },
-  quiz: { icon: ClipboardCheck, tone: "text-tag-prune-dot" },
+  // Famille « lead magnet » : même icône que l'entrée de navigation Lead magnets
+  quiz: { icon: Magnet, tone: "text-tag-prune-dot" },
   call: { icon: Phone, tone: "text-tag-ardoise-dot" },
   unknown: { icon: CircleDot, tone: "text-muted-foreground" },
 };
@@ -249,6 +251,7 @@ function ActivityItem({ activity, now, isLast }: { activity: ContactActivity; no
         </div>
         {view.detail ? <p className="text-muted-foreground text-sm">{view.detail}</p> : null}
         {view.body ? <NoteBody text={view.body} /> : null}
+        {view.quiz ? <QuizActivityDetailsPanel activityId={activity.id} details={view.quiz} /> : null}
         {view.family === "note" || view.family === "session" ? (
           <p className="mt-1.5 text-muted-foreground text-xs">
             {activity.authorName ? `Par ${activity.authorName} · ` : null}
@@ -268,7 +271,7 @@ function ActivityTitle({ view }: { view: ActivityView }) {
       <span className="text-muted-foreground">{view.prefix} </span>
       {view.values.map((value, index) => (
         <span key={`${value}-${index}`}>
-          {index > 0 ? <span className="text-muted-foreground">{" → "}</span> : null}
+          {index > 0 ? <span className="text-muted-foreground">{view.separator}</span> : null}
           <span className="font-medium">{value}</span>
         </span>
       ))}
