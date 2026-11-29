@@ -11,21 +11,26 @@ import type { PublicQuizContent } from "@/lib/quiz-engine";
 import { cn } from "@/lib/utils";
 
 import { CaptureForm } from "./capture-form";
-import { GENERIC_ERROR, sendComplete, sendStart, sendVisit } from "./public-quiz-api";
+import { CaptureNotice } from "./capture-notice";
+import type { ContactPayload } from "./capture-validation";
+import { GENERIC_ERROR, sendCapture, sendComplete, sendStart, sendVisit } from "./public-quiz-api";
 import { QuestionStep } from "./question-step";
 import { QuizProgress } from "./quiz-progress";
 import {
   emptyProgress,
+  hasCaptureStep,
   isValidSessionId,
   newSessionId,
   orderedAnswerIds,
   parseSavedProgress,
   progressPercent,
+  remainingCaptureDelayMs,
   remainingDelayMs,
   restoreProgress,
   type SavedProgress,
   sanitizeAnswers,
   serializeProgress,
+  shouldOfferCapture,
   storageKeyOf,
 } from "./quiz-session";
 import { ResultView } from "./result-view";
@@ -54,10 +59,16 @@ function writeStorage(key: string, value: string) {
   }
 }
 
+/** Confirmation affichée après une capture différée, ou après « Non merci ». */
+type CaptureOutcomeNotice = "captured" | "dismissed" | null;
+
 /**
- * Parcours de la répondante : accueil → une question à la fois → capture → résultat.
- * Progression conservée dans l'onglet (sessionStorage) ; `visit` au chargement, `start` au clic « Commencer »
- * (et à chaque rechargement en cours de parcours), `complete` à l'envoi. Le profil est calculé par le serveur.
+ * Parcours de la répondante : accueil → une question à la fois → puis, selon le moment de la capture (ADR 005) :
+ * - avant le résultat : écran de capture → résultat (`complete` avec `contact`) ;
+ * - après le résultat : résultat (`complete` sans coordonnées, `submissionId` gardé) → formulaire dessous → `capture` ;
+ *   « obligatoire » : listes et appel à l'action reçus seulement à la capture ; « facultatif » : « Non merci ».
+ * Progression conservée dans l'onglet (sessionStorage, aucune coordonnée) ; `visit` au chargement, `start` au clic
+ * « Commencer » (et à chaque rechargement en cours de parcours). Le profil est calculé par le serveur.
  */
 export function QuizRunner({ slug, initialContent, brandColor }: QuizRunnerProps) {
   const theme = BRAND_THEMES[brandColor];
@@ -70,6 +81,10 @@ export function QuizRunner({ slug, initialContent, brandColor }: QuizRunnerProps
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [startError, setStartError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [captureError, setCaptureError] = useState<string | null>(null);
+  const [isCapturing, setIsCapturing] = useState(false);
+  const [captureNotice, setCaptureNotice] = useState<CaptureOutcomeNotice>(null);
+  const noticeRef = useRef<HTMLDivElement | null>(null);
 
   const headingRef = useRef<HTMLHeadingElement | null>(null);
   const progressRef = useRef(progress);
@@ -82,6 +97,8 @@ export function QuizRunner({ slug, initialContent, brandColor }: QuizRunnerProps
 
   const questions = content.questions;
   const question = questions[progress.index];
+  const mode = content.capture.mode;
+  const withCaptureStep = hasCaptureStep(mode);
 
   /** Démarrage idempotent : une seule requête en vol ; `restart` après un 409 (participation introuvable). */
   const ensureStarted = useCallback(
@@ -100,7 +117,7 @@ export function QuizRunner({ slug, initialContent, brandColor }: QuizRunnerProps
           const next: RunnerContent = { ...switched, versionId: response.data.versionId };
           contentRef.current = next;
           setContent(next);
-          setProgress((current) => restoreProgress(current, next.questions));
+          setProgress((current) => restoreProgress(current, next.questions, next.capture.mode));
         }
         setProgress((current) => ({
           ...current,
@@ -120,12 +137,12 @@ export function QuizRunner({ slug, initialContent, brandColor }: QuizRunnerProps
     const saved = parseSavedProgress(readStorage(storageKey));
     const restored =
       saved && isValidSessionId(saved.sessionId)
-        ? restoreProgress(saved, initialContent.questions)
+        ? restoreProgress(saved, initialContent.questions, initialContent.capture.mode)
         : emptyProgress(newSessionId(), readTraffic(window.location, document.referrer));
     progressRef.current = restored;
     setProgress(restored);
     setIsHydrated(true);
-  }, [storageKey, initialContent.questions]);
+  }, [storageKey, initialContent.questions, initialContent.capture.mode]);
 
   // Après restauration : visite (une par session), et re-démarrage si un parcours était en cours
   useEffect(() => {
@@ -150,6 +167,11 @@ export function QuizRunner({ slug, initialContent, brandColor }: QuizRunnerProps
     window.scrollTo({ top: 0 });
     headingRef.current?.focus({ preventScroll: true });
   }, [navigationCount]);
+
+  // Confirmation de capture ou de « Non merci » : le formulaire disparaît, le focus va au message
+  useEffect(() => {
+    if (captureNotice) noticeRef.current?.focus();
+  }, [captureNotice]);
 
   function go(patch: Partial<SavedProgress>) {
     setNavigationCount((count) => count + 1);
@@ -181,7 +203,8 @@ export function QuizRunner({ slug, initialContent, brandColor }: QuizRunnerProps
     }
     setQuestionError(null);
     if (progress.index < questions.length - 1) go({ index: progress.index + 1 });
-    else go({ step: "capture", index: 0 });
+    else if (withCaptureStep) go({ step: "capture", index: 0 });
+    else void submit();
   }
 
   function back() {
@@ -190,13 +213,9 @@ export function QuizRunner({ slug, initialContent, brandColor }: QuizRunnerProps
     else go({ step: "intro", index: 0 });
   }
 
-  async function submit(values: {
-    email: string;
-    firstName?: string;
-    consent: boolean;
-    heardFrom?: string;
-    website: string;
-  }) {
+  /** Fin du quiz : avec les coordonnées avant le résultat, sans elles après (`contact` absent). */
+  async function submit(capture?: { contact: ContactPayload; website: string }) {
+    if (isSubmitting) return;
     setSubmitError(null);
     const answerIds = orderedAnswerIds(sanitizeAnswers(progress.answers, questions), questions);
     if (!answerIds) {
@@ -218,7 +237,7 @@ export function QuizRunner({ slug, initialContent, brandColor }: QuizRunnerProps
       const payload = {
         sessionId: progressRef.current.sessionId,
         answerIds,
-        ...values,
+        ...(capture ? { contact: capture.contact, website: capture.website } : {}),
         ...progressRef.current.traffic,
       };
       // Délai minimal anti-robot du serveur : on patiente plutôt que d'essuyer un refus
@@ -232,7 +251,17 @@ export function QuizRunner({ slug, initialContent, brandColor }: QuizRunnerProps
         }
       }
       if (response.ok) {
-        go({ step: "result", index: 0, result: response.data.result });
+        const submissionId = response.data.submissionId ?? null;
+        go({
+          step: "result",
+          index: 0,
+          result: response.data.result,
+          submissionId,
+          completedAt: Date.now(),
+          // Avant le résultat, la capture est faite dans la même requête
+          isCaptured: submissionId === null,
+          isCaptureDismissed: false,
+        });
       } else {
         setSubmitError(response.error);
       }
@@ -241,11 +270,59 @@ export function QuizRunner({ slug, initialContent, brandColor }: QuizRunnerProps
     }
   }
 
-  if (progress.step === "result" && progress.result) {
-    return <ResultView result={progress.result} theme={theme} headingRef={headingRef} />;
+  /** Capture différée : délai minimal de 2 s depuis la réception du résultat, puis `capture`. */
+  async function capture(contact: ContactPayload, website: string) {
+    const { submissionId, sessionId, completedAt } = progressRef.current;
+    if (isCapturing || !submissionId) return;
+    setCaptureError(null);
+    setIsCapturing(true);
+    try {
+      await wait(remainingCaptureDelayMs(completedAt, Date.now()));
+      const response = await sendCapture(slug, { sessionId, submissionId, contact, website });
+      if (response.ok) {
+        setProgress((current) => ({ ...current, result: response.data.result, isCaptured: true }));
+        setCaptureNotice("captured");
+      } else {
+        setCaptureError(response.error);
+      }
+    } finally {
+      setIsCapturing(false);
+    }
   }
 
-  if (progress.step === "capture") {
+  function dismissCapture() {
+    setCaptureError(null);
+    setProgress((current) => ({ ...current, isCaptureDismissed: true }));
+    setCaptureNotice("dismissed");
+  }
+
+  if (progress.step === "result" && progress.result) {
+    const isOffered = shouldOfferCapture(progress, mode);
+    // Capture obligatoire : la confirmation précède la suite débloquée ; sinon, elle remplace le formulaire
+    const isUnlockNotice = captureNotice === "captured" && mode === "after_result_required";
+    return (
+      <ResultView
+        result={progress.result}
+        theme={theme}
+        headingRef={headingRef}
+        notice={isUnlockNotice ? <CaptureNotice ref={noticeRef} kind="unlocked" /> : null}
+      >
+        {isOffered ? (
+          <CaptureForm
+            capture={content.capture}
+            isSubmitting={isCapturing}
+            submitError={captureError}
+            theme={theme}
+            onSubmit={(contact, website) => void capture(contact, website)}
+            onDismiss={mode === "after_result_optional" ? dismissCapture : undefined}
+          />
+        ) : null}
+        {captureNotice && !isUnlockNotice ? <CaptureNotice ref={noticeRef} kind={captureNotice} /> : null}
+      </ResultView>
+    );
+  }
+
+  if (progress.step === "capture" && withCaptureStep) {
     return (
       <div className="space-y-8">
         <QuizProgress label="Dernière étape" percent={progressPercent("capture", 0, questions.length)} theme={theme} />
@@ -255,7 +332,7 @@ export function QuizRunner({ slug, initialContent, brandColor }: QuizRunnerProps
           submitError={submitError}
           theme={theme}
           headingRef={headingRef}
-          onSubmit={(values) => void submit(values)}
+          onSubmit={(contact, website) => void submit({ contact, website })}
           onBack={() => go({ step: "question", index: Math.max(0, questions.length - 1) })}
         />
       </div>
@@ -267,7 +344,7 @@ export function QuizRunner({ slug, initialContent, brandColor }: QuizRunnerProps
       <div className="space-y-8">
         <QuizProgress
           label={`Question ${progress.index + 1} sur ${questions.length}`}
-          percent={progressPercent("question", progress.index, questions.length)}
+          percent={progressPercent("question", progress.index, questions.length, withCaptureStep)}
           theme={theme}
         />
         {startError ? (
@@ -280,7 +357,10 @@ export function QuizRunner({ slug, initialContent, brandColor }: QuizRunnerProps
           question={question}
           selectedAnswerId={progress.answers[question.id]}
           isLast={progress.index === questions.length - 1}
+          lastLabel={withCaptureStep ? "Continuer" : "Voir mon résultat"}
           error={questionError}
+          isSubmitting={!withCaptureStep && isSubmitting}
+          submitError={withCaptureStep ? null : submitError}
           theme={theme}
           headingRef={headingRef}
           onSelect={selectAnswer}

@@ -5,6 +5,7 @@ import "./use-test-database";
 
 import type { Pool } from "pg";
 
+import type { QuizCapture } from "../src/server/schemas/quiz-content";
 import { updateBrandProfile } from "../src/server/services/brand-profile";
 import { createQuiz, publishQuiz, updateQuizDraft } from "../src/server/services/quizzes";
 import { publishableContent } from "../src/test/quiz-fixtures";
@@ -17,8 +18,16 @@ export type PublishedQuizSetup = {
   questions: { text: string; answers: { a: string; b: string } }[];
 };
 
-/** Crée, remplit et publie un quiz de 2 questions (« Bâtisseuse » / « Visionnaire ») dans le workspace de `email`. */
-export async function createPublishedQuizFor(email: string, title: string): Promise<PublishedQuizSetup> {
+/**
+ * Crée, remplit et publie un quiz de 2 questions (« Bâtisseuse » / « Visionnaire ») dans le workspace de `email`.
+ * `capture` surcharge la capture (moment, champs, champs complémentaires) ; par défaut, avant le résultat avec
+ * « Comment nous avez-vous connu ? ».
+ */
+export async function createPublishedQuizFor(
+  email: string,
+  title: string,
+  capture: Partial<QuizCapture> = {},
+): Promise<PublishedQuizSetup> {
   const { ctx, tagIds } = await withPool(async (pool) => {
     const { rows } = await pool.query<{ user_id: string; workspace_id: string }>(
       `SELECT u.id AS user_id, m.organization_id AS workspace_id FROM "user" u JOIN "member" m ON m.user_id = u.id
@@ -47,6 +56,7 @@ export async function createPublishedQuizFor(email: string, title: string): Prom
     capture: {
       ...fixture.content.capture,
       heardFrom: { enabled: true, options: ["Instagram", "Facebook"], allowOther: true },
+      ...capture,
     },
   };
   const saved = await updateQuizDraft(ctx, { quizId: created.data.id, content });
@@ -118,5 +128,64 @@ export async function quizTagNameOf(email: string, contactEmail: string): Promis
       [email, contactEmail],
     );
     return rows[0]?.tag_name ?? null;
+  });
+}
+
+export type QuizSubmissionState = { status: string; isCaptured: boolean; answerCount: number };
+
+/** Participations du quiz (état, capture, nombre de réponses figées), plus anciennes d'abord. */
+export async function quizSubmissionsOf(quizId: string): Promise<QuizSubmissionState[]> {
+  return withPool(async (pool) => {
+    const { rows } = await pool.query<{ status: string; is_captured: boolean; answer_count: number | null }>(
+      `SELECT status, captured_at IS NOT NULL AS is_captured, cardinality(answer_ids) AS answer_count
+       FROM quiz_submissions WHERE quiz_id = $1 ORDER BY started_at`,
+      [quizId],
+    );
+    return rows.map((row) => ({ status: row.status, isCaptured: row.is_captured, answerCount: row.answer_count ?? 0 }));
+  });
+}
+
+/** Activités écrites par le quiz (`quiz_completed` et `contact_created` d'origine quiz), tous contacts confondus. */
+export async function quizActivityCountOf(quizId: string): Promise<number> {
+  return withPool(async (pool) => {
+    const { rows } = await pool.query<{ count: string }>(
+      `SELECT count(*) FROM interactions WHERE metadata->>'quizId' = $1`,
+      [quizId],
+    );
+    return Number(rows[0]?.count ?? 0);
+  });
+}
+
+/**
+ * Délai entre la fin du quiz et la capture d'une participation, mesuré par la base (horloge du conteneur, qui
+ * peut dériver de celle de Node) ; `null` si non capturée.
+ */
+export async function captureDelaySecondsOf(quizId: string): Promise<number | null> {
+  return withPool(async (pool) => {
+    const { rows } = await pool.query<{ seconds: string | null }>(
+      `SELECT extract(epoch from (captured_at - completed_at)) AS seconds FROM quiz_submissions
+       WHERE quiz_id = $1 AND captured_at IS NOT NULL ORDER BY captured_at DESC LIMIT 1`,
+      [quizId],
+    );
+    const seconds = rows[0]?.seconds;
+    return seconds === null || seconds === undefined ? null : Number(seconds);
+  });
+}
+
+/** Fiche du contact (champs remplis par la capture). */
+export async function contactFieldsOf(
+  email: string,
+  contactEmail: string,
+): Promise<{ firstName: string | null; lastName: string | null; phone: string | null } | null> {
+  return withPool(async (pool) => {
+    const { rows } = await pool.query<{ first_name: string | null; last_name: string | null; phone: string | null }>(
+      `SELECT c.first_name, c.last_name, c.phone FROM contacts c
+       WHERE c.email = $2 AND c.workspace_id IN (
+         SELECT m.organization_id FROM "member" m JOIN "user" u ON u.id = m.user_id WHERE u.email = $1
+       ) LIMIT 1`,
+      [email, contactEmail],
+    );
+    const row = rows[0];
+    return row ? { firstName: row.first_name, lastName: row.last_name, phone: row.phone } : null;
   });
 }

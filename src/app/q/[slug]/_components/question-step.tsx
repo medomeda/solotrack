@@ -2,9 +2,10 @@
 
 import type { RefObject } from "react";
 
-import { ArrowLeft, ArrowRight } from "lucide-react";
+import { ArrowLeft, ArrowRight, CircleAlert } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
 import type { BrandColorClasses as BrandTheme } from "@/lib/brand-colors";
 import type { PublicQuizContent } from "@/lib/quiz-engine";
 import { cn } from "@/lib/utils";
@@ -15,7 +16,13 @@ type QuestionStepProps = {
   question: Question;
   selectedAnswerId: string | undefined;
   isLast: boolean;
+  /** Libellé du bouton de la dernière question (« Continuer » vers la capture, « Voir mon résultat » sinon). */
+  lastLabel: string;
   error: string | null;
+  /** Fin du quiz en cours d'envoi (modes « après le résultat » : la dernière question envoie directement). */
+  isSubmitting?: boolean;
+  /** Erreur d'envoi de la fin du quiz ; les réponses restent en place. */
+  submitError?: string | null;
   theme: BrandTheme;
   headingRef: RefObject<HTMLHeadingElement | null>;
   onSelect: (answerId: string) => void;
@@ -28,7 +35,10 @@ export function QuestionStep({
   question,
   selectedAnswerId,
   isLast,
+  lastLabel,
   error,
+  isSubmitting = false,
+  submitError = null,
   theme,
   headingRef,
   onSelect,
@@ -36,13 +46,15 @@ export function QuestionStep({
   onBack,
 }: QuestionStepProps) {
   const errorId = `${question.id}-erreur`;
+  const nextLabel = isLast ? lastLabel : "Suivant";
   return (
     <form
       noValidate
       onSubmit={(event) => {
         event.preventDefault();
-        onNext();
+        if (!isSubmitting) onNext();
       }}
+      aria-busy={isSubmitting}
       className="space-y-8"
     >
       <fieldset aria-describedby={error ? errorId : undefined} className="space-y-5">
@@ -71,6 +83,7 @@ export function QuestionStep({
                   name={question.id}
                   value={answer.id}
                   checked={isChecked}
+                  disabled={isSubmitting}
                   onChange={() => onSelect(answer.id)}
                   className="sr-only"
                 />
@@ -95,16 +108,36 @@ export function QuestionStep({
         ) : null}
       </fieldset>
 
+      {submitError ? (
+        <div
+          role="alert"
+          className="flex items-start gap-2 rounded-lg border border-error/30 bg-error-subtle px-4 py-3 text-error text-sm"
+        >
+          <CircleAlert className="mt-0.5 size-4 shrink-0" strokeWidth={1.75} aria-hidden />
+          <p>{submitError} Vos réponses sont conservées.</p>
+        </div>
+      ) : null}
+
       <div className="flex items-center justify-between gap-3">
-        <Button type="button" variant="ghost" className="h-12 cursor-pointer px-3 text-base" onClick={onBack}>
+        <Button
+          type="button"
+          variant="ghost"
+          className="h-12 cursor-pointer px-3 text-base"
+          disabled={isSubmitting}
+          onClick={onBack}
+        >
           <ArrowLeft aria-hidden />
           Précédent
         </Button>
-        <Button type="submit" className={cn("h-12 cursor-pointer px-5 text-base", theme.solid)}>
-          {isLast ? "Continuer" : "Suivant"}
-          <ArrowRight aria-hidden />
+        <Button type="submit" className={cn("h-12 cursor-pointer px-5 text-base", theme.solid)} disabled={isSubmitting}>
+          {isSubmitting ? <Spinner /> : null}
+          {isSubmitting ? "Analyse…" : nextLabel}
+          {isSubmitting ? null : <ArrowRight aria-hidden />}
         </Button>
       </div>
+      <p aria-live="polite" className="sr-only">
+        {isSubmitting ? "Analyse de vos réponses en cours" : ""}
+      </p>
     </form>
   );
 }

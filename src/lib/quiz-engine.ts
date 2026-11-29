@@ -1,10 +1,20 @@
 /**
- * Moteur du quiz (spec Phase 2 §4-§5) : fonctions PURES, sans accès à la base, partagées entre le serveur
- * (calcul officiel du résultat, contrôles de publication) et l'interface (aperçu, liste des problèmes).
+ * Moteur du quiz (spec Phase 2 §4-§5, révisée le 2026-11-29, ADR 005 §2-§3) : fonctions PURES, sans accès à la base,
+ * partagées entre le serveur (calcul officiel du résultat, contrôles de publication, contrôle des coordonnées) et
+ * l'interface (aperçu, liste des problèmes, potentiel des profils, formulaire de capture).
  * Le navigateur n'envoie que des identifiants de réponses : aucun score ni profil n'est jamais accepté.
  */
 import { QUIZ_SLUG_MAX_LENGTH, QUIZ_SLUG_MIN_LENGTH, QUIZ_SLUG_REGEX } from "@/db/constants";
-import type { QuizCapture, QuizContent, QuizProfile } from "@/server/schemas/quiz-content";
+import { emailSchema, phoneSchema } from "@/server/schemas/contacts";
+import {
+  QUIZ_EXTRA_FIELD_VALUE_MAX_LENGTH,
+  type QuizCapture,
+  type QuizCaptureMode,
+  type QuizContent,
+  type QuizExtraField,
+  type QuizFieldMode,
+  type QuizProfile,
+} from "@/server/schemas/quiz-content";
 
 /* -------------------------------------------------------------------------- */
 /* Calcul du résultat                                                         */
@@ -12,26 +22,29 @@ import type { QuizCapture, QuizContent, QuizProfile } from "@/server/schemas/qui
 
 export type QuizAnswerChoice = { questionId: string; answerId: string };
 
+/** Points obtenus par profil (tous les profils du contenu, 0 pour un profil sans point). */
+export type QuizProfileScores = Record<string, number>;
+
 export type ComputeResultError = "MISSING" | "UNKNOWN" | "DUPLICATE" | "NO_PROFILE";
 
 export type ComputeResultOutcome =
-  | { ok: true; profileId: string; answers: QuizAnswerChoice[] }
+  | { ok: true; profileId: string; answers: QuizAnswerChoice[]; scores: QuizProfileScores }
   | { ok: false; error: ComputeResultError };
 
 /**
- * Profil majoritaire : chaque réponse compte 1 pour son profil ; maximum de réponses, puis priorité la plus haute,
- * puis plus petit index (premier défini). Déterministe. Un profil jamais choisi compte 0. `null` sans profil.
+ * Profil gagnant : plus haut total de points, puis priorité la plus haute, puis plus petit index (premier défini).
+ * Déterministe. Un profil absent de `scores` compte 0. `null` sans profil.
  */
 export function pickProfile(
   profiles: readonly Pick<QuizProfile, "id" | "priority">[],
-  counts: ReadonlyMap<string, number>,
+  scores: Readonly<QuizProfileScores>,
 ): string | null {
-  let best: { id: string; count: number; priority: number } | null = null;
+  let best: { id: string; points: number; priority: number } | null = null;
   for (const profile of profiles) {
-    const count = counts.get(profile.id) ?? 0;
+    const points = scores[profile.id] ?? 0;
     // Égalité stricte sur les deux critères : le premier défini (déjà retenu) est conservé
-    if (best === null || count > best.count || (count === best.count && profile.priority > best.priority)) {
-      best = { id: profile.id, count, priority: profile.priority };
+    if (best === null || points > best.points || (points === best.points && profile.priority > best.priority)) {
+      best = { id: profile.id, points, priority: profile.priority };
     }
   }
   return best?.id ?? null;
@@ -40,13 +53,17 @@ export function pickProfile(
 /**
  * Valide les identifiants de réponses contre le contenu puis calcule le profil.
  * Chaque identifiant doit appartenir à une question du contenu ; exactement une réponse par question ;
- * toutes les questions répondues ; aucun doublon.
+ * toutes les questions répondues ; aucun doublon. Score d'un profil = somme des points que lui donnent les réponses
+ * choisies (entrées vers un profil inconnu ignorées).
  */
 export function computeResult(content: QuizContent, answerIds: readonly string[]): ComputeResultOutcome {
-  const answerIndex = new Map<string, { questionId: string; profileId: string | null }>();
+  const answerIndex = new Map<
+    string,
+    { questionId: string; profilePoints: QuizContent["questions"][number]["answers"][number]["profilePoints"] }
+  >();
   for (const question of content.questions) {
     for (const answer of question.answers) {
-      answerIndex.set(answer.id, { questionId: question.id, profileId: answer.profileId });
+      answerIndex.set(answer.id, { questionId: question.id, profilePoints: answer.profilePoints });
     }
   }
 
@@ -64,19 +81,53 @@ export function computeResult(content: QuizContent, answerIds: readonly string[]
     return { ok: false, error: "MISSING" };
   }
 
-  const knownProfiles = new Set(content.profiles.map((profile) => profile.id));
-  const counts = new Map<string, number>();
+  const scores: QuizProfileScores = Object.fromEntries(content.profiles.map((profile) => [profile.id, 0]));
   const answers: QuizAnswerChoice[] = [];
   for (const question of content.questions) {
     const answerId = chosenByQuestion.get(question.id) as string;
     answers.push({ questionId: question.id, answerId });
-    const profileId = answerIndex.get(answerId)?.profileId;
-    if (profileId && knownProfiles.has(profileId)) counts.set(profileId, (counts.get(profileId) ?? 0) + 1);
+    for (const { profileId, points } of answerIndex.get(answerId)?.profilePoints ?? []) {
+      if (profileId in scores) scores[profileId] = (scores[profileId] ?? 0) + points;
+    }
   }
 
-  const profileId = pickProfile(content.profiles, counts);
+  const profileId = pickProfile(content.profiles, scores);
   if (!profileId) return { ok: false, error: "NO_PROFILE" };
-  return { ok: true, profileId, answers };
+  return { ok: true, profileId, answers, scores };
+}
+
+/** Seuil sous lequel un profil est signalé « peu probable » (part du plus haut potentiel), non bloquant. */
+export const PROFILE_UNLIKELY_SHARE = 0.5;
+
+export type ProfilePotential = {
+  profileId: string;
+  /** Somme, sur les questions, du maximum de points que le profil peut y recevoir (choix unique). */
+  potential: number;
+  /** Potentiel / plus haut potentiel (0 si aucun profil n'a de point). */
+  share: number;
+  /** `share < 0,5` : déséquilibre signalé dans le constructeur (jamais bloquant). */
+  isUnlikely: boolean;
+};
+
+/** Potentiel de chaque profil, dans l'ordre de définition (étapes Profils et Questions du constructeur). */
+export function profilePotential(content: QuizContent): ProfilePotential[] {
+  const potentials = content.profiles.map((profile) => {
+    let potential = 0;
+    for (const question of content.questions) {
+      let best = 0;
+      for (const answer of question.answers) {
+        const entry = answer.profilePoints.find((candidate) => candidate.profileId === profile.id);
+        if (entry && entry.points > best) best = entry.points;
+      }
+      potential += best;
+    }
+    return { profileId: profile.id, potential };
+  });
+  const highest = Math.max(0, ...potentials.map((entry) => entry.potential));
+  return potentials.map((entry) => {
+    const share = highest > 0 ? entry.potential / highest : 0;
+    return { ...entry, share, isUnlikely: highest > 0 && share < PROFILE_UNLIKELY_SHARE };
+  });
 }
 
 /** Questions et réponses telles qu'affichées (libellés copiés), pour l'Activité `quiz_completed`. */
@@ -92,18 +143,44 @@ export function buildAnswerSnapshot(
   });
 }
 
+export type ProfileScoreSnapshot = { profileId: string; profileName: string; points: number };
+
+/** Points par profil (noms copiés), triés par points décroissants puis ordre de définition, pour l'Activité. */
+export function buildScoreSnapshot(content: QuizContent, scores: Readonly<QuizProfileScores>): ProfileScoreSnapshot[] {
+  return content.profiles
+    .map((profile, index) => ({
+      profileId: profile.id,
+      profileName: profile.name,
+      points: scores[profile.id] ?? 0,
+      index,
+    }))
+    .sort((a, b) => b.points - a.points || a.index - b.index)
+    .map(({ index: _index, ...snapshot }) => snapshot);
+}
+
 /* -------------------------------------------------------------------------- */
 /* Vues publiques                                                             */
 /* -------------------------------------------------------------------------- */
 
-/** Contenu public : SANS profils, ni `profileId` des réponses, ni `tagId` (le résultat n'est pas prévisible). */
+/** Capture publique : configuration du formulaire, rien d'autre. */
+export type PublicQuizCapture = {
+  mode: QuizCaptureMode;
+  text: string;
+  consentLabel: string;
+  fields: { firstName: QuizFieldMode; lastName: QuizFieldMode; phone: QuizFieldMode };
+  extraFields: QuizExtraField[];
+  heardFrom: QuizCapture["heardFrom"];
+};
+
+/** Contenu public : SANS profils, ni points des réponses, ni `tagId` (le résultat n'est pas prévisible). */
 export type PublicQuizContent = {
   introduction: string;
   questions: { id: string; text: string; answers: { id: string; text: string }[] }[];
-  capture: QuizCapture;
+  capture: PublicQuizCapture;
 };
 
 export function toPublicContent(content: QuizContent): PublicQuizContent {
+  const { capture } = content;
   return {
     introduction: content.introduction,
     questions: content.questions.map((question) => ({
@@ -112,27 +189,241 @@ export function toPublicContent(content: QuizContent): PublicQuizContent {
       answers: question.answers.map((answer) => ({ id: answer.id, text: answer.text })),
     })),
     capture: {
-      text: content.capture.text,
-      consentLabel: content.capture.consentLabel,
+      mode: capture.mode,
+      text: capture.text,
+      consentLabel: capture.consentLabel,
+      fields: { firstName: capture.fields.firstName, lastName: capture.fields.lastName, phone: capture.fields.phone },
+      extraFields: capture.extraFields.map((field) =>
+        field.type === "choice"
+          ? { id: field.id, label: field.label, required: field.required, type: "choice", options: [...field.options] }
+          : { id: field.id, label: field.label, required: field.required, type: "text" },
+      ),
       heardFrom: {
-        enabled: content.capture.heardFrom.enabled,
-        options: [...content.capture.heardFrom.options],
-        allowOther: content.capture.heardFrom.allowOther,
+        enabled: capture.heardFrom.enabled,
+        options: [...capture.heardFrom.options],
+        allowOther: capture.heardFrom.allowOther,
       },
     },
   };
 }
 
-/** Page de résultat (principe 70/30) : titre, texte, appel à l'action. Aucune autre donnée. */
-export type QuizResultView = { title: string; text: string; ctaLabel: string | null; ctaUrl: string | null };
+/** Partie du résultat débloquée par la capture en mode « après le résultat, obligatoire ». */
+export type QuizResultDetails = {
+  strengths: string[];
+  improvements: string[];
+  recommendations: string[];
+  ctaLabel: string | null;
+  ctaUrl: string | null;
+};
 
-export function buildResultView(profile: QuizProfile): QuizResultView {
+/** Page de résultat (principe 70/30) : titre et texte toujours ; `details` nul tant que la capture obligatoire manque. */
+export type QuizResultView = { title: string; text: string; details: QuizResultDetails | null };
+
+const nonEmpty = (items: readonly string[]) => items.map((item) => item.trim()).filter((item) => item !== "");
+
+/** Appel à l'action valide (lien http(s)) ; sinon les deux valeurs sont nulles. */
+function ctaOf(profile: QuizProfile): { ctaLabel: string | null; ctaUrl: string | null } {
   const hasCta = profile.ctaUrl !== "" && isHttpUrl(profile.ctaUrl);
+  return { ctaLabel: hasCta ? profile.ctaLabel || null : null, ctaUrl: hasCta ? profile.ctaUrl : null };
+}
+
+export function buildResultView(profile: QuizProfile, { isLocked }: { isLocked: boolean }): QuizResultView {
   return {
     title: profile.resultTitle || profile.name,
     text: profile.resultText,
-    ctaLabel: hasCta ? profile.ctaLabel || null : null,
-    ctaUrl: hasCta ? profile.ctaUrl : null,
+    details: isLocked
+      ? null
+      : {
+          strengths: nonEmpty(profile.strengths),
+          improvements: nonEmpty(profile.improvements),
+          recommendations: nonEmpty(profile.recommendations),
+          ...ctaOf(profile),
+        },
+  };
+}
+
+/** Le résultat est-il verrouillé jusqu'à la capture ? (seulement « après le résultat, obligatoire »). */
+export function isResultLocked(mode: QuizCaptureMode): boolean {
+  return mode === "after_result_required";
+}
+
+/* -------------------------------------------------------------------------- */
+/* Coordonnées laissées par la répondante                                    */
+/* -------------------------------------------------------------------------- */
+
+/** Coordonnées envoyées (route publique ou formulaire) : chaînes brutes, champs absents = non renseignés. */
+export type CaptureContactInput = {
+  email: string;
+  firstName?: string;
+  lastName?: string;
+  phone?: string;
+  consent: boolean;
+  heardFrom?: string;
+  extraFields?: { fieldId: string; value: string }[];
+};
+
+/** Coordonnées normalisées, prêtes pour l'upsert et l'Activité. Un champ masqué ou vide vaut `null`. */
+export type CaptureContactData = {
+  email: string;
+  firstName: string | null;
+  lastName: string | null;
+  phone: string | null;
+  consent: boolean;
+  heardFrom: string | null;
+  /** Champs complémentaires renseignés, dans l'ordre de définition, libellés tels qu'affichés. */
+  extraFields: { id: string; label: string; value: string }[];
+};
+
+export type CaptureIssueField = "email" | "firstName" | "lastName" | "phone" | "heardFrom" | "extraField";
+export type CaptureIssueCode = "REQUIRED" | "INVALID" | "NOT_ALLOWED";
+
+export type CaptureIssue = {
+  field: CaptureIssueField;
+  code: CaptureIssueCode;
+  /** Identifiant du champ complémentaire concerné (`field === "extraField"`). */
+  fieldId?: string;
+  /** Message en français, prêt à afficher. */
+  message: string;
+};
+
+export type CaptureValidation = { ok: true; data: CaptureContactData } | { ok: false; issues: CaptureIssue[] };
+
+/** Nombre minimal de chiffres d'un numéro de téléphone. */
+export const PHONE_MIN_DIGITS = 6;
+const NAME_MAX_LENGTH = 100;
+const HEARD_FROM_MAX_LENGTH = 100;
+
+const STANDARD_FIELDS = [
+  { key: "firstName", label: "votre prénom" },
+  { key: "lastName", label: "votre nom" },
+  { key: "phone", label: "votre numéro de téléphone" },
+] as const;
+
+/**
+ * Coordonnées conformes à la configuration de la capture (spec §4, partagé navigateur / serveur) : e-mail toujours
+ * exigé ; champ masqué renseigné → refus ; champ obligatoire absent ou vide → refus ; téléphone au format de la
+ * Phase 1 avec au moins 6 chiffres ; champs complémentaires de la version, sans doublon, obligatoires renseignés,
+ * valeur d'une liste parmi ses choix, texte ≤ 300 ; « connu par » parmi les choix (ou « Autre » s'il est permis).
+ */
+export function validateCaptureInput(
+  capture: PublicQuizCapture | QuizCapture,
+  input: CaptureContactInput,
+): CaptureValidation {
+  const issues: CaptureIssue[] = [];
+
+  const email = emailSchema.safeParse(input.email);
+  if (input.email.trim() === "") {
+    issues.push({ field: "email", code: "REQUIRED", message: "Indiquez votre adresse e-mail." });
+  } else if (!email.success) {
+    issues.push({
+      field: "email",
+      code: "INVALID",
+      message: "Cette adresse e-mail n'est pas valide (exemple : prenom@domaine.fr).",
+    });
+  }
+
+  const standard: Record<(typeof STANDARD_FIELDS)[number]["key"], string | null> = {
+    firstName: null,
+    lastName: null,
+    phone: null,
+  };
+  for (const { key, label } of STANDARD_FIELDS) {
+    const mode = capture.fields[key];
+    const value = (input[key] ?? "").trim();
+    if (mode === "hidden") {
+      if (value !== "") issues.push({ field: key, code: "NOT_ALLOWED", message: "Ce champ n'est pas demandé." });
+      continue;
+    }
+    if (value === "") {
+      if (mode === "required") issues.push({ field: key, code: "REQUIRED", message: `Indiquez ${label}.` });
+      continue;
+    }
+    if (key === "phone") {
+      const phone = phoneSchema.safeParse(value);
+      const digits = value.replace(/\D/g, "").length;
+      if (!phone.success || digits < PHONE_MIN_DIGITS) {
+        issues.push({ field: "phone", code: "INVALID", message: "Ce numéro de téléphone n'est pas valide." });
+        continue;
+      }
+    } else if (value.length > NAME_MAX_LENGTH || value.includes("\0")) {
+      issues.push({ field: key, code: "INVALID", message: "Ce champ est trop long (100 caractères au plus)." });
+      continue;
+    }
+    standard[key] = value;
+  }
+
+  // Champs complémentaires
+  const provided = new Map<string, string>();
+  for (const entry of input.extraFields ?? []) {
+    if (provided.has(entry.fieldId)) {
+      issues.push({ field: "extraField", code: "INVALID", fieldId: entry.fieldId, message: "Champ envoyé deux fois." });
+      continue;
+    }
+    provided.set(entry.fieldId, entry.value.trim());
+  }
+  const known = new Set(capture.extraFields.map((field) => field.id));
+  for (const fieldId of provided.keys()) {
+    if (!known.has(fieldId)) {
+      issues.push({ field: "extraField", code: "NOT_ALLOWED", fieldId, message: "Ce champ n'est pas demandé." });
+    }
+  }
+  const extraFields: CaptureContactData["extraFields"] = [];
+  for (const field of capture.extraFields) {
+    const value = provided.get(field.id) ?? "";
+    if (value === "") {
+      if (field.required) {
+        issues.push({
+          field: "extraField",
+          code: "REQUIRED",
+          fieldId: field.id,
+          message: `Répondez à « ${field.label} ».`,
+        });
+      }
+      continue;
+    }
+    const isValid =
+      field.type === "choice"
+        ? field.options.includes(value)
+        : value.length <= QUIZ_EXTRA_FIELD_VALUE_MAX_LENGTH && !value.includes("\0");
+    if (!isValid) {
+      issues.push({
+        field: "extraField",
+        code: "INVALID",
+        fieldId: field.id,
+        message:
+          field.type === "choice"
+            ? `« ${field.label} » : choisissez une des propositions.`
+            : `« ${field.label} » : 300 caractères au plus.`,
+      });
+      continue;
+    }
+    extraFields.push({ id: field.id, label: field.label, value });
+  }
+
+  // « Comment nous avez-vous connu ? » : désactivé = valeur ignorée
+  let heardFrom: string | null = null;
+  const heardFromValue = (input.heardFrom ?? "").trim();
+  if (capture.heardFrom.enabled && heardFromValue !== "") {
+    const isAllowed = capture.heardFrom.options.includes(heardFromValue) || capture.heardFrom.allowOther;
+    if (!isAllowed || heardFromValue.length > HEARD_FROM_MAX_LENGTH || heardFromValue.includes("\0")) {
+      issues.push({ field: "heardFrom", code: "INVALID", message: "Choisissez une des propositions." });
+    } else {
+      heardFrom = heardFromValue;
+    }
+  }
+
+  if (issues.length > 0 || !email.success) return { ok: false, issues };
+  return {
+    ok: true,
+    data: {
+      email: email.data,
+      firstName: standard.firstName,
+      lastName: standard.lastName,
+      phone: standard.phone,
+      consent: input.consent,
+      heardFrom,
+      extraFields,
+    },
   };
 }
 
@@ -141,26 +432,39 @@ export function buildResultView(profile: QuizProfile): QuizResultView {
 /* -------------------------------------------------------------------------- */
 
 /** Étapes du constructeur (identifiants stables, libellés traduits par l'interface). */
-export const QUIZ_BUILDER_STEPS = ["informations", "questions", "resultats", "capture", "publication"] as const;
+export const QUIZ_BUILDER_STEPS = [
+  "informations",
+  "profils",
+  "questions",
+  "resultats",
+  "capture",
+  "publication",
+] as const;
 export type QuizBuilderStep = (typeof QUIZ_BUILDER_STEPS)[number];
 
 export type PublishIssueCode =
   | "TITLE_EMPTY"
   | "SLUG_INVALID"
+  | "NO_PROFILE"
+  | "PROFILE_NAME_EMPTY"
   | "NO_QUESTION"
   | "QUESTION_TEXT_EMPTY"
   | "TOO_FEW_ANSWERS"
   | "ANSWER_EMPTY"
-  | "ANSWER_WITHOUT_PROFILE"
-  | "NO_PROFILE"
-  | "PROFILE_NAME_EMPTY"
-  | "PROFILE_RESULT_EMPTY"
+  | "ANSWER_WITHOUT_POINTS"
+  | "ANSWER_UNKNOWN_PROFILE"
   | "PROFILE_UNREACHABLE"
+  | "PROFILE_RESULT_EMPTY"
   | "PROFILE_TAG_MISSING"
   | "CTA_URL_INVALID"
   | "CTA_LABEL_EMPTY"
+  | "RESULT_ITEM_EMPTY"
+  | "CAPTURE_NOTHING_LOCKED"
   | "CONSENT_LABEL_EMPTY"
-  | "HEARD_FROM_NO_OPTION";
+  | "HEARD_FROM_NO_OPTION"
+  | "EXTRA_FIELD_LABEL_EMPTY"
+  | "EXTRA_FIELD_TOO_FEW_OPTIONS"
+  | "EXTRA_FIELD_OPTION_INVALID";
 
 export type PublishIssue = {
   step: Exclude<QuizBuilderStep, "publication">;
@@ -171,6 +475,8 @@ export type PublishIssue = {
   questionId?: string;
   answerId?: string;
   profileId?: string;
+  /** Champ complémentaire concerné (étape Capture). */
+  extraFieldId?: string;
 };
 
 /** `http://` ou `https://` seulement, vérifié avec `new URL` (jamais `javascript:` ni `data:`). */
@@ -191,9 +497,16 @@ export function isValidQuizSlug(slug: string): boolean {
 
 const label = (value: string, fallback: string) => (value.trim() === "" ? fallback : `« ${value.trim()} »`);
 
+const RESULT_LISTS = [
+  { key: "strengths", name: "forces" },
+  { key: "improvements", name: "axes de progrès" },
+  { key: "recommendations", name: "recommandations" },
+] as const;
+
 /**
- * Contrôles bloquants (PRD §2.4, spec §5), chacun rattaché à son étape. Liste vide = publiable.
+ * Contrôles bloquants (PRD §2.4, spec §5 révisée le 2026-11-29), chacun rattaché à son étape. Liste vide = publiable.
  * `tagIds` : Étiquettes existant réellement dans le workspace (relues en base par l'appelant).
+ * Le potentiel des profils (`profilePotential`) n'est PAS un contrôle bloquant.
  */
 export function validateForPublish({
   title,
@@ -207,6 +520,9 @@ export function validateForPublish({
   tagIds: ReadonlySet<string>;
 }): PublishIssue[] {
   const issues: PublishIssue[] = [];
+  const profileNames = new Map(
+    content.profiles.map((profile, index) => [profile.id, `Profil ${label(profile.name, String(index + 1))}`]),
+  );
 
   // Informations
   if (title.trim() === "") {
@@ -216,11 +532,26 @@ export function validateForPublish({
     issues.push({ step: "informations", code: "SLUG_INVALID", message: "L'adresse publique n'est pas valide." });
   }
 
+  // Profils
+  if (content.profiles.length === 0) {
+    issues.push({ step: "profils", code: "NO_PROFILE", message: "Ajoutez au moins un profil." });
+  }
+  content.profiles.forEach((profile, index) => {
+    if (profile.name.trim() === "") {
+      issues.push({
+        step: "profils",
+        code: "PROFILE_NAME_EMPTY",
+        message: `Profil ${index + 1} : donnez-lui un nom.`,
+        profileId: profile.id,
+      });
+    }
+  });
+
   // Questions
-  const profileIds = new Set(content.profiles.map((profile) => profile.id));
   if (content.questions.length === 0) {
     issues.push({ step: "questions", code: "NO_QUESTION", message: "Ajoutez au moins une question." });
   }
+  const reachable = new Set<string>();
   content.questions.forEach((question, index) => {
     const name = `Question ${index + 1}`;
     if (question.text.trim() === "") {
@@ -240,47 +571,50 @@ export function validateForPublish({
       });
     }
     question.answers.forEach((answer, answerIndex) => {
+      const at = { step: "questions" as const, questionId: question.id, answerId: answer.id };
+      const answerName = `${name}, réponse ${answerIndex + 1}`;
       if (answer.text.trim() === "") {
+        issues.push({ ...at, code: "ANSWER_EMPTY", message: `${answerName} : saisissez le texte de la réponse.` });
+      }
+      if (answer.profilePoints.some((entry) => !profileNames.has(entry.profileId))) {
         issues.push({
-          step: "questions",
-          code: "ANSWER_EMPTY",
-          message: `${name}, réponse ${answerIndex + 1} : saisissez le texte de la réponse.`,
-          questionId: question.id,
-          answerId: answer.id,
+          ...at,
+          code: "ANSWER_UNKNOWN_PROFILE",
+          message: `${answerName} : des points visent un profil supprimé.`,
         });
       }
-      if (answer.profileId === null || !profileIds.has(answer.profileId)) {
+      const scored = answer.profilePoints.filter((entry) => entry.points > 0 && profileNames.has(entry.profileId));
+      for (const entry of scored) reachable.add(entry.profileId);
+      if (scored.length === 0) {
         issues.push({
-          step: "questions",
-          code: "ANSWER_WITHOUT_PROFILE",
-          message: `${name}, réponse ${answerIndex + 1} : rattachez la réponse à un profil.`,
-          questionId: question.id,
-          answerId: answer.id,
+          ...at,
+          code: "ANSWER_WITHOUT_POINTS",
+          message: `${answerName} : donnez au moins un point à un profil.`,
         });
       }
     });
   });
+  // Obtenabilité : contrôlée seulement s'il y a des questions (sinon NO_QUESTION suffit)
+  if (content.questions.length > 0) {
+    for (const profile of content.profiles) {
+      if (!reachable.has(profile.id)) {
+        issues.push({
+          step: "questions",
+          code: "PROFILE_UNREACHABLE",
+          message: `${profileNames.get(profile.id)} : aucune réponse ne lui donne de point.`,
+          profileId: profile.id,
+        });
+      }
+    }
+  }
 
   // Résultats
-  if (content.profiles.length === 0) {
-    issues.push({ step: "resultats", code: "NO_PROFILE", message: "Ajoutez au moins un profil." });
-  }
-  const reachable = new Set(content.questions.flatMap((question) => question.answers.map((a) => a.profileId)));
-  content.profiles.forEach((profile, index) => {
-    const name = `Profil ${label(profile.name, String(index + 1))}`;
+  const isLocked = isResultLocked(content.capture.mode);
+  for (const profile of content.profiles) {
+    const name = profileNames.get(profile.id) as string;
     const at = { step: "resultats" as const, profileId: profile.id };
-    if (profile.name.trim() === "") {
-      issues.push({ ...at, code: "PROFILE_NAME_EMPTY", message: `Profil ${index + 1} : donnez-lui un nom.` });
-    }
     if (profile.resultText.trim() === "") {
       issues.push({ ...at, code: "PROFILE_RESULT_EMPTY", message: `${name} : rédigez le texte du résultat.` });
-    }
-    if (!reachable.has(profile.id)) {
-      issues.push({
-        ...at,
-        code: "PROFILE_UNREACHABLE",
-        message: `${name} : aucune réponse ne permet de l'obtenir.`,
-      });
     }
     if (profile.tagId === null || !tagIds.has(profile.tagId)) {
       issues.push({ ...at, code: "PROFILE_TAG_MISSING", message: `${name} : choisissez une Étiquette.` });
@@ -299,19 +633,63 @@ export function validateForPublish({
         message: `${name} : saisissez le texte du bouton de l'appel à l'action.`,
       });
     }
-  });
+    for (const list of RESULT_LISTS) {
+      if (profile[list.key].some((item) => item.trim() === "")) {
+        issues.push({
+          ...at,
+          code: "RESULT_ITEM_EMPTY",
+          message: `${name} : complétez ou retirez les ${list.name} vides.`,
+        });
+      }
+    }
+    if (isLocked) {
+      const hasItems = RESULT_LISTS.some((list) => nonEmpty(profile[list.key]).length > 0);
+      if (!hasItems && ctaOf(profile).ctaUrl === null) {
+        issues.push({
+          ...at,
+          code: "CAPTURE_NOTHING_LOCKED",
+          message: `${name} : la capture est obligatoire après le résultat, mais rien n'est à débloquer. Ajoutez une force, un axe de progrès, une recommandation ou un appel à l'action.`,
+        });
+      }
+    }
+  }
 
   // Capture
-  if (content.capture.consentLabel.trim() === "") {
+  const { capture } = content;
+  if (capture.consentLabel.trim() === "") {
     issues.push({ step: "capture", code: "CONSENT_LABEL_EMPTY", message: "Saisissez le libellé du consentement." });
   }
-  if (content.capture.heardFrom.enabled && content.capture.heardFrom.options.length === 0) {
+  if (capture.heardFrom.enabled && capture.heardFrom.options.length === 0) {
     issues.push({
       step: "capture",
       code: "HEARD_FROM_NO_OPTION",
       message: "« Comment nous avez-vous connu ? » : proposez au moins un choix.",
     });
   }
+  capture.extraFields.forEach((field, index) => {
+    const at = { step: "capture" as const, extraFieldId: field.id };
+    const name = `Champ complémentaire ${label(field.label, String(index + 1))}`;
+    if (field.label.trim() === "") {
+      issues.push({
+        ...at,
+        code: "EXTRA_FIELD_LABEL_EMPTY",
+        message: `Champ complémentaire ${index + 1} : saisissez son libellé.`,
+      });
+    }
+    if (field.type === "choice") {
+      const options = field.options.map((option) => option.trim());
+      if (options.length < 2) {
+        issues.push({ ...at, code: "EXTRA_FIELD_TOO_FEW_OPTIONS", message: `${name} : proposez au moins deux choix.` });
+      }
+      if (options.some((option) => option === "") || new Set(options).size !== options.length) {
+        issues.push({
+          ...at,
+          code: "EXTRA_FIELD_OPTION_INVALID",
+          message: `${name} : les choix doivent être renseignés et tous différents.`,
+        });
+      }
+    }
+  });
 
   return issues;
 }

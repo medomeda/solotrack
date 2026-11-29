@@ -51,7 +51,7 @@ function publicationNote(status: QuizDisplayStatus, hasChanges: boolean, version
   return "Brouillon : le lien public ne montre rien tant que le quiz n'est pas publié.";
 }
 
-/** Étape 5 : problèmes bloquants (chacun renvoie à son étape), publication, lien public et partage par canal. */
+/** Étape 6 : problèmes bloquants (chacun renvoie à son étape), publication, lien public et partage par canal. */
 export function StepPublication(props: StepPublicationProps) {
   const { issues, displayStatus } = props;
   const isLive = displayStatus === "published";
@@ -77,7 +77,7 @@ export function StepPublication(props: StepPublicationProps) {
           <ul aria-label="Problèmes bloquants" className="divide-y border-y">
             {issues.map((issue) => (
               <li
-                key={`${issue.code}-${issue.questionId ?? ""}-${issue.answerId ?? ""}-${issue.profileId ?? ""}`}
+                key={`${issue.code}-${issue.questionId ?? ""}-${issue.answerId ?? ""}-${issue.profileId ?? ""}-${issue.extraFieldId ?? ""}-${issue.message}`}
                 className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1 py-2.5"
               >
                 <span className="flex min-w-0 flex-1 basis-56 items-start gap-2 text-sm">

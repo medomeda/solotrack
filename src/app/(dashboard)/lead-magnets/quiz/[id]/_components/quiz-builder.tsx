@@ -43,10 +43,12 @@ import { quizSlugSchema } from "@/server/schemas/quizzes";
 import type { TagOption } from "@/server/services/contact-types";
 import type { QuizDetail, QuizDisplayStatus } from "@/server/services/quizzes";
 
+import { focusIdForIssue } from "./builder-ui";
 import { type PreviewDevice, QuizPreview } from "./quiz-preview";
 import { SaveIndicator } from "./save-indicator";
 import { StepCapture } from "./step-capture";
 import { type SlugCheck, StepInformations } from "./step-informations";
+import { StepProfils } from "./step-profils";
 import { StepPublication } from "./step-publication";
 import { StepQuestions } from "./step-questions";
 import { StepResultats } from "./step-resultats";
@@ -101,6 +103,8 @@ export function QuizBuilder({
   const [selectedQuestionId, setSelectedQuestionId] = useState<string | null>(quiz.content.questions[0]?.id ?? null);
   const [selectedProfileId, setSelectedProfileId] = useState<string | null>(quiz.content.profiles[0]?.id ?? null);
   const [device, setDevice] = useState<PreviewDevice>("desktop");
+  /** Élément à focaliser après un « Corriger » (il n'existe qu'une fois l'étape affichée). */
+  const [pendingFocusId, setPendingFocusId] = useState<string | null>(null);
   const [isPublishing, setIsPublishing] = useState(false);
   const [lifecycle, setLifecycle] = useState<{ open: boolean; pending: boolean; error: string | null }>({
     open: false,
@@ -239,7 +243,22 @@ export function QuizBuilder({
     if (issue.questionId) setSelectedQuestionId(issue.questionId);
     if (issue.profileId) setSelectedProfileId(issue.profileId);
     goToStep(issue.step);
+    setPendingFocusId(focusIdForIssue(issue));
   }
+
+  useEffect(() => {
+    if (!pendingFocusId) return;
+    // Après le rendu de l'étape : focus et défilement jusqu'à l'élément à corriger
+    const frame = requestAnimationFrame(() => {
+      const element = document.getElementById(pendingFocusId);
+      if (element) {
+        element.scrollIntoView({ block: "center" });
+        element.focus({ preventScroll: true });
+      }
+      setPendingFocusId(null);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [pendingFocusId]);
 
   /* Publication et cycle de vie ---------------------------------------------------------------------------------- */
 
@@ -370,6 +389,15 @@ export function QuizBuilder({
               onSlugReset={resetSlug}
             />
           ) : null}
+          {step === "profils" ? (
+            <StepProfils
+              content={content}
+              update={update}
+              isReadOnly={isReadOnly}
+              issues={issues}
+              onSelectProfile={setSelectedProfileId}
+            />
+          ) : null}
           {step === "questions" ? (
             <StepQuestions
               content={content}
@@ -378,7 +406,7 @@ export function QuizBuilder({
               issues={issues}
               selectedQuestionId={selectedQuestionId}
               onSelectQuestion={setSelectedQuestionId}
-              onGoToResults={() => goToStep("resultats")}
+              onGoToProfiles={() => goToStep("profils")}
             />
           ) : null}
           {step === "resultats" ? (
@@ -393,6 +421,8 @@ export function QuizBuilder({
               }
               selectedProfileId={selectedProfileId}
               onSelectProfile={setSelectedProfileId}
+              onGoToProfiles={() => goToStep("profils")}
+              onGoToCapture={() => goToStep("capture")}
             />
           ) : null}
           {step === "capture" ? (
@@ -433,7 +463,7 @@ export function QuizBuilder({
                   <ToggleGroupItem
                     value="desktop"
                     aria-label="Ordinateur"
-                    className="h-7 cursor-pointer gap-1.5 px-2.5 text-xs data-[state=on]:bg-card data-[state=on]:ring-1 data-[state=on]:ring-border"
+                    className="h-10 cursor-pointer gap-1.5 px-3 text-xs data-[state=on]:bg-card data-[state=on]:ring-1 data-[state=on]:ring-border sm:h-7 sm:px-2.5"
                   >
                     <Monitor className="size-3.5" strokeWidth={1.75} aria-hidden />
                     Ordinateur
@@ -441,7 +471,7 @@ export function QuizBuilder({
                   <ToggleGroupItem
                     value="mobile"
                     aria-label="Mobile"
-                    className="h-7 cursor-pointer gap-1.5 px-2.5 text-xs data-[state=on]:bg-card data-[state=on]:ring-1 data-[state=on]:ring-border"
+                    className="h-10 cursor-pointer gap-1.5 px-3 text-xs data-[state=on]:bg-card data-[state=on]:ring-1 data-[state=on]:ring-border sm:h-7 sm:px-2.5"
                   >
                     <Smartphone className="size-3.5" strokeWidth={1.75} aria-hidden />
                     Mobile

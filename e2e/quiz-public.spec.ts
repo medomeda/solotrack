@@ -1,37 +1,90 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 
 import { AUTH_STATE_PATH, readCredentials, resetContacts, uniqueE2EEmail } from "./helpers";
 import {
+  captureDelaySecondsOf,
   closeServicesPool,
+  contactFieldsOf,
   createPublishedQuizFor,
   type PublishedQuizSetup,
+  quizActivityCountOf,
   quizCompletionOf,
+  quizSubmissionsOf,
   quizTagNameOf,
   removeQuiz,
   resetPublicRateLimits,
 } from "./quiz-db";
+import { randomUUID } from "node:crypto";
 
 // Mobile d'abord (PRD Phase 2 §2.4) : utilisable sur un écran de 360 px, sans défilement horizontal
 test.use({ viewport: { width: 360, height: 780 } });
 
+const SITUATION_FIELD = randomUUID();
+const OBJECTIVE_FIELD = randomUUID();
+
+/** Accueil → réponses (`a` ou `b` à chaque question) → bouton de la dernière question. */
+async function answerAll(page: Page, quiz: PublishedQuizSetup, choice: "a" | "b", lastButton: string) {
+  await page.getByRole("button", { name: "Commencer" }).click();
+  for (const [index, question] of quiz.questions.entries()) {
+    await expect(page.getByText(`Question ${index + 1} sur ${quiz.questions.length}`)).toBeVisible();
+    await page.getByText(question.answers[choice], { exact: true }).click();
+    const isLast = index === quiz.questions.length - 1;
+    await page.getByRole("button", { name: isLast ? lastButton : "Suivant" }).click();
+  }
+}
+
+async function expectNoHorizontalScroll(page: Page) {
+  const scrollWidth = await page.evaluate(() => document.documentElement.scrollWidth);
+  expect(scrollWidth).toBeLessThanOrEqual(360);
+}
+
 test.describe
   .serial("Quiz public (épic 2.1)", () => {
+    // Avant le résultat (comportement d'origine) : prénom et téléphone facultatifs, un champ complémentaire obligatoire
     let quiz: PublishedQuizSetup;
-    // Renseigné seulement si la préparation a abouti (rien à supprimer sinon)
-    let createdQuizId: string | null = null;
+    // Après le résultat, obligatoire : nom obligatoire, téléphone masqué, un champ complémentaire facultatif
+    let lockedQuiz: PublishedQuizSetup;
+    // Après le résultat, facultatif : « Non merci »
+    let optionalQuiz: PublishedQuizSetup;
+    // Renseignés seulement si la préparation a abouti (rien à supprimer sinon)
+    const createdQuizIds: string[] = [];
     const respondentEmail = uniqueE2EEmail("repondante");
+    const lockedRespondentEmail = uniqueE2EEmail("repondante-apres");
 
     test.beforeAll(async () => {
       const { email } = readCredentials();
       await resetContacts(email);
       await resetPublicRateLimits();
-      quiz = await createPublishedQuizFor(email, `Talent Impact E2E ${Date.now().toString(36)}`);
-      createdQuizId = quiz.quizId;
+      const suffix = Date.now().toString(36);
+      quiz = await createPublishedQuizFor(email, `Talent Impact E2E ${suffix}`, {
+        fields: { firstName: "optional", lastName: "hidden", phone: "optional" },
+        extraFields: [
+          {
+            id: SITUATION_FIELD,
+            label: "Votre situation",
+            required: true,
+            type: "choice",
+            options: ["Salariée", "Indépendante"],
+          },
+        ],
+      });
+      createdQuizIds.push(quiz.quizId);
+      lockedQuiz = await createPublishedQuizFor(email, `Talent Suite E2E ${suffix}`, {
+        mode: "after_result_required",
+        fields: { firstName: "optional", lastName: "required", phone: "hidden" },
+        extraFields: [{ id: OBJECTIVE_FIELD, label: "Votre objectif", required: false, type: "text" }],
+        heardFrom: { enabled: false, options: [], allowOther: false },
+      });
+      createdQuizIds.push(lockedQuiz.quizId);
+      optionalQuiz = await createPublishedQuizFor(email, `Talent Libre E2E ${suffix}`, {
+        mode: "after_result_optional",
+      });
+      createdQuizIds.push(optionalQuiz.quizId);
       await closeServicesPool();
     });
 
     test.afterAll(async () => {
-      if (createdQuizId) await removeQuiz(createdQuizId);
+      for (const quizId of createdQuizIds) await removeQuiz(quizId);
     });
 
     test("passer le quiz jusqu'au résultat, avec un rechargement en cours de route", async ({ page }) => {
@@ -65,16 +118,27 @@ test.describe
       await expect(page.getByRole("radio", { name: quiz.questions[1]?.answers.a })).toBeChecked();
       await page.getByRole("button", { name: "Continuer" }).click();
 
-      // Capture : consentement distinct, facultatif, décoché à l'ouverture
+      // Capture : consentement distinct, facultatif, décoché à l'ouverture ; champs configurés par le quiz
       await expect(page.getByRole("heading", { name: "Dernière étape avant votre profil" })).toBeVisible();
       const consent = page.getByRole("checkbox");
       await expect(consent).not.toBeChecked();
+      await expect(page.getByLabel("Nom", { exact: true })).toHaveCount(0);
+      await expect(page.getByLabel("Téléphone")).toBeVisible();
       await page.getByRole("button", { name: "Découvrir mon profil" }).click();
       await expect(page.getByText("Indiquez votre adresse e-mail pour découvrir votre profil.")).toBeVisible();
+      await expect(page.getByText("Répondez à « Votre situation ».")).toBeVisible();
       await expect(page.getByText("Vous êtes Bâtisseuse")).toHaveCount(0);
 
       await page.getByLabel("Prénom").fill("Awa");
       await page.getByLabel("Adresse e-mail").fill(respondentEmail);
+      await page.getByLabel("Téléphone").fill("12");
+      await page.getByRole("combobox", { name: "Votre situation" }).click();
+      await page.getByRole("option", { name: "Indépendante" }).click();
+      await page.getByRole("button", { name: "Découvrir mon profil" }).click();
+      await expect(page.getByText("Ce numéro de téléphone n'est pas valide.")).toBeVisible();
+      // Saisies conservées après une erreur
+      await expect(page.getByLabel("Adresse e-mail")).toHaveValue(respondentEmail);
+      await page.getByLabel("Téléphone").fill("06 12 34 56 78");
       await page.getByRole("combobox", { name: "Comment nous avez-vous connu ?" }).click();
       await page.getByRole("option", { name: "Instagram" }).click();
       await consent.check();
@@ -85,14 +149,17 @@ test.describe
         timeout: 15_000,
       });
       await expect(page.getByText("Texte A")).toBeVisible();
+      // Listes remplies affichées, liste vide absente
+      await expect(page.getByRole("heading", { name: "Vos forces" })).toBeVisible();
+      await expect(page.getByText("Rigueur")).toBeVisible();
+      await expect(page.getByRole("heading", { name: "Nos recommandations" })).toBeVisible();
+      await expect(page.getByRole("heading", { name: "Vos axes de progrès" })).toHaveCount(0);
       const cta = page.getByRole("link", { name: /Prendre rendez-vous/ });
       await expect(cta).toHaveAttribute("href", "https://example.com/rdv");
       await expect(cta).toHaveAttribute("target", "_blank");
       await expect(cta).toHaveAttribute("rel", "noopener noreferrer");
 
-      // Aucun défilement horizontal à 360 px
-      const scrollWidth = await page.evaluate(() => document.documentElement.scrollWidth);
-      expect(scrollWidth).toBeLessThanOrEqual(360);
+      await expectNoHorizontalScroll(page);
 
       // Le résultat reste affiché après un rechargement
       await page.reload();
@@ -107,7 +174,113 @@ test.describe
         profileName: "Bâtisseuse",
         heardFrom: "Instagram",
         utm: { source: "facebook", campaign: "rentree" },
+        captureMode: "before_result",
+        extraFields: [{ id: SITUATION_FIELD, label: "Votre situation", value: "Indépendante" }],
       });
+      expect(await contactFieldsOf(readCredentials().email, respondentEmail)).toEqual({
+        firstName: "Awa",
+        lastName: null,
+        phone: "06 12 34 56 78",
+      });
+    });
+
+    test("après le résultat, obligatoire : titre et texte d'abord, la suite débloquée à l'envoi, avec rechargements", async ({
+      page,
+    }) => {
+      await page.goto(`/q/${lockedQuiz.slug}`);
+      await answerAll(page, lockedQuiz, "a", "Voir mon résultat");
+
+      // Résultat partiel : titre et texte ; ni listes ni appel à l'action (non reçus par le navigateur)
+      await expect(page.getByRole("heading", { level: 1, name: "Vous êtes Bâtisseuse" })).toBeVisible({
+        timeout: 15_000,
+      });
+      await expect(page.getByText("Texte A")).toBeVisible();
+      await expect(page.getByText("Rigueur")).toHaveCount(0);
+      await expect(page.getByRole("link", { name: /Prendre rendez-vous/ })).toHaveCount(0);
+      const form = page.getByRole("form", { name: "Découvrez la suite de votre résultat" });
+      await expect(form).toBeVisible();
+      await expect(form.getByRole("button", { name: "Non merci" })).toHaveCount(0);
+      await expect(form.getByLabel("Téléphone")).toHaveCount(0);
+      await expectNoHorizontalScroll(page);
+
+      // Rechargement entre le résultat et la capture : même résultat, formulaire toujours proposé
+      await page.reload();
+      await expect(page.getByRole("heading", { level: 1, name: "Vous êtes Bâtisseuse" })).toBeVisible();
+      await expect(form).toBeVisible();
+      expect(await quizSubmissionsOf(lockedQuiz.quizId)).toEqual([
+        { status: "completed", isCaptured: false, answerCount: 2 },
+      ]);
+      expect(await quizActivityCountOf(lockedQuiz.quizId)).toBe(0);
+      // Aucune coordonnée dans l'onglet, seulement l'identifiant de la participation
+      const stored = await page.evaluate((key) => window.sessionStorage.getItem(key), `quiz:${lockedQuiz.slug}`);
+      expect(stored).toMatch(/"submissionId":"[0-9a-f-]{36}"/);
+
+      // Nom obligatoire : erreur en français, saisies conservées
+      await form.getByLabel("Adresse e-mail").fill(lockedRespondentEmail);
+      await form.getByRole("button", { name: "Voir la suite" }).click();
+      await expect(form.getByText("Indiquez votre nom.")).toBeVisible();
+      await expect(form.getByLabel("Adresse e-mail")).toHaveValue(lockedRespondentEmail);
+      await form.getByLabel("Nom", { exact: true }).fill("Diallo");
+      await form.getByLabel("Votre objectif").fill("Changer de métier");
+      await form.getByRole("button", { name: "Voir la suite" }).click();
+
+      // Suite débloquée : listes et appel à l'action
+      await expect(page.getByText("Voici la suite de votre résultat.")).toBeVisible({ timeout: 15_000 });
+      await expect(page.getByText("Rigueur")).toBeVisible();
+      await expect(page.getByText("Planifiez")).toBeVisible();
+      await expect(page.getByRole("link", { name: /Prendre rendez-vous/ })).toBeVisible();
+      await expect(form).toHaveCount(0);
+      await expectNoHorizontalScroll(page);
+
+      // Rechargement après la capture : résultat complet, plus de formulaire
+      await page.reload();
+      await expect(page.getByText("Rigueur")).toBeVisible();
+      await expect(page.getByRole("form")).toHaveCount(0);
+
+      // Écriture dans le CRM à la capture, au moins 2 s après la fin (mesuré par la base)
+      expect(await quizSubmissionsOf(lockedQuiz.quizId)).toEqual([
+        { status: "completed", isCaptured: true, answerCount: 2 },
+      ]);
+      expect(await captureDelaySecondsOf(lockedQuiz.quizId)).toBeGreaterThanOrEqual(2);
+      const completion = await quizCompletionOf(readCredentials().email, lockedRespondentEmail);
+      expect(completion?.metadata).toMatchObject({
+        quizTitle: lockedQuiz.title,
+        profileName: "Bâtisseuse",
+        captureMode: "after_result_required",
+        extraFields: [{ id: OBJECTIVE_FIELD, label: "Votre objectif", value: "Changer de métier" }],
+      });
+      expect(await contactFieldsOf(readCredentials().email, lockedRespondentEmail)).toMatchObject({
+        lastName: "Diallo",
+      });
+    });
+
+    test("après le résultat, facultatif : résultat complet, « Non merci » sans contact créé", async ({ page }) => {
+      await page.goto(`/q/${optionalQuiz.slug}`);
+      await answerAll(page, optionalQuiz, "b", "Voir mon résultat");
+
+      await expect(page.getByRole("heading", { level: 1, name: "Vous êtes Visionnaire" })).toBeVisible({
+        timeout: 15_000,
+      });
+      await expect(page.getByText("Créativité")).toBeVisible();
+      await expect(page.getByText("Finir ce qui est commencé")).toBeVisible();
+      const form = page.getByRole("form", { name: "Restons en contact" });
+      await expect(form).toBeVisible();
+      await expectNoHorizontalScroll(page);
+
+      await form.getByRole("button", { name: "Non merci" }).click();
+      await expect(form).toHaveCount(0);
+      await expect(page.getByRole("status").filter({ hasText: "aucune coordonnée n'a été enregistrée" })).toBeFocused();
+
+      // Le refus tient après un rechargement ; le résultat reste affiché
+      await page.reload();
+      await expect(page.getByRole("heading", { level: 1, name: "Vous êtes Visionnaire" })).toBeVisible();
+      await expect(page.getByRole("form")).toHaveCount(0);
+
+      // Quiz terminé, aucune capture, aucun contact ni Activité
+      expect(await quizSubmissionsOf(optionalQuiz.quizId)).toEqual([
+        { status: "completed", isCaptured: false, answerCount: 2 },
+      ]);
+      expect(await quizActivityCountOf(optionalQuiz.quizId)).toBe(0);
     });
 
     test("route publique en HTTP réel : 405, 415, 403, 413 ; rafale de visites limitée (429)", async ({
@@ -173,11 +346,33 @@ test.describe
         await expect(feed.getByText("Connu par")).toBeVisible();
         await expect(feed.getByText("Instagram")).toBeVisible();
         await expect(feed.getByText("facebook")).toBeVisible();
+        // Refonte du 2026-11-29 : points par profil, champs complémentaires, moment de la capture
+        await expect(feed.getByText("Points par profil")).toBeVisible();
+        await expect(feed.getByText("2 points")).toBeVisible();
+        await expect(feed.getByText("Votre situation")).toBeVisible();
+        await expect(feed.getByText("Indépendante")).toBeVisible();
+        await expect(feed.getByText("Avant le résultat", { exact: true })).toBeVisible();
 
         // Étiquette du profil visible sur la fiche
         const tagName = await quizTagNameOf(readCredentials().email, respondentEmail);
         expect(tagName).not.toBeNull();
         await expect(page.getByRole("list", { name: "Étiquettes du contact" }).getByText(tagName ?? "")).toBeVisible();
+      });
+
+      test("capture après le résultat : champ complémentaire et moment de la capture sur la fiche", async ({
+        page,
+      }) => {
+        const completion = await quizCompletionOf(readCredentials().email, lockedRespondentEmail);
+        expect(completion).not.toBeNull();
+        await page.goto(`/contacts/${completion?.contactId}`);
+        const feed = page.getByRole("list", { name: "Fil d'activité" });
+        await expect(feed.getByText(`Quiz complété : ${lockedQuiz.title} — profil Bâtisseuse`)).toBeVisible();
+        await feed.getByRole("button", { name: "Voir les 2 réponses" }).click();
+        await expect(feed.getByText("Champs complémentaires")).toBeVisible();
+        await expect(feed.getByText("Votre objectif")).toBeVisible();
+        await expect(feed.getByText("Changer de métier")).toBeVisible();
+        await expect(feed.getByText(/^Après le résultat \(formulaire obligatoire\), /)).toBeVisible();
+        await expect(page.getByText("Diallo").first()).toBeVisible();
       });
 
       test("les statistiques du quiz comptent ce passage", async ({ page }) => {

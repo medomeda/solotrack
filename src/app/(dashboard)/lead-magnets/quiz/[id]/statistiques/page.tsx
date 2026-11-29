@@ -18,7 +18,14 @@ import { getWorkspaceContext } from "@/server/services/workspace-context";
 
 import { FunnelChart } from "./_components/funnel-chart";
 import { ShareBars } from "./_components/share-bars";
-import { buildFunnel, describeStatsPeriod, formatCount, formatRate, isStatsEmpty } from "./_components/stats-helpers";
+import {
+  buildFunnel,
+  describeStatsPeriod,
+  describeTrafficRow,
+  formatCount,
+  formatRate,
+  isStatsEmpty,
+} from "./_components/stats-helpers";
 
 export const metadata: Metadata = { title: "Statistiques du quiz" };
 
@@ -63,7 +70,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
             <EmptyDescription>
               {quiz.displayStatus === "published"
                 ? "Les statistiques apparaîtront dès la première visite du lien public. Partagez-le depuis l'étape Publication."
-                : "Publiez le quiz puis partagez son lien : visites, démarrages et quiz terminés s'afficheront ici."}
+                : "Publiez le quiz puis partagez son lien : visites, démarrages, quiz terminés et contacts capturés s'afficheront ici."}
             </EmptyDescription>
           </EmptyHeader>
           <EmptyContent>
@@ -76,15 +83,18 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
         <>
           <p className="text-muted-foreground text-sm">{describeStatsPeriod(stats.period.from)}</p>
           <KpiStrip
+            columns={3}
             items={[
               { label: "Visites", value: formatCount(stats.visits), detail: "une par session de navigation" },
               { label: "Démarrages", value: formatCount(stats.starts), detail: "première question répondue" },
-              { label: "Quiz terminés", value: formatCount(stats.completions), detail: "avec un e-mail valide" },
+              { label: "Quiz terminés", value: formatCount(stats.completions), detail: "résultat affiché" },
               { label: "Taux de complétion", value: formatRate(stats.completionRate), detail: "terminés / démarrages" },
+              { label: "Contacts capturés", value: formatCount(stats.captures), detail: "e-mail laissé" },
+              { label: "Taux de capture", value: formatRate(stats.captureRate), detail: "capturés / terminés" },
             ]}
           />
           <div className="grid grid-cols-1 gap-10 lg:grid-cols-2">
-            <Panel title="Du visiteur au quiz terminé" description="Part conservée d'une étape à l'autre">
+            <Panel title="Du visiteur au contact capturé" description="Part conservée d'une étape à l'autre">
               <FunnelChart steps={buildFunnel(stats)} />
             </Panel>
             <Panel title="Profils obtenus" description={`Parmi les ${formatCount(stats.completions)} quiz terminés`}>
@@ -115,7 +125,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
                     key: row.label,
                     label: row.label,
                     value: row.visits,
-                    detail: `${row.visits > 1 ? "visites" : "visite"} · ${formatCount(row.completions)} ${row.completions > 1 ? "terminés" : "terminé"}`,
+                    detail: describeTrafficRow(row),
                   }))}
                 />
               )}

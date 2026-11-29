@@ -6,10 +6,17 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { contacts, publicRateLimits, quizSubmissions, quizVisits } from "@/db/schema";
 import { db } from "@/lib/db";
 import { uploadBrandLogo } from "@/server/services/brand-profile";
-import { createQuiz, unpublishQuiz } from "@/server/services/quizzes";
+import { createQuiz, publishQuiz, unpublishQuiz, updateQuizDraft } from "@/server/services/quizzes";
 import { hashIp, RATE_LIMITS, rateLimitKeys } from "@/server/services/rate-limit";
 import { cleanup, createTestWorkspace, type TestWorkspace, uniqueSuffix } from "@/test/helpers";
-import { ageSubmission, createPublishedQuiz, newSessionId, type QuizFixture } from "@/test/quiz-fixtures";
+import {
+  ageCompletion,
+  ageSubmission,
+  createPublishedQuiz,
+  newSessionId,
+  type QuizFixture,
+  withCapture,
+} from "@/test/quiz-fixtures";
 
 import { GET as GET_LOGO } from "./logo/route";
 import { DELETE, GET, OPTIONS, PATCH, POST, PUT } from "./route";
@@ -41,6 +48,7 @@ afterEach(async () => {
         ...hashes.map(rateLimitKeys.public),
         ...hashes.map((hash) => rateLimitKeys.quizEvent(quizId, hash)),
         ...hashes.map((hash) => rateLimitKeys.quizComplete(quizId, hash)),
+        ...hashes.map((hash) => rateLimitKeys.quizCapture(quizId, hash)),
       ]),
     );
   await cleanup();
@@ -91,11 +99,27 @@ describe("parcours nominal", () => {
 
     await ageSubmission(quizId, sessionId);
     const email = newEmail();
-    const done = await call({ type: "complete", sessionId, answerIds: answers(), email, consent: true, website: "" });
+    const done = await call({
+      type: "complete",
+      sessionId,
+      answerIds: answers(),
+      contact: { email, consent: true },
+      website: "",
+    });
     expect(done.status).toBe(200);
     // Égalité 1-1 : priorité de B (Visionnaire) ; aucun identifiant ni Étiquette renvoyés
     expect(done.json).toEqual({
-      result: { title: "Vous êtes Visionnaire", text: "Texte B", ctaLabel: null, ctaUrl: null },
+      result: {
+        title: "Vous êtes Visionnaire",
+        text: "Texte B",
+        details: {
+          strengths: ["Créativité"],
+          improvements: ["Finir ce qui est commencé"],
+          recommendations: [],
+          ctaLabel: null,
+          ctaUrl: null,
+        },
+      },
     });
     const [contact] = await db.select().from(contacts).where(eq(contacts.email, email));
     expect(contact?.workspaceId).toBe(ws.workspaceId);
@@ -135,16 +159,26 @@ describe("contrôles d'entrée", () => {
       await call("{ pas du json"),
       await call({ type: "visit", sessionId, workspaceId: ws.workspaceId }),
       await call({ type: "visit", sessionId: "court" }),
-      await call({ type: "complete", sessionId, answerIds: answers(), email, consent: false, website: "spam" }),
       await call({
         type: "complete",
         sessionId,
         answerIds: answers(),
-        email,
-        consent: false,
+        contact: { email, consent: false },
+        website: "spam",
+      }),
+      await call({
+        type: "complete",
+        sessionId,
+        answerIds: answers(),
+        contact: { email, consent: false },
         profileId: fixture.profileA,
       }),
-      await call({ type: "complete", sessionId, answerIds: answers(), email: "pas-un-email", consent: false }),
+      await call({
+        type: "complete",
+        sessionId,
+        answerIds: answers(),
+        contact: { email: "pas-un-email", consent: false },
+      }),
     ];
     for (const r of responses) {
       expect(r.status).toBe(400);
@@ -169,8 +203,7 @@ describe("contrôles d'entrée", () => {
       type: "complete",
       sessionId: newSessionId(),
       answerIds: answers(),
-      email: newEmail(),
-      consent: false,
+      contact: { email: newEmail(), consent: false },
     });
     expect(r.status).toBe(409);
   });
@@ -178,7 +211,12 @@ describe("contrôles d'entrée", () => {
   it("400 si soumis trop vite après le démarrage", async () => {
     const sessionId = newSessionId();
     await call({ type: "start", sessionId, renderedVersionId: "00000000-0000-4000-8000-000000000000" });
-    const r = await call({ type: "complete", sessionId, answerIds: answers(), email: newEmail(), consent: false });
+    const r = await call({
+      type: "complete",
+      sessionId,
+      answerIds: answers(),
+      contact: { email: newEmail(), consent: false },
+    });
     expect(r.status).toBe(400);
   });
 });
@@ -192,7 +230,9 @@ describe("limitation de débit", () => {
     for (const sessionId of sessions) {
       const email = newEmail();
       emails.push(email);
-      statuses.push((await call({ type: "complete", sessionId, answerIds: answers(), email, consent: false })).status);
+      statuses.push(
+        (await call({ type: "complete", sessionId, answerIds: answers(), contact: { email, consent: false } })).status,
+      );
     }
     expect(statuses.slice(0, RATE_LIMITS.quizComplete).every((s) => s === 200)).toBe(true);
     expect(statuses.at(-1)).toBe(429);
@@ -211,15 +251,122 @@ describe("limitation de débit", () => {
         type: "complete",
         sessionId: newSessionId(),
         answerIds: answers(),
-        email: newEmail(),
-        consent: false,
+        contact: { email: newEmail(), consent: false },
       });
     }
     ip = `198.51.100.7-${uniqueSuffix()}`;
     usedIps.push(ip);
     const sessionId = await startedSession();
-    const r = await call({ type: "complete", sessionId, answerIds: answers(), email: newEmail(), consent: false });
+    const r = await call({
+      type: "complete",
+      sessionId,
+      answerIds: answers(),
+      contact: { email: newEmail(), consent: false },
+    });
     expect(r.status).toBe(200);
+  });
+});
+
+describe("capture après le résultat (ADR 005)", () => {
+  /** Republie le quiz de test avec une capture après le résultat. */
+  async function switchMode(mode: "after_result_required" | "after_result_optional") {
+    await updateQuizDraft(ws.ctx(), { quizId, content: withCapture(fixture.content, { mode }) });
+    const published = await publishQuiz(ws.ctx(), quizId);
+    if (!published.success || published.data.status !== "published") throw new Error("republication");
+  }
+
+  it("obligatoire : complete 200 { result (details nul), submissionId } puis capture 200 { result complet } ; seconde capture 409", async () => {
+    await switchMode("after_result_required");
+    const sessionId = await startedSession();
+    const done = await call({ type: "complete", sessionId, answerIds: answers(), website: "" });
+    expect(done.status).toBe(200);
+    const submissionId = done.json?.submissionId as string;
+    expect(done.json).toEqual({
+      result: { title: "Vous êtes Visionnaire", text: "Texte B", details: null },
+      submissionId: expect.any(String),
+    });
+    expect(done.text).not.toMatch(/Créativité|profileId|points/);
+
+    await ageCompletion(submissionId, 10);
+    const email = newEmail();
+    const captured = await call({ type: "capture", sessionId, submissionId, contact: { email, consent: true } });
+    expect(captured.status).toBe(200);
+    expect(captured.json).toMatchObject({ result: { details: { strengths: ["Créativité"] } } });
+    const [contact] = await db.select().from(contacts).where(eq(contacts.email, email));
+    expect(contact?.workspaceId).toBe(ws.workspaceId);
+
+    const again = await call({
+      type: "capture",
+      sessionId,
+      submissionId,
+      contact: { email: newEmail(), consent: false },
+    });
+    expect(again.status).toBe(409);
+    expect(again.json).toEqual({ success: false, error: "Une erreur est survenue, réessayez" });
+  });
+
+  it("400 : coordonnées avec complete en mode après, sans coordonnées en mode avant, capture trop rapide ; 409 : autre session", async () => {
+    // Mode avant le résultat (fixture) : contact exigé
+    const before = await startedSession();
+    expect((await call({ type: "complete", sessionId: before, answerIds: answers() })).status).toBe(400);
+
+    await switchMode("after_result_optional");
+    const sessionId = await startedSession();
+    const withContact = await call({
+      type: "complete",
+      sessionId,
+      answerIds: answers(),
+      contact: { email: newEmail(), consent: false },
+    });
+    expect(withContact.status).toBe(400);
+    const done = await call({ type: "complete", sessionId, answerIds: answers() });
+    expect(done.status).toBe(200);
+    const submissionId = done.json?.submissionId as string;
+    expect(done.json).toMatchObject({ result: { details: { strengths: ["Créativité"] } }, submissionId });
+
+    const tooFast = await call({
+      type: "capture",
+      sessionId,
+      submissionId,
+      contact: { email: newEmail(), consent: false },
+    });
+    expect(tooFast.status).toBe(400);
+    await ageCompletion(submissionId, 10);
+    const otherSession = await call({
+      type: "capture",
+      sessionId: newSessionId(),
+      submissionId,
+      contact: { email: newEmail(), consent: false },
+    });
+    expect(otherSession.status).toBe(409);
+    const trap = await call({
+      type: "capture",
+      sessionId,
+      submissionId,
+      contact: { email: newEmail(), consent: false },
+      website: "spam",
+    });
+    expect(trap.status).toBe(400);
+    const [row] = await db.select().from(quizSubmissions).where(eq(quizSubmissions.id, submissionId));
+    expect(row?.capturedAt).toBeNull();
+  });
+
+  it("limite dédiée quiz-capture : 429 au plafond, sans écriture ; la limite de complete n'est pas consommée", async () => {
+    await switchMode("after_result_optional");
+    const sessionId = await startedSession();
+    const done = await call({ type: "complete", sessionId, answerIds: answers() });
+    const submissionId = done.json?.submissionId as string;
+    await ageCompletion(submissionId, 10);
+    await saturate(rateLimitKeys.quizCapture(quizId, hashIp(ip)), RATE_LIMITS.quizCapture);
+    const email = newEmail();
+    const blocked = await call({ type: "capture", sessionId, submissionId, contact: { email, consent: false } });
+    expect(blocked.status).toBe(429);
+    expect(await db.select().from(contacts).where(eq(contacts.email, email))).toHaveLength(0);
+    const [complete] = await db
+      .select({ hits: publicRateLimits.hits })
+      .from(publicRateLimits)
+      .where(eq(publicRateLimits.key, rateLimitKeys.quizComplete(quizId, hashIp(ip))));
+    expect(complete?.hits).toBe(1);
   });
 });
 
@@ -275,8 +422,7 @@ describe("revue QA : limitation de débit des visites, démarrages et toutes rou
       type: "complete",
       sessionId,
       answerIds: answers(),
-      email: newEmail(),
-      consent: false,
+      contact: { email: newEmail(), consent: false },
     });
     expect(blocked.status).toBe(429);
     const [submission] = await db.select().from(quizSubmissions).where(eq(quizSubmissions.sessionId, sessionId));

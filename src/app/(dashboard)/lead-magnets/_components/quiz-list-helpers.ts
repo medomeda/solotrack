@@ -41,10 +41,17 @@ export function formatShortDate(date: Date): string {
   return dateFormat.format(date);
 }
 
-/** Texte de la confirmation de suppression : l'impact chiffré, puis ce qui est conservé (PRD §2.4). */
-export function describeDeletionImpact(impact: { completed: number; started: number; visits: number }): string {
+/** Texte de la confirmation de suppression : l'impact chiffré, puis ce qui est conservé (PRD §2.4, ADR 005 §6). */
+export function describeDeletionImpact(impact: {
+  completed: number;
+  captured: number;
+  started: number;
+  visits: number;
+}): string {
+  // « dont N avec un contact capturé » seulement s'il y a des terminés (sinon la précision n'apporte rien)
+  const captured = impact.completed > 0 ? ` (dont ${formatCount(impact.captured)} avec un contact capturé)` : "";
   const parts = [
-    `${formatCount(impact.completed)} quiz ${impact.completed > 1 ? "terminés" : "terminé"}`,
+    `${formatCount(impact.completed)} quiz ${impact.completed > 1 ? "terminés" : "terminé"}${captured}`,
     `${formatCount(impact.started)} ${impact.started > 1 ? "démarrages" : "démarrage"}`,
     `${formatCount(impact.visits)} ${impact.visits > 1 ? "visites" : "visite"}`,
   ];

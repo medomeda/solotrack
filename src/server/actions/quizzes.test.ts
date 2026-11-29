@@ -115,7 +115,7 @@ describe("quiz : rôles", () => {
     expect(await restoreQuizAction({ quizId })).toMatchObject({ success: true, data: { status: "draft" } });
     expect(await getQuizDeletionImpactAction({ quizId })).toEqual({
       success: true,
-      data: { completed: 0, started: 0, visits: 0 },
+      data: { completed: 0, captured: 0, started: 0, visits: 0 },
     });
     expect(await deleteQuizAction({ quizId })).toMatchObject({ success: true });
   });
@@ -132,6 +132,15 @@ describe("quiz : validation", () => {
     expect(await updateQuizDraftAction({ quizId, content: { ...fixture.content, extra: 1 } })).toMatchObject({
       code: "VALIDATION",
     });
+    // Écriture v2 seulement (ADR 005) : un contenu v1 est refusé
+    const v1 = {
+      schemaVersion: 1,
+      introduction: "",
+      questions: [],
+      profiles: [],
+      capture: { text: "", consentLabel: "", heardFrom: { enabled: false, options: [], allowOther: true } },
+    };
+    expect(await updateQuizDraftAction({ quizId, content: v1 })).toMatchObject({ code: "VALIDATION" });
     expect(await updateQuizDraftAction({ quizId, slug: "Mauvais_Slug", content: fixture.content })).toMatchObject({
       code: "VALIDATION",
     });

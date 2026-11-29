@@ -1,4 +1,4 @@
-import { and, count, desc, eq, gte, lte, type SQL, sql } from "drizzle-orm";
+import { and, count, desc, eq, gte, isNotNull, lte, type SQL, sql } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 
 import { quizSubmissions, quizVersions, quizVisits, quizzes } from "@/db/schema";
@@ -17,12 +17,18 @@ export type QuizStats = {
   period: { from: Date | null; to: Date };
   visits: number;
   starts: number;
+  /** Participations arrivées au résultat (profil calculé), avec ou sans contact (ADR 005 §6). */
   completions: number;
   /** Terminés / démarrages, entre 0 et 1 (0 sans démarrage). */
   completionRate: number;
+  /** Participations dont le contact a été capturé (`captured_at` dans la période). */
+  captures: number;
+  /** Capturés / terminés, entre 0 et 1 (0 sans terminé). */
+  captureRate: number;
+  /** Répartition des terminés par profil. */
   byProfile: { profileId: string; name: string; count: number; share: number }[];
-  /** Source UTM, à défaut hôte du référent, à défaut « Lien direct » ; trié par visites puis terminés. */
-  traffic: { label: string; visits: number; completions: number }[];
+  /** Source UTM, à défaut hôte du référent, à défaut « Lien direct » ; trié par visites, terminés puis capturés. */
+  traffic: { label: string; visits: number; completions: number; captures: number }[];
 };
 
 /** `to` absent : aucune borne haute (l'horloge de la base peut devancer celle du serveur de quelques ms). */
@@ -32,7 +38,8 @@ function between(column: AnyPgColumn, from: Date | null, to: Date | undefined): 
 
 /**
  * Statistiques d'un quiz, toutes requêtes filtrées par `workspace_id` ET `quiz_id` (un quiz d'un autre workspace
- * renvoie `NOT_FOUND`). Visites sur `created_at`, démarrages sur `started_at`, terminés sur `completed_at`.
+ * renvoie `NOT_FOUND`). Visites sur `created_at`, démarrages sur `started_at`, terminés sur `completed_at`, capturés
+ * sur `captured_at` (un même e-mail capturé deux fois compte deux captures).
  */
 export async function getQuizStats(ctx: WorkspaceContext, query: QuizStatsQuery): Promise<Result<QuizStats>> {
   try {
@@ -56,43 +63,64 @@ export async function getQuizStats(ctx: WorkspaceContext, query: QuizStatsQuery)
       eq(quizSubmissions.status, "completed"),
       between(quizSubmissions.completedAt, from, to),
     );
+    const capturedScope = and(
+      eq(quizSubmissions.workspaceId, ctx.workspaceId),
+      eq(quizSubmissions.quizId, quiz.id),
+      isNotNull(quizSubmissions.capturedAt),
+      between(quizSubmissions.capturedAt, from, to),
+    );
     // Libellé constant en littéral : une expression paramétrée ($1 dans le select, $2 dans le group by) ne serait
     // pas reconnue comme identique par PostgreSQL
     const direct = sql.raw(`'${DIRECT_TRAFFIC_LABEL}'`);
     const visitOrigin = sql<string>`coalesce(${quizVisits.utmSource}, ${quizVisits.referrerHost}, ${direct})`;
     const submissionOrigin = sql<string>`coalesce(${quizSubmissions.utmSource}, ${quizSubmissions.referrerHost}, ${direct})`;
 
-    const [[visits], [starts], [completions], profileRows, visitTraffic, completionTraffic, versions] =
-      await Promise.all([
-        db.select({ total: count() }).from(quizVisits).where(visitScope),
-        db
-          .select({ total: count() })
-          .from(quizSubmissions)
-          .where(
-            and(
-              eq(quizSubmissions.workspaceId, ctx.workspaceId),
-              eq(quizSubmissions.quizId, quiz.id),
-              between(quizSubmissions.startedAt, from, to),
-            ),
+    const [
+      [visits],
+      [starts],
+      [completions],
+      [captures],
+      profileRows,
+      visitTraffic,
+      completionTraffic,
+      captureTraffic,
+      versions,
+    ] = await Promise.all([
+      db.select({ total: count() }).from(quizVisits).where(visitScope),
+      db
+        .select({ total: count() })
+        .from(quizSubmissions)
+        .where(
+          and(
+            eq(quizSubmissions.workspaceId, ctx.workspaceId),
+            eq(quizSubmissions.quizId, quiz.id),
+            between(quizSubmissions.startedAt, from, to),
           ),
-        db.select({ total: count() }).from(quizSubmissions).where(completedScope),
-        db
-          .select({ profileId: quizSubmissions.profileId, total: count() })
-          .from(quizSubmissions)
-          .where(completedScope)
-          .groupBy(quizSubmissions.profileId),
-        db.select({ label: visitOrigin, total: count() }).from(quizVisits).where(visitScope).groupBy(visitOrigin),
-        db
-          .select({ label: submissionOrigin, total: count() })
-          .from(quizSubmissions)
-          .where(completedScope)
-          .groupBy(submissionOrigin),
-        db
-          .select({ content: quizVersions.content })
-          .from(quizVersions)
-          .where(and(eq(quizVersions.workspaceId, ctx.workspaceId), eq(quizVersions.quizId, quiz.id)))
-          .orderBy(desc(quizVersions.versionNumber)),
-      ]);
+        ),
+      db.select({ total: count() }).from(quizSubmissions).where(completedScope),
+      db.select({ total: count() }).from(quizSubmissions).where(capturedScope),
+      db
+        .select({ profileId: quizSubmissions.profileId, total: count() })
+        .from(quizSubmissions)
+        .where(completedScope)
+        .groupBy(quizSubmissions.profileId),
+      db.select({ label: visitOrigin, total: count() }).from(quizVisits).where(visitScope).groupBy(visitOrigin),
+      db
+        .select({ label: submissionOrigin, total: count() })
+        .from(quizSubmissions)
+        .where(completedScope)
+        .groupBy(submissionOrigin),
+      db
+        .select({ label: submissionOrigin, total: count() })
+        .from(quizSubmissions)
+        .where(capturedScope)
+        .groupBy(submissionOrigin),
+      db
+        .select({ content: quizVersions.content })
+        .from(quizVersions)
+        .where(and(eq(quizVersions.workspaceId, ctx.workspaceId), eq(quizVersions.quizId, quiz.id)))
+        .orderBy(desc(quizVersions.versionNumber)),
+    ]);
 
     // Nom d'un profil : celui de la plus récente version qui le contient
     const profileNames = new Map<string, string>();
@@ -104,6 +132,7 @@ export async function getQuizStats(ctx: WorkspaceContext, query: QuizStatsQuery)
 
     const completionCount = completions?.total ?? 0;
     const startCount = starts?.total ?? 0;
+    const captureCount = captures?.total ?? 0;
     const byProfile = profileRows
       .filter((row): row is { profileId: string; total: number } => row.profileId !== null)
       .map((row) => ({
@@ -114,13 +143,16 @@ export async function getQuizStats(ctx: WorkspaceContext, query: QuizStatsQuery)
       }))
       .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, "fr"));
 
-    const traffic = new Map<string, { label: string; visits: number; completions: number }>();
-    for (const row of visitTraffic) traffic.set(row.label, { label: row.label, visits: row.total, completions: 0 });
-    for (const row of completionTraffic) {
-      const entry = traffic.get(row.label) ?? { label: row.label, visits: 0, completions: 0 };
-      entry.completions = row.total;
-      traffic.set(row.label, entry);
-    }
+    type TrafficRow = QuizStats["traffic"][number];
+    const traffic = new Map<string, TrafficRow>();
+    const entryOf = (label: string): TrafficRow => {
+      const entry = traffic.get(label) ?? { label, visits: 0, completions: 0, captures: 0 };
+      traffic.set(label, entry);
+      return entry;
+    };
+    for (const row of visitTraffic) entryOf(row.label).visits = row.total;
+    for (const row of completionTraffic) entryOf(row.label).completions = row.total;
+    for (const row of captureTraffic) entryOf(row.label).captures = row.total;
 
     return ok({
       period: { from, to: to ?? new Date() },
@@ -128,9 +160,15 @@ export async function getQuizStats(ctx: WorkspaceContext, query: QuizStatsQuery)
       starts: startCount,
       completions: completionCount,
       completionRate: startCount > 0 ? completionCount / startCount : 0,
+      captures: captureCount,
+      captureRate: completionCount > 0 ? captureCount / completionCount : 0,
       byProfile,
       traffic: [...traffic.values()].sort(
-        (a, b) => b.visits - a.visits || b.completions - a.completions || a.label.localeCompare(b.label, "fr"),
+        (a, b) =>
+          b.visits - a.visits ||
+          b.completions - a.completions ||
+          b.captures - a.captures ||
+          a.label.localeCompare(b.label, "fr"),
       ),
     });
   } catch (e) {

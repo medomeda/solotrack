@@ -4,7 +4,7 @@
  * ne porte de workspace ; slug inconnu, brouillon, dépublié et archivé sont indiscernables (`null`).
  * À n'importer que côté serveur (route API, composant serveur de `/q/[slug]`).
  */
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, isNull, sql } from "drizzle-orm";
 
 import { contactTags, interactions, quizSubmissions, quizVersions, quizVisits, quizzes, tags } from "@/db/schema";
 import { db } from "@/lib/db";
@@ -12,19 +12,26 @@ import { log } from "@/lib/logger";
 import {
   buildAnswerSnapshot,
   buildResultView,
+  buildScoreSnapshot,
+  type CaptureContactData,
   computeResult,
+  isResultLocked,
   isValidQuizSlug,
   type PublicQuizContent,
+  type QuizAnswerChoice,
+  type QuizProfileScores,
   type QuizResultView,
   toPublicContent,
+  validateCaptureInput,
 } from "@/lib/quiz-engine";
 import {
+  type PublicCaptureEvent,
   type PublicCompleteEvent,
   type PublicStartEvent,
   type PublicVisitEvent,
   referrerHostOf,
 } from "@/server/schemas/public-quiz";
-import { parseStoredQuizContent, type QuizContent } from "@/server/schemas/quiz-content";
+import { parseStoredQuizContent, type QuizContent, type QuizProfile } from "@/server/schemas/quiz-content";
 import { type BrandProfileView, loadBrandProfile } from "@/server/services/brand-profile";
 import { type ContactWriteContext, type DbTransaction, upsertContactInTx } from "@/server/services/contacts";
 
@@ -217,31 +224,192 @@ export type CompleteFailure =
   | "NO_SUBMISSION"
   /** Soumission trop rapide ou champ piège rempli (400, aucune écriture). */
   | "BOT"
-  /** Réponses incohérentes avec la version, « connu par » hors des choix (400, aucune écriture). */
+  /** Réponses incohérentes avec la version, coordonnées absentes / présentes à tort ou non conformes (400). */
   | "INVALID"
   /** Erreur métier inattendue (aucune étape…), journalisée (500, aucune écriture). */
   | "INTERNAL";
 
-export type CompleteOutcome = { ok: true; result: QuizResultView } | { ok: false; reason: CompleteFailure };
+export type CompleteOutcome =
+  /** `submissionId` : renseigné dans les modes « après le résultat » (capture différée), nul sinon. */
+  { ok: true; result: QuizResultView; submissionId: string | null } | { ok: false; reason: CompleteFailure };
 
-class Rollback extends Error {
-  constructor(readonly reason: CompleteFailure) {
+export type CaptureFailure =
+  /** Participation introuvable, d'une autre session, non terminée, déjà capturée ou terminée depuis plus de 24 h (409). */
+  | "NOT_CAPTURABLE"
+  /** Champ piège rempli ou capture moins de 2 s après la fin (400, aucune écriture). */
+  | "BOT"
+  /** Version capturée avant le résultat, coordonnées non conformes à la configuration de la version (400). */
+  | "INVALID"
+  | "INTERNAL";
+
+export type CaptureOutcome = { ok: true; result: QuizResultView } | { ok: false; reason: CaptureFailure };
+
+/** Délai minimal entre la fin du quiz et la capture différée (anti-robot). */
+export const CAPTURE_MIN_DELAY_MS = 2000;
+/** Fenêtre de la capture différée : au-delà, le lien de capture est expiré (409). */
+export const CAPTURE_MAX_DELAY_MS = 24 * 60 * 60 * 1000;
+
+class Rollback<R extends string> extends Error {
+  constructor(readonly reason: R) {
     super(reason);
   }
 }
 
-function heardFromValue(content: QuizContent, value: string | undefined): string | null | undefined {
-  const config = content.capture.heardFrom;
-  if (!config.enabled || !value) return null;
-  if (config.options.includes(value) || config.allowOther) return value;
-  return undefined; // invalide
+type LoadedVersion = PublishedQuiz["version"];
+
+/** Participation au moment de l'écriture de la capture (colonnes de trafic figées au démarrage). */
+type SubmissionTraffic = {
+  id: string;
+  utmSource: string | null;
+  utmMedium: string | null;
+  utmCampaign: string | null;
+  utmTerm: string | null;
+  utmContent: string | null;
+  referrerHost: string | null;
+};
+
+const submissionTrafficColumns = {
+  id: quizSubmissions.id,
+  utmSource: quizSubmissions.utmSource,
+  utmMedium: quizSubmissions.utmMedium,
+  utmCampaign: quizSubmissions.utmCampaign,
+  utmTerm: quizSubmissions.utmTerm,
+  utmContent: quizSubmissions.utmContent,
+  referrerHost: quizSubmissions.referrerHost,
+};
+
+/** Horloge de la base, constante dans la transaction (= `now()` des écritures qui suivent). */
+const dbNow = sql`now()`.mapWith(quizSubmissions.completedAt);
+
+/**
+ * Écriture de la capture (spec §7, C1 à C4), commune aux deux moments, DANS la transaction de l'appelant :
+ * upsert du contact (rien d'écrasé ; un champ masqué n'est jamais transmis), Étiquette du profil (+ `tag_added` si la
+ * liaison est créée), consentement, Activité `quiz_completed` reconstruite depuis les réponses figées.
+ * La mise à jour de `captured_at` (C5) reste à l'appelant.
+ */
+async function writeCaptureInTx(
+  tx: DbTransaction,
+  quiz: PublishedQuiz,
+  args: {
+    version: LoadedVersion;
+    submission: SubmissionTraffic;
+    profile: QuizProfile;
+    computed: { answers: QuizAnswerChoice[]; scores: QuizProfileScores };
+    data: CaptureContactData;
+    completedAt: Date;
+    capturedAt: Date;
+    /** Trafic de secours (événement `complete`), si la participation n'en porte pas. */
+    fallbackTraffic?: Pick<PublicVisitEvent, "utm" | "referrer">;
+  },
+): Promise<{ created: boolean }> {
+  const { version, submission, profile, computed, data, completedAt, capturedAt, fallbackTraffic } = args;
+  const ctx = writeContextOf(quiz);
+  const consentSource = `Quiz : ${version.title}`.slice(0, 100);
+
+  // C1. Contact : nouveau -> Prospect, première Étape, Origine du quiz ; existant -> champs vides complétés seulement
+  const upsert = await upsertContactInTx(
+    tx,
+    ctx,
+    {
+      email: data.email,
+      firstName: data.firstName,
+      lastName: data.lastName,
+      phone: data.phone,
+      sourceId: quiz.sourceId ?? undefined,
+      consentAt: data.consent ? capturedAt : undefined,
+      consentSource: data.consent ? consentSource : null,
+    },
+    { origin: "quiz", quizId: quiz.quizId },
+  );
+  if (!upsert.success) {
+    log("error", "public_quiz.upsert_refused", {
+      workspaceId: ctx.workspaceId,
+      quizId: quiz.quizId,
+      code: upsert.code ?? "INTERNAL",
+    });
+    throw new Rollback("INTERNAL");
+  }
+  const contactId = upsert.data.id;
+
+  // C2. Étiquette du profil, relue DANS le workspace ; supprimée entre-temps : ignorée, la capture aboutit
+  if (profile.tagId) {
+    const [tag] = await tx
+      .select({ id: tags.id, name: tags.name })
+      .from(tags)
+      .where(and(eq(tags.workspaceId, ctx.workspaceId), eq(tags.id, profile.tagId)))
+      .limit(1);
+    if (tag) {
+      const linked = await tx
+        .insert(contactTags)
+        .values({ workspaceId: ctx.workspaceId, contactId, tagId: tag.id })
+        .onConflictDoNothing()
+        .returning({ tagId: contactTags.tagId });
+      if (linked.length > 0) {
+        await tx.insert(interactions).values({
+          workspaceId: ctx.workspaceId,
+          contactId,
+          type: "tag_added",
+          metadata: { tagId: tag.id, tagName: tag.name },
+          createdBy: null,
+        });
+      }
+    } else {
+      log("warn", "public_quiz.profile_tag_missing", { workspaceId: ctx.workspaceId, quizId: quiz.quizId });
+    }
+  }
+
+  // C3 + C4. Activité : preuve du consentement, réponses et points reconstruits côté serveur
+  const utm = {
+    source: submission.utmSource ?? fallbackTraffic?.utm?.source ?? null,
+    medium: submission.utmMedium ?? fallbackTraffic?.utm?.medium ?? null,
+    campaign: submission.utmCampaign ?? fallbackTraffic?.utm?.campaign ?? null,
+    term: submission.utmTerm ?? fallbackTraffic?.utm?.term ?? null,
+    content: submission.utmContent ?? fallbackTraffic?.utm?.content ?? null,
+  };
+  const hasUtm = Object.values(utm).some((value) => value !== null);
+  const referrerHost = submission.referrerHost ?? referrerHostOf(fallbackTraffic?.referrer);
+
+  await tx.insert(interactions).values({
+    workspaceId: ctx.workspaceId,
+    contactId,
+    type: "quiz_completed",
+    content: null,
+    metadata: {
+      quizId: quiz.quizId,
+      quizTitle: version.title,
+      versionId: version.id,
+      versionNumber: version.number,
+      submissionId: submission.id,
+      profileId: profile.id,
+      profileName: profile.name,
+      answers: buildAnswerSnapshot(version.content, computed.answers),
+      profileScores: buildScoreSnapshot(version.content, computed.scores),
+      extraFields: data.extraFields,
+      captureMode: version.content.capture.mode,
+      completedAt: completedAt.toISOString(),
+      capturedAt: capturedAt.toISOString(),
+      heardFrom: data.heardFrom,
+      utm: hasUtm ? utm : null,
+      referrerHost,
+      consent: {
+        given: data.consent,
+        at: data.consent ? capturedAt.toISOString() : null,
+        textVersion: version.consentVersion,
+        text: version.content.capture.consentLabel,
+      },
+    },
+    createdBy: null,
+  });
+
+  return { created: upsert.data.created };
 }
 
 /**
- * Soumission, dans UNE transaction (PRD §2.4 « Atomicité ») : participation verrouillée, profil recalculé à partir
- * des seuls identifiants de réponses de SA version, upsert du contact (origine = le quiz pour un nouveau contact,
- * rien d'écrasé sinon), Étiquette du profil (+ `tag_added` si la liaison est créée), Activité `quiz_completed`,
- * consentement tracé, participation terminée. Tout échoue ensemble.
+ * Fin du quiz, dans UNE transaction : participation `started` verrouillée, délai anti-robot, profil recalculé à partir
+ * des seuls identifiants de réponses de SA version, réponses figées (`answer_ids`), participation terminée.
+ * - Mode « avant le résultat » : `contact` exigé ; capture écrite dans la même transaction (`captured_at = completed_at`).
+ * - Modes « après le résultat » : `contact` refusé ; AUCUNE écriture CRM ; `submissionId` renvoyé pour la capture.
+ * Tout échoue ensemble.
  */
 export async function completeQuizSubmission(
   quiz: PublishedQuiz,
@@ -250,18 +418,13 @@ export async function completeQuizSubmission(
   if (event.website) return { ok: false, reason: "BOT" };
   const ctx = writeContextOf(quiz);
   try {
-    const result = await db.transaction(async (tx) => {
+    const outcome = await db.transaction(async (tx) => {
       const [submission] = await tx
         .select({
-          id: quizSubmissions.id,
+          ...submissionTrafficColumns,
           versionId: quizSubmissions.versionId,
           elapsedMs: sql<number>`extract(epoch from (now() - ${quizSubmissions.startedAt})) * 1000`.mapWith(Number),
-          utmSource: quizSubmissions.utmSource,
-          utmMedium: quizSubmissions.utmMedium,
-          utmCampaign: quizSubmissions.utmCampaign,
-          utmTerm: quizSubmissions.utmTerm,
-          utmContent: quizSubmissions.utmContent,
-          referrerHost: quizSubmissions.referrerHost,
+          now: dbNow,
         })
         .from(quizSubmissions)
         .where(
@@ -274,128 +437,164 @@ export async function completeQuizSubmission(
         )
         .limit(1)
         .for("update");
-      if (!submission) throw new Rollback("NO_SUBMISSION");
+      if (!submission) throw new Rollback<CompleteFailure>("NO_SUBMISSION");
 
       const version = await loadVersion(tx, quiz, submission.versionId);
       if (!version) throw new Error("submission_version_unreadable");
       if (submission.elapsedMs < minimumCompletionDelayMs(version.content.questions.length)) {
-        throw new Rollback("BOT");
+        throw new Rollback<CompleteFailure>("BOT");
       }
 
       const computed = computeResult(version.content, event.answerIds);
-      if (!computed.ok) throw new Rollback("INVALID");
+      if (!computed.ok) throw new Rollback<CompleteFailure>("INVALID");
       const profile = version.content.profiles.find((candidate) => candidate.id === computed.profileId);
-      if (!profile) throw new Rollback("INVALID");
-      const heardFrom = heardFromValue(version.content, event.heardFrom);
-      if (heardFrom === undefined) throw new Rollback("INVALID");
+      if (!profile) throw new Rollback<CompleteFailure>("INVALID");
 
-      const now = new Date();
-      const consentSource = `Quiz : ${version.title}`.slice(0, 100);
-      const upsert = await upsertContactInTx(
-        tx,
-        ctx,
-        {
-          email: event.email,
-          firstName: event.firstName ? event.firstName : null,
-          lastName: null,
-          phone: null,
-          sourceId: quiz.sourceId ?? undefined,
-          consentAt: event.consent ? now : undefined,
-          consentSource: event.consent ? consentSource : null,
-        },
-        { origin: "quiz", quizId: quiz.quizId },
-      );
-      if (!upsert.success) {
-        log("error", "public_quiz.upsert_refused", {
-          workspaceId: ctx.workspaceId,
-          quizId: quiz.quizId,
-          code: upsert.code ?? "INTERNAL",
-        });
-        throw new Rollback("INTERNAL");
-      }
-      const contactId = upsert.data.id;
-
-      // Étiquette du profil, relue DANS le workspace ; supprimée entre-temps : ignorée, la soumission aboutit
-      if (profile.tagId) {
-        const [tag] = await tx
-          .select({ id: tags.id, name: tags.name })
-          .from(tags)
-          .where(and(eq(tags.workspaceId, ctx.workspaceId), eq(tags.id, profile.tagId)))
-          .limit(1);
-        if (tag) {
-          const linked = await tx
-            .insert(contactTags)
-            .values({ workspaceId: ctx.workspaceId, contactId, tagId: tag.id })
-            .onConflictDoNothing()
-            .returning({ tagId: contactTags.tagId });
-          if (linked.length > 0) {
-            await tx.insert(interactions).values({
-              workspaceId: ctx.workspaceId,
-              contactId,
-              type: "tag_added",
-              metadata: { tagId: tag.id, tagName: tag.name },
-              createdBy: null,
-            });
-          }
-        } else {
-          log("warn", "public_quiz.profile_tag_missing", { workspaceId: ctx.workspaceId, quizId: quiz.quizId });
-        }
+      const { mode } = version.content.capture;
+      const isBefore = mode === "before_result";
+      // Contact exigé avant le résultat, refusé après (la capture différée passe par l'événement `capture`)
+      if (isBefore !== (event.contact !== undefined)) throw new Rollback<CompleteFailure>("INVALID");
+      let data: CaptureContactData | null = null;
+      if (event.contact) {
+        const checked = validateCaptureInput(version.content.capture, event.contact);
+        if (!checked.ok) throw new Rollback<CompleteFailure>("INVALID");
+        data = checked.data;
       }
 
-      const utm = {
-        source: submission.utmSource ?? event.utm?.source ?? null,
-        medium: submission.utmMedium ?? event.utm?.medium ?? null,
-        campaign: submission.utmCampaign ?? event.utm?.campaign ?? null,
-        term: submission.utmTerm ?? event.utm?.term ?? null,
-        content: submission.utmContent ?? event.utm?.content ?? null,
-      };
-      const hasUtm = Object.values(utm).some((value) => value !== null);
-      const referrerHost = submission.referrerHost ?? referrerHostOf(event.referrer);
-
-      await tx.insert(interactions).values({
-        workspaceId: ctx.workspaceId,
-        contactId,
-        type: "quiz_completed",
-        content: null,
-        metadata: {
-          quizId: quiz.quizId,
-          quizTitle: version.title,
-          versionId: version.id,
-          versionNumber: version.number,
-          submissionId: submission.id,
-          profileId: profile.id,
-          profileName: profile.name,
-          answers: buildAnswerSnapshot(version.content, computed.answers),
-          heardFrom,
-          utm: hasUtm ? utm : null,
-          referrerHost,
-          consent: {
-            given: event.consent,
-            at: event.consent ? now.toISOString() : null,
-            textVersion: version.consentVersion,
-            text: version.content.capture.consentLabel,
-          },
-        },
-        createdBy: null,
-      });
+      const answerIds = computed.answers.map((choice) => choice.answerId);
+      const completedAt = submission.now;
+      let created: boolean | null = null;
+      if (data) {
+        ({ created } = await writeCaptureInTx(tx, quiz, {
+          version,
+          submission,
+          profile,
+          computed,
+          data,
+          completedAt,
+          capturedAt: completedAt,
+          fallbackTraffic: event,
+        }));
+      }
 
       await tx
         .update(quizSubmissions)
-        // Horloge de la base (comme `started_at`) : `completed_at` est comparé à la période des statistiques
-        .set({ status: "completed", profileId: profile.id, heardFrom, completedAt: sql`now()` })
+        // Horloge de la base (comme `started_at`) : comparée à la période des statistiques
+        .set({
+          status: "completed",
+          profileId: profile.id,
+          answerIds,
+          completedAt: sql`now()`,
+          ...(data ? { capturedAt: sql`now()`, heardFrom: data.heardFrom } : {}),
+        })
         .where(and(eq(quizSubmissions.workspaceId, ctx.workspaceId), eq(quizSubmissions.id, submission.id)));
 
       log("info", "public_quiz.completed", {
         workspaceId: ctx.workspaceId,
         quizId: quiz.quizId,
-        created: upsert.data.created,
+        captureMode: mode,
+        ...(created !== null ? { created } : {}),
       });
-      return buildResultView(profile);
+      return {
+        result: buildResultView(profile, { isLocked: isResultLocked(mode) }),
+        submissionId: isBefore ? null : submission.id,
+      };
+    });
+    return { ok: true, ...outcome };
+  } catch (e) {
+    if (e instanceof Rollback) return { ok: false, reason: e.reason as CompleteFailure };
+    log("error", "public_quiz.complete_failed", {
+      workspaceId: ctx.workspaceId,
+      quizId: quiz.quizId,
+      errorName: e instanceof Error ? e.name : "unknown",
+    });
+    return { ok: false, reason: "INTERNAL" };
+  }
+}
+
+/**
+ * Capture différée (modes « après le résultat », spec §7), dans UNE transaction : participation de (workspace du quiz,
+ * quiz, session, identifiant) terminée et non capturée, verrouillée `FOR UPDATE` ; terminée depuis 2 s à 24 h ;
+ * coordonnées validées contre la configuration de SA version ; écriture de la capture (C1 à C4) ; enfin
+ * `captured_at = now()` conditionné à `captured_at is null` : une seule capture par participation.
+ */
+export async function captureQuizSubmission(quiz: PublishedQuiz, event: PublicCaptureEvent): Promise<CaptureOutcome> {
+  if (event.website) return { ok: false, reason: "BOT" };
+  const ctx = writeContextOf(quiz);
+  try {
+    const result = await db.transaction(async (tx) => {
+      const [submission] = await tx
+        .select({
+          ...submissionTrafficColumns,
+          versionId: quizSubmissions.versionId,
+          profileId: quizSubmissions.profileId,
+          answerIds: quizSubmissions.answerIds,
+          completedAt: quizSubmissions.completedAt,
+          sinceCompletionMs: sql<number>`extract(epoch from (now() - ${quizSubmissions.completedAt})) * 1000`.mapWith(
+            Number,
+          ),
+          now: dbNow,
+        })
+        .from(quizSubmissions)
+        .where(
+          and(
+            eq(quizSubmissions.workspaceId, ctx.workspaceId),
+            eq(quizSubmissions.quizId, quiz.quizId),
+            eq(quizSubmissions.sessionId, event.sessionId),
+            eq(quizSubmissions.id, event.submissionId),
+            eq(quizSubmissions.status, "completed"),
+            isNull(quizSubmissions.capturedAt),
+          ),
+        )
+        .limit(1)
+        .for("update");
+      // Introuvable, autre session, autre quiz, déjà capturée : même réponse (rien d'observable hors de la session)
+      if (!submission?.completedAt) throw new Rollback<CaptureFailure>("NOT_CAPTURABLE");
+      if (submission.sinceCompletionMs < CAPTURE_MIN_DELAY_MS) throw new Rollback<CaptureFailure>("BOT");
+      if (submission.sinceCompletionMs > CAPTURE_MAX_DELAY_MS) throw new Rollback<CaptureFailure>("NOT_CAPTURABLE");
+
+      const version = await loadVersion(tx, quiz, submission.versionId);
+      if (!version) throw new Error("submission_version_unreadable");
+      if (version.content.capture.mode === "before_result") throw new Rollback<CaptureFailure>("INVALID");
+      const checked = validateCaptureInput(version.content.capture, event.contact);
+      if (!checked.ok) throw new Rollback<CaptureFailure>("INVALID");
+
+      // Réponses figées à la fin du quiz : jamais renvoyées par le navigateur
+      const computed = computeResult(version.content, submission.answerIds ?? []);
+      const profile = version.content.profiles.find((candidate) => candidate.id === submission.profileId);
+      if (!computed.ok || !profile) throw new Error("submission_answers_unreadable");
+
+      const { created } = await writeCaptureInTx(tx, quiz, {
+        version,
+        submission,
+        profile,
+        computed,
+        data: checked.data,
+        completedAt: submission.completedAt,
+        capturedAt: submission.now,
+      });
+
+      // C5. Une seule capture par participation
+      const updated = await tx
+        .update(quizSubmissions)
+        .set({ capturedAt: sql`now()`, heardFrom: checked.data.heardFrom })
+        .where(
+          and(
+            eq(quizSubmissions.workspaceId, ctx.workspaceId),
+            eq(quizSubmissions.id, submission.id),
+            isNull(quizSubmissions.capturedAt),
+          ),
+        )
+        .returning({ id: quizSubmissions.id });
+      if (updated.length === 0) throw new Rollback<CaptureFailure>("NOT_CAPTURABLE");
+
+      log("info", "public_quiz.captured", { workspaceId: ctx.workspaceId, quizId: quiz.quizId, created });
+      return buildResultView(profile, { isLocked: false });
     });
     return { ok: true, result };
   } catch (e) {
-    if (e instanceof Rollback) return { ok: false, reason: e.reason };
-    log("error", "public_quiz.complete_failed", {
+    if (e instanceof Rollback) return { ok: false, reason: e.reason as CaptureFailure };
+    log("error", "public_quiz.capture_failed", {
       workspaceId: ctx.workspaceId,
       quizId: quiz.quizId,
       errorName: e instanceof Error ? e.name : "unknown",

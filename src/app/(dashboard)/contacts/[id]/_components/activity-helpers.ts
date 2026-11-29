@@ -45,7 +45,43 @@ export type QuizActivityDetails = {
   referrerHost: string | null;
   /** `null` si la metadata ne dit rien du consentement. */
   hasConsent: boolean | null;
+  /** Points par profil (ADR 005), dans l'ordre écrit par le serveur ; vide pour une Activité antérieure. */
+  profileScores: { profileName: string; points: number }[];
+  /** Champs complémentaires renseignés : libellé et valeur tels qu'affichés à la répondante. */
+  extraFields: { label: string; value: string }[];
+  /** Moment de la capture, en français (« Avant le résultat »…) ; `null` si inconnu (Activité antérieure). */
+  captureMoment: string | null;
 };
+
+const CAPTURE_MOMENTS: Record<string, string> = {
+  before_result: "Avant le résultat",
+  after_result_required: "Après le résultat (formulaire obligatoire)",
+  after_result_optional: "Après le résultat (formulaire facultatif)",
+};
+
+const MINUTE_MS = 60_000;
+
+/** Délai entre le résultat et la capture, en français (« 3 min plus tard ») ; `null` si l'une des dates manque ou est incohérente. */
+export function formatCaptureDelay(completedAt: string | null, capturedAt: string | null): string | null {
+  if (!completedAt || !capturedAt) return null;
+  const delay = Date.parse(capturedAt) - Date.parse(completedAt);
+  if (!Number.isFinite(delay) || delay < 0) return null;
+  if (delay < MINUTE_MS) return "moins d'une minute plus tard";
+  const minutes = Math.floor(delay / MINUTE_MS);
+  if (minutes < 60) return `${minutes} min plus tard`;
+  const hours = Math.floor(minutes / 60);
+  return `${hours} h${minutes % 60 > 0 ? ` ${String(minutes % 60).padStart(2, "0")}` : ""} plus tard`;
+}
+
+/** Moment de la capture affiché : mode, puis délai quand la capture a suivi le résultat. */
+function captureMomentOf(metadata: NonNullable<ContactActivity["metadata"]>): string | null {
+  const mode = nonEmpty(metadata.captureMode);
+  const label = mode ? (CAPTURE_MOMENTS[mode] ?? null) : null;
+  if (!label) return null;
+  if (mode === "before_result") return label;
+  const delay = formatCaptureDelay(nonEmpty(metadata.completedAt), nonEmpty(metadata.capturedAt));
+  return delay ? `${label}, ${delay}` : label;
+}
 
 function readString(metadata: ContactActivity["metadata"], key: string): string | null {
   const value = metadata?.[key];
@@ -95,15 +131,41 @@ export function readQuizDetails(metadata: ContactActivity["metadata"]): QuizActi
     : [];
   const consent =
     isRecord(metadata.consent) && typeof metadata.consent.given === "boolean" ? metadata.consent.given : null;
+  const profileScores = Array.isArray(metadata.profileScores)
+    ? metadata.profileScores.flatMap((entry) => {
+        if (!isRecord(entry)) return [];
+        const profileName = nonEmpty(entry.profileName);
+        const points = entry.points;
+        return profileName && typeof points === "number" && Number.isFinite(points) ? [{ profileName, points }] : [];
+      })
+    : [];
+  const extraFields = Array.isArray(metadata.extraFields)
+    ? metadata.extraFields.flatMap((entry) => {
+        if (!isRecord(entry)) return [];
+        const label = nonEmpty(entry.label);
+        const value = nonEmpty(entry.value);
+        return label && value ? [{ label, value }] : [];
+      })
+    : [];
   const details: QuizActivityDetails = {
     answers,
     heardFrom: nonEmpty(metadata.heardFrom),
     utm,
     referrerHost: nonEmpty(metadata.referrerHost),
     hasConsent: consent,
+    profileScores,
+    extraFields,
+    captureMoment: captureMomentOf(metadata),
   };
   const isEmpty =
-    answers.length === 0 && !details.heardFrom && utm.length === 0 && !details.referrerHost && consent === null;
+    answers.length === 0 &&
+    !details.heardFrom &&
+    utm.length === 0 &&
+    !details.referrerHost &&
+    consent === null &&
+    profileScores.length === 0 &&
+    extraFields.length === 0 &&
+    details.captureMoment === null;
   return isEmpty ? null : details;
 }
 

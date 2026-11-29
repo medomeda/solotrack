@@ -1,22 +1,20 @@
 "use client";
 
-import { useState } from "react";
+import { CircleAlert, Lock, UsersRound } from "lucide-react";
 
-import { CircleAlert, Plus, Trash2, UserRoundPlus } from "lucide-react";
-
-import { DeleteConfirmationDialog } from "@/components/delete-confirmation-dialog";
 import { Panel } from "@/components/panel";
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { newProfile, profileAnswerCounts, removeProfile } from "@/lib/quiz-builder";
-import { isHttpUrl, type PublishIssue } from "@/lib/quiz-engine";
+import { isHttpUrl, isResultLocked, type PublishIssue } from "@/lib/quiz-engine";
 import { cn } from "@/lib/utils";
-import { QUIZ_MAX_PROFILES, type QuizContent, type QuizProfile } from "@/server/schemas/quiz-content";
+import type { QuizContent, QuizProfile } from "@/server/schemas/quiz-content";
 import type { TagOption } from "@/server/services/contact-types";
 
+import { focusIds } from "./builder-ui";
+import { ResultListEditor } from "./result-list-editor";
 import { TagPicker } from "./tag-picker";
 
 type StepResultatsProps = {
@@ -28,9 +26,32 @@ type StepResultatsProps = {
   onTagCreated: (tag: TagOption) => void;
   selectedProfileId: string | null;
   onSelectProfile: (id: string | null) => void;
+  onGoToProfiles: () => void;
+  onGoToCapture: () => void;
 };
 
-/** Étape 3 : profils (nom, priorité, résultat, Étiquette, appel à l'action) et règle d'égalité. */
+const RESULT_LISTS = [
+  {
+    key: "strengths",
+    label: "Forces",
+    itemLabel: "une force",
+    placeholder: "Ex. Vous tenez vos engagements dans la durée",
+  },
+  {
+    key: "improvements",
+    label: "Axes de progrès",
+    itemLabel: "un axe de progrès",
+    placeholder: "Ex. Déléguer plus tôt",
+  },
+  {
+    key: "recommendations",
+    label: "Recommandations",
+    itemLabel: "une recommandation",
+    placeholder: "Ex. Bloquez une heure par semaine pour votre stratégie",
+  },
+] as const;
+
+/** Étape 4 : la page de résultat de chaque profil (titre, texte, listes, Étiquette, appel à l'action). */
 export function StepResultats({
   content,
   update,
@@ -40,18 +61,12 @@ export function StepResultats({
   onTagCreated,
   selectedProfileId,
   onSelectProfile,
+  onGoToProfiles,
+  onGoToCapture,
 }: StepResultatsProps) {
-  const [deleteId, setDeleteId] = useState<string | null>(null);
   const profiles = content.profiles;
   const selected = profiles.find((profile) => profile.id === selectedProfileId) ?? profiles[0] ?? null;
-  const counts = profileAnswerCounts(content);
-  const canAdd = !isReadOnly && profiles.length < QUIZ_MAX_PROFILES;
-
-  function addProfile() {
-    const profile = newProfile(crypto.randomUUID());
-    update((current) => ({ ...current, profiles: [...current.profiles, profile] }));
-    onSelectProfile(profile.id);
-  }
+  const isLocked = isResultLocked(content.capture.mode);
 
   function patch(profileId: string, change: Partial<QuizProfile>) {
     update((current) => ({
@@ -60,281 +75,236 @@ export function StepResultats({
     }));
   }
 
-  function confirmDelete() {
-    if (!deleteId) return;
-    const position = profiles.findIndex((profile) => profile.id === deleteId);
-    const neighbour = profiles[position + 1] ?? profiles[position - 1] ?? null;
-    update((current) => removeProfile(current, deleteId));
-    onSelectProfile(neighbour?.id ?? null);
-    setDeleteId(null);
-  }
-
-  const tieRule = (
-    <Panel title="En cas d'égalité" description="Le résultat est toujours le même pour les mêmes réponses">
-      <ol className="list-decimal space-y-1.5 pl-5 text-sm">
-        <li>Le profil qui totalise le plus de réponses l'emporte.</li>
-        <li>À égalité, la priorité la plus haute l'emporte.</li>
-        <li>À priorité égale, le premier profil défini (le plus haut dans la liste) l'emporte.</li>
-      </ol>
-    </Panel>
-  );
-
   if (profiles.length === 0 || !selected) {
     return (
-      <div className="space-y-10">
-        <Panel
-          title="Résultats"
-          description="Un profil par résultat possible ; la répondante reçoit celui qui lui correspond"
-        >
-          <Empty className="border border-dashed">
-            <EmptyHeader>
-              <EmptyMedia variant="icon">
-                <UserRoundPlus />
-              </EmptyMedia>
-              <EmptyTitle>Aucun profil pour le moment</EmptyTitle>
-              <EmptyDescription>
-                Par exemple « Bâtisseuse » : un nom, un résultat rédigé, une Étiquette.
-              </EmptyDescription>
-            </EmptyHeader>
-            {canAdd ? (
-              <EmptyContent>
-                <Button type="button" className="cursor-pointer" onClick={addProfile}>
-                  <Plus />
-                  Ajouter un profil
-                </Button>
-              </EmptyContent>
-            ) : null}
-          </Empty>
-        </Panel>
-        {tieRule}
-      </div>
+      <Panel title="Résultats" description="La page que la répondante découvre pour son profil">
+        <Empty className="border border-dashed">
+          <EmptyHeader>
+            <EmptyMedia variant="icon">
+              <UsersRound />
+            </EmptyMedia>
+            <EmptyTitle>Aucun profil pour le moment</EmptyTitle>
+            <EmptyDescription>Chaque profil a sa page de résultat. Commencez par définir les profils.</EmptyDescription>
+          </EmptyHeader>
+          <EmptyContent>
+            <Button type="button" variant="outline" className="h-11 cursor-pointer sm:h-8" onClick={onGoToProfiles}>
+              Aller à l'étape Profils
+            </Button>
+          </EmptyContent>
+        </Empty>
+      </Panel>
     );
   }
 
   const selectedIndex = profiles.indexOf(selected);
-  const selectedIssues = issues.filter((issue) => issue.profileId === selected.id);
-  const profilesWithIssues = new Set(issues.flatMap((issue) => (issue.profileId ? [issue.profileId] : [])));
+  const selectedIssues = issues.filter((issue) => issue.step === "resultats" && issue.profileId === selected.id);
+  const profilesWithIssues = new Set(
+    issues.flatMap((issue) => (issue.step === "resultats" && issue.profileId ? [issue.profileId] : [])),
+  );
   const isCtaUrlInvalid = selected.ctaUrl.trim() !== "" && !isHttpUrl(selected.ctaUrl.trim());
-  const fieldId = (name: string) => `profile-${name}`;
+  const isCtaLabelMissing = selected.ctaUrl.trim() !== "" && selected.ctaLabel.trim() === "";
+  const isTextMissing = selectedIssues.some((issue) => issue.code === "PROFILE_RESULT_EMPTY");
+  const profileName = selected.name.trim() || `Profil ${selectedIndex + 1}`;
 
   return (
-    <div className="space-y-10">
-      <Panel
-        title="Résultats"
-        description="Un profil par résultat possible ; la répondante reçoit celui qui lui correspond"
-      >
-        <div className="grid gap-8 lg:grid-cols-[16rem_minmax(0,1fr)]">
-          <nav aria-label="Profils du quiz" className="space-y-2">
-            <ol className="divide-y border-y">
-              {profiles.map((profile, position) => {
-                const isSelected = profile.id === selected.id;
-                const count = counts.get(profile.id) ?? 0;
-                return (
-                  <li key={profile.id}>
-                    <button
-                      type="button"
-                      aria-pressed={isSelected}
-                      onClick={() => onSelectProfile(profile.id)}
-                      className={cn(
-                        "flex w-full cursor-pointer items-start gap-2 border-l-2 px-2 py-3 text-left text-sm outline-none transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring",
-                        isSelected ? "border-l-primary bg-accent" : "border-l-transparent",
-                      )}
-                    >
-                      <span className="min-w-0 flex-1">
-                        <span className="block font-medium">{profile.name || `Profil ${position + 1}`}</span>
-                        <span className="block text-muted-foreground text-xs">
-                          {count === 0
-                            ? "Aucune réponse n'y mène"
-                            : `${count} réponse${count > 1 ? "s" : ""} y mène${count > 1 ? "nt" : ""}`}
-                          {" · "}priorité {profile.priority}
-                        </span>
+    <Panel title="Résultats" description="La page que la répondante découvre pour son profil">
+      <div className="grid gap-8 lg:grid-cols-[15rem_minmax(0,1fr)]">
+        <nav aria-label="Profils du quiz" className="space-y-2">
+          <ol className="divide-y border-y">
+            {profiles.map((profile, position) => {
+              const isSelected = profile.id === selected.id;
+              return (
+                <li key={profile.id}>
+                  <button
+                    type="button"
+                    aria-pressed={isSelected}
+                    onClick={() => onSelectProfile(profile.id)}
+                    className={cn(
+                      "flex min-h-11 w-full cursor-pointer items-start gap-2 border-l-2 px-2 py-3 text-left text-sm outline-none transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring",
+                      isSelected ? "border-l-primary bg-accent" : "border-l-transparent",
+                    )}
+                  >
+                    <span className="min-w-0 flex-1">
+                      <span className="block font-medium">{profile.name || `Profil ${position + 1}`}</span>
+                      <span className="block text-muted-foreground text-xs">
+                        {profile.resultText.trim() === "" ? "Résultat à rédiger" : "Résultat rédigé"}
                       </span>
-                      {profilesWithIssues.has(profile.id) ? (
-                        <CircleAlert
-                          className="mt-0.5 size-4 shrink-0 text-warning"
-                          strokeWidth={1.75}
-                          aria-label="À compléter"
-                        />
-                      ) : null}
-                    </button>
-                  </li>
-                );
-              })}
-            </ol>
-            {canAdd ? (
-              <Button type="button" variant="ghost" size="sm" className="cursor-pointer" onClick={addProfile}>
-                <Plus />
-                Ajouter un profil
-              </Button>
-            ) : null}
+                    </span>
+                    {profilesWithIssues.has(profile.id) ? (
+                      <CircleAlert
+                        className="mt-0.5 size-4 shrink-0 text-warning"
+                        strokeWidth={1.75}
+                        aria-label="À compléter"
+                      />
+                    ) : null}
+                  </button>
+                </li>
+              );
+            })}
+          </ol>
+          <p className="text-muted-foreground text-xs">
+            Nom, priorité, ajout et suppression des profils :{" "}
+            <button
+              type="button"
+              className="cursor-pointer text-primary underline-offset-4 hover:underline"
+              onClick={onGoToProfiles}
+            >
+              étape Profils
+            </button>
+            .
+          </p>
+        </nav>
+
+        <div className="min-w-0 space-y-6">
+          <p className="font-medium text-sm">Résultat du profil « {profileName} »</p>
+
+          <div className="grid gap-1.5">
+            <Label htmlFor="profile-result-title">Titre du résultat</Label>
+            <Input
+              id="profile-result-title"
+              value={selected.resultTitle}
+              onChange={(event) => patch(selected.id, { resultTitle: event.target.value })}
+              maxLength={160}
+              disabled={isReadOnly}
+              placeholder={`Ex. Vous êtes une ${selected.name.trim() || "Bâtisseuse"}`}
+              autoComplete="off"
+              className="h-11 sm:h-8 md:text-sm"
+            />
+            <p className="text-muted-foreground text-xs">Vide : le nom du profil sert de titre.</p>
+          </div>
+          <div className="grid gap-1.5">
+            <Label htmlFor={focusIds.resultText}>Texte du résultat</Label>
+            <Textarea
+              id={focusIds.resultText}
+              value={selected.resultText}
+              onChange={(event) => patch(selected.id, { resultText: event.target.value })}
+              maxLength={4000}
+              rows={6}
+              disabled={isReadOnly}
+              aria-invalid={isTextMissing ? true : undefined}
+              placeholder="La valeur offerte : ce que ce profil révèle, un premier conseil à appliquer seule."
+              className="md:text-sm"
+            />
             <p className="text-muted-foreground text-xs">
-              L'ordre de la liste est l'ordre de définition, utilisé en dernier recours en cas d'égalité.
+              Principe 70/30 : ce texte doit suffire seul ; l'appel à l'action propose la suite, l'accompagnement.
             </p>
-          </nav>
+          </div>
 
-          <div className="min-w-0 space-y-5">
-            <div className="flex items-center justify-between gap-2">
-              <p className="font-medium text-sm">Profil {selectedIndex + 1}</p>
-              {!isReadOnly ? (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  className="cursor-pointer text-destructive hover:text-destructive"
-                  onClick={() => setDeleteId(selected.id)}
-                >
-                  <Trash2 />
-                  Supprimer le profil
-                </Button>
-              ) : null}
-            </div>
-
-            <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_8rem]">
-              <div className="grid gap-1.5">
-                <Label htmlFor={fieldId("name")}>Nom du profil</Label>
-                <Input
-                  id={fieldId("name")}
-                  value={selected.name}
-                  onChange={(event) => patch(selected.id, { name: event.target.value })}
-                  maxLength={60}
-                  disabled={isReadOnly}
-                  placeholder="Ex. Bâtisseuse"
-                  autoComplete="off"
-                  className="md:text-sm"
-                />
-              </div>
-              <div className="grid gap-1.5">
-                <Label htmlFor={fieldId("priority")}>Priorité</Label>
-                <Input
-                  id={fieldId("priority")}
-                  type="number"
-                  inputMode="numeric"
-                  min={0}
-                  max={100}
-                  step={1}
-                  value={selected.priority}
-                  onChange={(event) => {
-                    const value = Number.parseInt(event.target.value, 10);
-                    patch(selected.id, { priority: Number.isNaN(value) ? 0 : Math.min(Math.max(value, 0), 100) });
-                  }}
-                  disabled={isReadOnly}
-                  aria-describedby={fieldId("priority-hint")}
-                  className="tabular-nums md:text-sm"
-                />
-              </div>
-            </div>
-            <p id={fieldId("priority-hint")} className="-mt-2 text-muted-foreground text-xs">
-              Priorité de 0 à 100 : la plus haute l'emporte en cas d'égalité de réponses.
-            </p>
-
-            <div className="grid gap-1.5">
-              <Label htmlFor={fieldId("result-title")}>Titre du résultat</Label>
-              <Input
-                id={fieldId("result-title")}
-                value={selected.resultTitle}
-                onChange={(event) => patch(selected.id, { resultTitle: event.target.value })}
-                maxLength={160}
-                disabled={isReadOnly}
-                placeholder="Ex. Vous êtes une Bâtisseuse"
-                autoComplete="off"
-                className="md:text-sm"
-              />
-            </div>
-            <div className="grid gap-1.5">
-              <Label htmlFor={fieldId("result-text")}>Texte du résultat</Label>
-              <Textarea
-                id={fieldId("result-text")}
-                value={selected.resultText}
-                onChange={(event) => patch(selected.id, { resultText: event.target.value })}
-                maxLength={4000}
-                rows={7}
-                disabled={isReadOnly}
-                placeholder="La valeur offerte : ce que ce profil révèle, ses forces, un premier conseil à appliquer seule."
-                className="md:text-sm"
-              />
+          <section
+            id={focusIds.resultLists}
+            tabIndex={-1}
+            aria-labelledby="result-lists-heading"
+            className="scroll-mt-24 space-y-4 rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <div className="space-y-1">
+              <h4 id="result-lists-heading" className="font-medium text-sm">
+                Forces, axes de progrès, recommandations
+              </h4>
               <p className="text-muted-foreground text-xs">
-                Principe 70/30 : ce texte doit suffire seul ; l'appel à l'action propose la suite, l'accompagnement.
+                Facultatives, 5 éléments au plus chacune ; affichées sous le texte du résultat si elles sont remplies.
               </p>
             </div>
+            {isLocked ? (
+              <p className="flex items-start gap-2 rounded-md bg-muted px-3 py-2 text-sm">
+                <Lock className="mt-0.5 size-4 shrink-0 text-muted-foreground" strokeWidth={1.75} aria-hidden />
+                <span>
+                  Capture obligatoire après le résultat : ces listes et l'appel à l'action ne s'affichent qu'après
+                  l'envoi du formulaire. Prévoyez au moins un élément à débloquer.{" "}
+                  <button
+                    type="button"
+                    className="cursor-pointer text-primary underline-offset-4 hover:underline"
+                    onClick={onGoToCapture}
+                  >
+                    Régler la capture
+                  </button>
+                </span>
+              </p>
+            ) : null}
+            <div className="grid gap-6">
+              {RESULT_LISTS.map((list) => (
+                <ResultListEditor
+                  key={`${selected.id}-${list.key}`}
+                  id={`profile-${list.key}`}
+                  label={list.label}
+                  itemLabel={list.itemLabel}
+                  placeholder={list.placeholder}
+                  items={selected[list.key]}
+                  isReadOnly={isReadOnly}
+                  onChange={(items) => patch(selected.id, { [list.key]: items })}
+                />
+              ))}
+            </div>
+          </section>
 
+          <div className="grid gap-1.5">
+            <Label htmlFor={focusIds.resultTag}>Étiquette posée sur la répondante</Label>
+            <TagPicker
+              key={selected.id}
+              id={focusIds.resultTag}
+              value={selected.tagId}
+              tags={tags}
+              suggestedName={selected.name}
+              isReadOnly={isReadOnly}
+              onChange={(tagId) => patch(selected.id, { tagId })}
+              onTagCreated={onTagCreated}
+            />
+          </div>
+
+          <fieldset className="grid gap-4 sm:grid-cols-2">
+            <legend className="mb-2 font-medium text-sm">Appel à l'action (facultatif)</legend>
             <div className="grid gap-1.5">
-              <Label htmlFor={fieldId("tag")}>Étiquette posée sur la répondante</Label>
-              <TagPicker
-                key={selected.id}
-                id={fieldId("tag")}
-                value={selected.tagId}
-                tags={tags}
-                suggestedName={selected.name}
-                isReadOnly={isReadOnly}
-                onChange={(tagId) => patch(selected.id, { tagId })}
-                onTagCreated={onTagCreated}
+              <Label htmlFor={focusIds.resultCtaLabel} className="font-normal">
+                Texte du bouton
+              </Label>
+              <Input
+                id={focusIds.resultCtaLabel}
+                value={selected.ctaLabel}
+                onChange={(event) => patch(selected.id, { ctaLabel: event.target.value })}
+                maxLength={60}
+                disabled={isReadOnly}
+                placeholder="Ex. Prendre rendez-vous"
+                autoComplete="off"
+                aria-invalid={isCtaLabelMissing ? true : undefined}
+                className="h-11 sm:h-8 md:text-sm"
               />
             </div>
+            <div className="grid gap-1.5">
+              <Label htmlFor={focusIds.resultCtaUrl} className="font-normal">
+                Lien du bouton
+              </Label>
+              <Input
+                id={focusIds.resultCtaUrl}
+                type="url"
+                inputMode="url"
+                value={selected.ctaUrl}
+                onChange={(event) => patch(selected.id, { ctaUrl: event.target.value })}
+                maxLength={500}
+                disabled={isReadOnly}
+                placeholder="https://"
+                autoComplete="off"
+                aria-invalid={isCtaUrlInvalid ? true : undefined}
+                aria-describedby={isCtaUrlInvalid ? "profile-cta-url-error" : undefined}
+                className="h-11 sm:h-8 md:text-sm"
+              />
+              {isCtaUrlInvalid ? (
+                <p id="profile-cta-url-error" className="text-destructive text-xs">
+                  Le lien doit commencer par http:// ou https://.
+                </p>
+              ) : null}
+            </div>
+          </fieldset>
 
-            <fieldset className="grid gap-4 sm:grid-cols-2">
-              <legend className="mb-2 font-medium text-sm">Appel à l'action (facultatif)</legend>
-              <div className="grid gap-1.5">
-                <Label htmlFor={fieldId("cta-label")} className="font-normal">
-                  Texte du bouton
-                </Label>
-                <Input
-                  id={fieldId("cta-label")}
-                  value={selected.ctaLabel}
-                  onChange={(event) => patch(selected.id, { ctaLabel: event.target.value })}
-                  maxLength={60}
-                  disabled={isReadOnly}
-                  placeholder="Ex. Prendre rendez-vous"
-                  autoComplete="off"
-                  className="md:text-sm"
-                />
-              </div>
-              <div className="grid gap-1.5">
-                <Label htmlFor={fieldId("cta-url")} className="font-normal">
-                  Lien du bouton
-                </Label>
-                <Input
-                  id={fieldId("cta-url")}
-                  type="url"
-                  inputMode="url"
-                  value={selected.ctaUrl}
-                  onChange={(event) => patch(selected.id, { ctaUrl: event.target.value })}
-                  maxLength={500}
-                  disabled={isReadOnly}
-                  placeholder="https://"
-                  autoComplete="off"
-                  aria-invalid={isCtaUrlInvalid ? true : undefined}
-                  aria-describedby={isCtaUrlInvalid ? fieldId("cta-url-error") : undefined}
-                  className="md:text-sm"
-                />
-                {isCtaUrlInvalid ? (
-                  <p id={fieldId("cta-url-error")} className="text-destructive text-xs">
-                    Le lien doit commencer par http:// ou https://.
-                  </p>
-                ) : null}
-              </div>
-            </fieldset>
-
-            {selectedIssues.length > 0 ? (
-              <ul className="space-y-1 rounded-md bg-warning-subtle px-3 py-2 text-sm text-warning">
-                {selectedIssues.map((issue) => (
-                  <li key={issue.code}>{issue.message}</li>
-                ))}
-              </ul>
-            ) : null}
-          </div>
+          {selectedIssues.length > 0 ? (
+            <ul className="space-y-1 rounded-md bg-warning-subtle px-3 py-2 text-sm text-warning">
+              {selectedIssues.map((issue, position) => (
+                // Plusieurs RESULT_ITEM_EMPTY possibles pour un même profil (une par liste)
+                // biome-ignore lint/suspicious/noArrayIndexKey: messages sans identifiant propre
+                <li key={`${issue.code}-${position}`}>{issue.message}</li>
+              ))}
+            </ul>
+          ) : null}
         </div>
-      </Panel>
-
-      {tieRule}
-
-      <DeleteConfirmationDialog
-        open={deleteId !== null}
-        onOpenChange={(open) => (open ? undefined : setDeleteId(null))}
-        title="Supprimer ce profil ?"
-        description="Les réponses rattachées à ce profil n'auront plus de profil : rattachez-les à un autre avant de publier. La version déjà publiée n'est pas modifiée tant que vous ne republiez pas."
-        confirmLabel="Supprimer le profil"
-        onConfirm={confirmDelete}
-      />
-    </div>
+      </div>
+    </Panel>
   );
 }

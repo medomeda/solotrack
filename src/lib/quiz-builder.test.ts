@@ -5,6 +5,7 @@ import { defaultQuizContent, quizContentSchema } from "@/server/schemas/quiz-con
 
 import {
   adjacentSteps,
+  answerPointsFor,
   buildShareLinks,
   countIssuesByStep,
   formatSavedAt,
@@ -17,6 +18,7 @@ import {
   profileAnswerCounts,
   removeProfile,
   sanitizeContentForSave,
+  setAnswerPoints,
   slugFollowsTitle,
   withUtm,
 } from "./quiz-builder";
@@ -30,7 +32,13 @@ const P2 = "33333333-3333-4333-8333-333333333332";
 function sampleContent() {
   const content = defaultQuizContent();
   content.profiles = [newProfile(P1), newProfile(P2)];
-  content.questions = [{ ...newQuestion(Q1), text: "Q", answers: [newAnswer(A1, P1), newAnswer(A2, P2)] }];
+  content.questions = [
+    {
+      ...newQuestion(Q1),
+      text: "Q",
+      answers: [setAnswerPoints(newAnswer(A1), P1, 1), setAnswerPoints(setAnswerPoints(newAnswer(A2), P2, 3), P1, 2)],
+    },
+  ];
   return content;
 }
 
@@ -43,7 +51,9 @@ describe("parseBuilderStep / adjacentSteps", () => {
   });
 
   it("donne l'étape précédente et la suivante, sans déborder", () => {
-    expect(adjacentSteps("informations")).toEqual({ previous: undefined, next: "questions" });
+    expect(parseBuilderStep("profils")).toBe("profils");
+    expect(adjacentSteps("informations")).toEqual({ previous: undefined, next: "profils" });
+    expect(adjacentSteps("profils")).toEqual({ previous: "informations", next: "questions" });
     expect(adjacentSteps("capture")).toEqual({ previous: "resultats", next: "publication" });
     expect(adjacentSteps("publication")).toEqual({ previous: "capture", next: undefined });
   });
@@ -64,22 +74,56 @@ describe("moveItem", () => {
   });
 });
 
-describe("removeProfile / profileAnswerCounts", () => {
-  it("retire le profil et détache les réponses qui le visaient", () => {
-    const next = removeProfile(sampleContent(), P1);
-    expect(next.profiles.map((profile) => profile.id)).toEqual([P2]);
-    expect(next.questions[0]?.answers.map((answer) => answer.profileId)).toEqual([null, P2]);
+describe("points par profil : setAnswerPoints / removeProfile / profileAnswerCounts", () => {
+  it("fixe les points d'un profil (entier borné 0..10), garde l'entrée à 0, ne touche pas aux autres", () => {
+    const answer = setAnswerPoints(newAnswer(A1), P1, 4);
+    expect(answer.profilePoints).toEqual([{ profileId: P1, points: 4 }]);
+    const both = setAnswerPoints(answer, P2, 2);
+    expect(both.profilePoints).toEqual([
+      { profileId: P1, points: 4 },
+      { profileId: P2, points: 2 },
+    ]);
+    expect(setAnswerPoints(both, P1, 0).profilePoints).toEqual([
+      { profileId: P1, points: 0 },
+      { profileId: P2, points: 2 },
+    ]);
+    expect(answerPointsFor(setAnswerPoints(both, P1, 42), P1)).toBe(10);
+    expect(answerPointsFor(setAnswerPoints(both, P1, -3), P1)).toBe(0);
+    expect(answerPointsFor(setAnswerPoints(both, P1, 2.6), P1)).toBe(3);
+    expect(answerPointsFor(newAnswer(A1), P1)).toBe(0);
+    // Immuable
+    expect(answer.profilePoints).toEqual([{ profileId: P1, points: 4 }]);
   });
 
-  it("compte les réponses par profil (0 pour un profil jamais visé)", () => {
+  it("retire le profil et ses entrées de points dans chaque réponse", () => {
+    const next = removeProfile(sampleContent(), P1);
+    expect(next.profiles.map((profile) => profile.id)).toEqual([P2]);
+    expect(next.questions[0]?.answers.map((answer) => answer.profilePoints)).toEqual([
+      [],
+      [{ profileId: P2, points: 3 }],
+    ]);
+    expect(quizContentSchema.safeParse(next).success).toBe(true);
+  });
+
+  it("compte les réponses donnant au moins un point à chaque profil (0 pour un profil jamais visé)", () => {
     const content = sampleContent();
     expect(profileAnswerCounts(content)).toEqual(
       new Map([
-        [P1, 1],
+        [P1, 2],
         [P2, 1],
       ]),
     );
     expect(profileAnswerCounts(removeProfile(content, P1))).toEqual(new Map([[P2, 1]]));
+    const zero = {
+      ...content,
+      questions: content.questions.map((q) => ({ ...q, answers: q.answers.map((a) => setAnswerPoints(a, P2, 0)) })),
+    };
+    expect(profileAnswerCounts(zero).get(P2)).toBe(0);
+  });
+
+  it("nouveau profil : listes du résultat vides, valide en brouillon", () => {
+    expect(newProfile(P1)).toMatchObject({ strengths: [], improvements: [], recommendations: [], tagId: null });
+    expect(quizContentSchema.safeParse(sampleContent()).success).toBe(true);
   });
 });
 
@@ -98,7 +142,7 @@ describe("sanitizeContentForSave", () => {
 describe("countIssuesByStep", () => {
   it("regroupe les problèmes bloquants par étape", () => {
     const issues = validateForPublish({ title: "", content: defaultQuizContent(), tagIds: new Set() });
-    expect(countIssuesByStep(issues)).toEqual({ informations: 1, questions: 1, resultats: 1 });
+    expect(countIssuesByStep(issues)).toEqual({ informations: 1, profils: 1, questions: 1 });
   });
 });
 

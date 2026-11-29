@@ -3,10 +3,17 @@
  * adresse publique, liens de partage. Aucune logique de calcul du résultat ici (voir `quiz-engine.ts`).
  */
 import { type PublishIssue, QUIZ_BUILDER_STEPS, type QuizBuilderStep, suggestQuizSlug } from "@/lib/quiz-engine";
-import type { QuizAnswer, QuizContent, QuizProfile, QuizQuestion } from "@/server/schemas/quiz-content";
+import {
+  QUIZ_MAX_POINTS,
+  type QuizAnswer,
+  type QuizContent,
+  type QuizProfile,
+  type QuizQuestion,
+} from "@/server/schemas/quiz-content";
 
 export const QUIZ_STEP_LABELS: Record<QuizBuilderStep, string> = {
   informations: "Informations",
+  profils: "Profils",
   questions: "Questions",
   resultats: "Résultats",
   capture: "Capture",
@@ -28,8 +35,8 @@ export function adjacentSteps(step: QuizBuilderStep): { previous?: QuizBuilderSt
 /* Édition du contenu (immuable)                                              */
 /* -------------------------------------------------------------------------- */
 
-export function newAnswer(id: string, profileId: string | null = null): QuizAnswer {
-  return { id, text: "", profileId };
+export function newAnswer(id: string): QuizAnswer {
+  return { id, text: "", profilePoints: [] };
 }
 
 export function newQuestion(id: string): QuizQuestion {
@@ -37,7 +44,19 @@ export function newQuestion(id: string): QuizQuestion {
 }
 
 export function newProfile(id: string): QuizProfile {
-  return { id, name: "", priority: 0, resultTitle: "", resultText: "", tagId: null, ctaLabel: "", ctaUrl: "" };
+  return {
+    id,
+    name: "",
+    priority: 0,
+    tagId: null,
+    resultTitle: "",
+    resultText: "",
+    strengths: [],
+    improvements: [],
+    recommendations: [],
+    ctaLabel: "",
+    ctaUrl: "",
+  };
 }
 
 /** Déplace l'élément d'un cran (`-1` vers le haut, `1` vers le bas) ; hors bornes : liste inchangée. */
@@ -50,7 +69,7 @@ export function moveItem<T>(list: readonly T[], index: number, delta: -1 | 1): T
   return next;
 }
 
-/** Supprime un profil ET remet à `null` le profil des réponses qui le visaient (bloquant à la publication, spec §3). */
+/** Supprime un profil ET retire ses entrées des points de chaque réponse (spec §3). */
 export function removeProfile(content: QuizContent, profileId: string): QuizContent {
   return {
     ...content,
@@ -58,19 +77,43 @@ export function removeProfile(content: QuizContent, profileId: string): QuizCont
     questions: content.questions.map((question) => ({
       ...question,
       answers: question.answers.map((answer) =>
-        answer.profileId === profileId ? { ...answer, profileId: null } : answer,
+        answer.profilePoints.some((entry) => entry.profileId === profileId)
+          ? { ...answer, profilePoints: answer.profilePoints.filter((entry) => entry.profileId !== profileId) }
+          : answer,
       ),
     })),
   };
 }
 
-/** Nombre de réponses rattachées à chaque profil (un profil à 0 ne peut pas être obtenu). */
+/** Points donnés par une réponse à un profil (0 sans entrée). */
+export function answerPointsFor(answer: QuizAnswer, profileId: string): number {
+  return answer.profilePoints.find((entry) => entry.profileId === profileId)?.points ?? 0;
+}
+
+/**
+ * Fixe les points d'une réponse pour un profil (entier borné à 0..10). L'entrée est conservée à 0 (curseur remis à
+ * zéro, admis en brouillon et sans effet) ; les autres profils et l'ordre des entrées sont inchangés.
+ */
+export function setAnswerPoints(answer: QuizAnswer, profileId: string, points: number): QuizAnswer {
+  const value = Math.min(QUIZ_MAX_POINTS, Math.max(0, Math.round(Number.isFinite(points) ? points : 0)));
+  const exists = answer.profilePoints.some((entry) => entry.profileId === profileId);
+  return {
+    ...answer,
+    profilePoints: exists
+      ? answer.profilePoints.map((entry) => (entry.profileId === profileId ? { profileId, points: value } : entry))
+      : [...answer.profilePoints, { profileId, points: value }],
+  };
+}
+
+/** Nombre de réponses donnant au moins un point à chaque profil (un profil à 0 ne peut pas être obtenu). */
 export function profileAnswerCounts(content: QuizContent): Map<string, number> {
   const counts = new Map<string, number>(content.profiles.map((profile) => [profile.id, 0]));
   for (const question of content.questions) {
     for (const answer of question.answers) {
-      if (answer.profileId && counts.has(answer.profileId)) {
-        counts.set(answer.profileId, (counts.get(answer.profileId) ?? 0) + 1);
+      for (const entry of answer.profilePoints) {
+        if (entry.points > 0 && counts.has(entry.profileId)) {
+          counts.set(entry.profileId, (counts.get(entry.profileId) ?? 0) + 1);
+        }
       }
     }
   }

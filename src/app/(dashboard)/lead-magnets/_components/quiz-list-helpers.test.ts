@@ -18,16 +18,16 @@ describe("filtre de la liste", () => {
 
 describe("describeDeletionImpact", () => {
   it("annonce les pertes chiffrées et ce qui est conservé", () => {
-    const text = describeDeletionImpact({ completed: 12, started: 30, visits: 1500 });
-    expect(text).toContain("12 quiz terminés");
+    const text = describeDeletionImpact({ completed: 12, captured: 8, started: 30, visits: 1500 });
+    expect(text).toContain("12 quiz terminés (dont 8 avec un contact capturé)");
     expect(text).toContain("30 démarrages");
     expect(text).toMatch(/1\s500 visites/);
     expect(text).toContain("Les contacts, leurs Étiquettes et leurs Activités sont conservés.");
   });
 
   it("accorde au singulier", () => {
-    const text = describeDeletionImpact({ completed: 1, started: 0, visits: 1 });
-    expect(text).toContain("1 quiz terminé,");
+    const text = describeDeletionImpact({ completed: 1, captured: 0, started: 0, visits: 1 });
+    expect(text).toContain("1 quiz terminé (dont 0 avec un contact capturé),");
     expect(text).toContain("0 démarrage,");
     expect(text).toContain("1 visite ");
   });

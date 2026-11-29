@@ -38,14 +38,19 @@ async function resolved(): Promise<PublishedQuiz> {
 
 const newEmail = () => `pub-${uniqueSuffix()}@test.invalid`;
 
+const CONTACT_KEYS = new Set(["email", "firstName", "lastName", "phone", "consent", "heardFrom", "extraFields"]);
+
+/** Événement `complete` (mode avant le résultat) : les clés de coordonnées des `overrides` vont dans `contact`. */
 function completeEvent(sessionId: string, overrides: Record<string, unknown> = {}): PublicCompleteEvent {
+  const contact: Record<string, unknown> = { email: newEmail(), consent: false };
+  const rest: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(overrides)) (CONTACT_KEYS.has(key) ? contact : rest)[key] = value;
   const parsed = publicQuizEventSchema.parse({
     type: "complete",
     sessionId,
     answerIds: [fixture.answers[0]?.a, fixture.answers[1]?.a],
-    email: newEmail(),
-    consent: false,
-    ...overrides,
+    contact,
+    ...rest,
   });
   if (parsed.type !== "complete") throw new Error("type");
   return parsed;
@@ -66,6 +71,8 @@ async function pass(overrides: Record<string, unknown> = {}, sessionId = newSess
   return { outcome: await completeQuizSubmission(quiz, event), event, sessionId };
 }
 
+const emailOf = (event: PublicCompleteEvent) => event.contact?.email ?? "";
+
 const contactByEmail = async (ws: TestWorkspace, email: string) =>
   (
     await db
@@ -82,7 +89,18 @@ describe("lecture publique", () => {
     expect(view?.questions).toHaveLength(2);
     expect(view?.brand).toMatchObject({ color: "bleu", logoUrl: null });
     const json = JSON.stringify(view);
-    for (const forbidden of ["profileId", "tagId", "Bâtisseuse", a.workspaceId, quizId, "resultText"]) {
+    for (const forbidden of [
+      "profileId",
+      "profilePoints",
+      "points",
+      "tagId",
+      "Bâtisseuse",
+      "Rigueur",
+      "Texte A",
+      a.workspaceId,
+      quizId,
+      "resultText",
+    ]) {
       expect(json).not.toContain(forbidden);
     }
   });
@@ -151,15 +169,21 @@ describe("soumission : nouveau contact", () => {
     const { outcome, event, sessionId } = await pass({ firstName: "Awa", heardFrom: "Instagram" });
     expect(outcome).toEqual({
       ok: true,
+      submissionId: null,
       result: {
         title: "Vous êtes Bâtisseuse",
         text: "Texte A",
-        ctaLabel: "Prendre rendez-vous",
-        ctaUrl: "https://example.com/rdv",
+        details: {
+          strengths: ["Rigueur"],
+          improvements: [],
+          recommendations: ["Planifiez"],
+          ctaLabel: "Prendre rendez-vous",
+          ctaUrl: "https://example.com/rdv",
+        },
       },
     });
     const [quizRow] = await db.select().from(quizzes).where(eq(quizzes.id, quizId));
-    const contact = await contactByEmail(a, event.email);
+    const contact = await contactByEmail(a, emailOf(event));
     expect(contact).toMatchObject({
       type: "prospect",
       firstName: "Awa",
@@ -179,7 +203,14 @@ describe("soumission : nouveau contact", () => {
     expect(activities.find((x) => x.type === "contact_created")?.metadata).toEqual({ origin: "quiz", quizId });
 
     const [submission] = await db.select().from(quizSubmissions).where(eq(quizSubmissions.sessionId, sessionId));
-    expect(submission).toMatchObject({ status: "completed", profileId: fixture.profileA, heardFrom: "Instagram" });
+    expect(submission).toMatchObject({
+      status: "completed",
+      profileId: fixture.profileA,
+      heardFrom: "Instagram",
+      // Réponses figées dans l'ordre des questions ; capture avant le résultat : capturée à l'instant de la fin
+      answerIds: [fixture.answers[0]?.a, fixture.answers[1]?.a],
+    });
+    expect(submission?.capturedAt?.getTime()).toBe(submission?.completedAt?.getTime());
 
     const completed = activities.find((x) => x.type === "quiz_completed");
     expect(completed?.content).toBeNull();
@@ -193,6 +224,14 @@ describe("soumission : nouveau contact", () => {
         { question: "Question 1", answer: "Réponse A1" },
         { question: "Question 2", answer: "Réponse A2" },
       ],
+      profileScores: [
+        { profileId: fixture.profileA, profileName: "Bâtisseuse", points: 2 },
+        { profileId: fixture.profileB, profileName: "Visionnaire", points: 0 },
+      ],
+      extraFields: [],
+      captureMode: "before_result",
+      completedAt: submission?.completedAt?.toISOString(),
+      capturedAt: submission?.completedAt?.toISOString(),
       heardFrom: "Instagram",
       utm: { source: "facebook", medium: null, campaign: "lancement", term: null, content: null },
       referrerHost: "l.facebook.com",
@@ -203,7 +242,7 @@ describe("soumission : nouveau contact", () => {
   it("consentement coché : date, source et version du texte tracées", async () => {
     const { outcome, event } = await pass({ consent: true });
     expect(outcome.ok).toBe(true);
-    const contact = await contactByEmail(a, event.email);
+    const contact = await contactByEmail(a, emailOf(event));
     expect(contact?.consentAt).toBeInstanceOf(Date);
     expect(contact?.consentSource).toMatch(/^Quiz : Talent /);
     const completed = (await activitiesOf(contact?.id as string)).find((x) => x.type === "quiz_completed");
@@ -216,7 +255,7 @@ describe("soumission : nouveau contact", () => {
     await db.delete(tags).where(eq(tags.id, a.tagIds[0] as string));
     const { outcome, event } = await pass();
     expect(outcome.ok).toBe(true);
-    const contact = await contactByEmail(a, event.email);
+    const contact = await contactByEmail(a, emailOf(event));
     expect((await activitiesOf(contact?.id as string)).map((x) => x.type).sort()).toEqual([
       "contact_created",
       "quiz_completed",
@@ -274,7 +313,7 @@ describe("soumission : refus sans écriture", () => {
     const quiz = await resolved();
     const event = completeEvent(newSessionId());
     expect(await completeQuizSubmission(quiz, event)).toEqual({ ok: false, reason: "NO_SUBMISSION" });
-    await expectNothingWritten(event.email);
+    await expectNothingWritten(emailOf(event));
   });
 
   it("trop rapide : BOT", async () => {
@@ -283,13 +322,29 @@ describe("soumission : refus sans écriture", () => {
     await startQuizSubmission(quiz, { type: "start", sessionId, renderedVersionId: quiz.version.id });
     const event = completeEvent(sessionId);
     expect(await completeQuizSubmission(quiz, event)).toEqual({ ok: false, reason: "BOT" });
-    await expectNothingWritten(event.email);
+    await expectNothingWritten(emailOf(event));
+  });
+
+  it("mode avant le résultat sans coordonnées : INVALID, participation non terminée", async () => {
+    const quiz = await resolved();
+    const sessionId = newSessionId();
+    await startQuizSubmission(quiz, { type: "start", sessionId, renderedVersionId: quiz.version.id });
+    await ageSubmission(quizId, sessionId);
+    const event = publicQuizEventSchema.parse({
+      type: "complete",
+      sessionId,
+      answerIds: [fixture.answers[0]?.a, fixture.answers[1]?.a],
+    });
+    if (event.type !== "complete") throw new Error("type");
+    expect(await completeQuizSubmission(quiz, event)).toEqual({ ok: false, reason: "INVALID" });
+    const [submission] = await db.select().from(quizSubmissions).where(eq(quizSubmissions.sessionId, sessionId));
+    expect(submission).toMatchObject({ status: "started", answerIds: null, capturedAt: null });
   });
 
   it("réponse manquante, forgée ou « connu par » hors choix : INVALID", async () => {
     const missing = await pass({ answerIds: [fixture.answers[0]?.a] });
     expect(missing.outcome).toEqual({ ok: false, reason: "INVALID" });
-    await expectNothingWritten(missing.event.email);
+    await expectNothingWritten(emailOf(missing.event));
 
     const forged = await pass({ answerIds: [fixture.answers[0]?.a, fixture.profileB] });
     expect(forged.outcome).toEqual({ ok: false, reason: "INVALID" });
@@ -315,10 +370,15 @@ describe("soumission : refus sans écriture", () => {
       type: "complete",
       sessionId: newSessionId(),
       answerIds: [fixture.answers[0]?.a],
-      email: newEmail(),
-      consent: false,
+      contact: { email: newEmail(), consent: false },
     };
+    expect(publicQuizEventSchema.safeParse(base).success).toBe(true);
     expect(publicQuizEventSchema.safeParse({ ...base, profileId: fixture.profileB }).success).toBe(false);
+    expect(publicQuizEventSchema.safeParse({ ...base, contact: { ...base.contact, points: 3 } }).success).toBe(false);
+    // Ancienne forme (coordonnées à plat) : refusée
+    expect(
+      publicQuizEventSchema.safeParse({ ...base, contact: undefined, email: newEmail(), consent: false }).success,
+    ).toBe(false);
     expect(publicQuizEventSchema.safeParse({ ...base, score: 10 }).success).toBe(false);
     expect(publicQuizEventSchema.safeParse({ ...base, workspaceId: b.workspaceId }).success).toBe(false);
     expect(publicQuizEventSchema.safeParse({ ...base, website: "http://spam" }).success).toBe(false);
@@ -334,7 +394,7 @@ describe("soumission : refus sans écriture", () => {
     await db.delete(pipelineStages).where(eq(pipelineStages.workspaceId, a.workspaceId));
     const event = completeEvent(sessionId);
     expect(await completeQuizSubmission(quiz, event)).toEqual({ ok: false, reason: "INTERNAL" });
-    await expectNothingWritten(event.email);
+    await expectNothingWritten(emailOf(event));
     const [submission] = await db.select().from(quizSubmissions).where(eq(quizSubmissions.sessionId, sessionId));
     expect(submission?.status).toBe("started");
   });
@@ -373,7 +433,7 @@ describe("participation liée à sa version", () => {
     await ageSubmission(quizId, sessionId);
     const event = completeEvent(sessionId);
     expect((await completeQuizSubmission(republished, event)).ok).toBe(true);
-    const contact = await contactByEmail(a, event.email);
+    const contact = await contactByEmail(a, emailOf(event));
     const completed = (await activitiesOf(contact?.id as string)).find((x) => x.type === "quiz_completed");
     expect(completed?.metadata).toMatchObject({
       versionId: v1,
@@ -440,8 +500,8 @@ describe("revue QA : contact existant et frontière du workspace", () => {
       answerIds: [other.fixture.answers[0]?.a, other.fixture.answers[1]?.a],
     });
     expect(outcome).toEqual({ ok: false, reason: "INVALID" });
-    expect(await contactByEmail(a, event.email)).toBeUndefined();
-    expect(await contactByEmail(b, event.email)).toBeUndefined();
+    expect(await contactByEmail(a, emailOf(event))).toBeUndefined();
+    expect(await contactByEmail(b, emailOf(event))).toBeUndefined();
   });
 
   it("une participation d'un quiz ne peut pas être terminée par un autre quiz (même session)", async () => {
@@ -457,12 +517,11 @@ describe("revue QA : contact existant et frontière du workspace", () => {
       type: "complete",
       sessionId,
       answerIds: [other.fixture.answers[0]?.a, other.fixture.answers[1]?.a],
-      email: newEmail(),
-      consent: false,
+      contact: { email: newEmail(), consent: false },
     });
     if (event.type !== "complete") throw new Error("type");
     expect(await completeQuizSubmission(otherQuiz, event)).toEqual({ ok: false, reason: "NO_SUBMISSION" });
-    expect(await contactByEmail(b, event.email)).toBeUndefined();
+    expect(await contactByEmail(b, emailOf(event))).toBeUndefined();
     const [submission] = await db.select().from(quizSubmissions).where(eq(quizSubmissions.sessionId, sessionId));
     expect(submission).toMatchObject({ quizId, status: "started" });
   });
@@ -491,7 +550,7 @@ describe("revue QA : dépublier conserve les données", () => {
 
     const [submission] = await db.select().from(quizSubmissions).where(eq(quizSubmissions.sessionId, sessionId));
     expect(submission?.status).toBe("completed");
-    const contact = await contactByEmail(a, event.email);
+    const contact = await contactByEmail(a, emailOf(event));
     expect(contact).toBeDefined();
     expect((await activitiesOf(contact?.id as string)).some((x) => x.type === "quiz_completed")).toBe(true);
 

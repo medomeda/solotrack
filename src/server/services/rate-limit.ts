@@ -21,6 +21,8 @@ export const RATE_LIMITS = {
   quizEvent: 60,
   /** Soumissions, par IP et par quiz. 30 et non 5 : un atelier sur un même Wi-Fi ou une IP partagée d'opérateur mobile ne doit pas bloquer de vraies répondantes (décision du 2026-11-29). */
   quizComplete: 30,
+  /** Captures différées (événement `capture`, ADR 005 §4), par IP et par quiz. */
+  quizCapture: 30,
 } as const;
 
 const PURGE_PROBABILITY = 0.01;
@@ -45,6 +47,7 @@ export const rateLimitKeys = {
   public: (ipHash: string) => `public:${ipHash}`,
   quizEvent: (quizId: string, ipHash: string) => `quiz-event:${quizId}:${ipHash}`,
   quizComplete: (quizId: string, ipHash: string) => `quiz-complete:${quizId}:${ipHash}`,
+  quizCapture: (quizId: string, ipHash: string) => `quiz-capture:${quizId}:${ipHash}`,
 };
 
 /**

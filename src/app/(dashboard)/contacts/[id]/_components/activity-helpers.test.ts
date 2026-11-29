@@ -4,6 +4,7 @@ import type { ContactActivity } from "@/server/services/contact-types";
 
 import {
   describeActivity,
+  formatCaptureDelay,
   formatDayLabel,
   formatRelativeTime,
   groupActivitiesByDay,
@@ -134,7 +135,50 @@ describe("Activité quiz_completed (épic 2.1)", () => {
       ],
       referrerHost: "l.facebook.com",
       hasConsent: true,
+      // Activité du 28/11 (avant la refonte) : ni points, ni champs complémentaires, ni moment de capture
+      profileScores: [],
+      extraFields: [],
+      captureMoment: null,
     });
+  });
+
+  it("Activité enrichie (ADR 005) : points par profil, champs complémentaires, moment de la capture", () => {
+    const enriched = {
+      ...metadata,
+      profileScores: [
+        { profileId: "p", profileName: "Bâtisseuse", points: 7 },
+        { profileId: "p2", profileName: "Visionnaire", points: 1 },
+      ],
+      extraFields: [{ id: "f", label: "Votre objectif", value: "Changer de métier" }],
+      captureMode: "after_result_optional",
+      completedAt: "2026-11-29T10:00:00.000Z",
+      capturedAt: "2026-11-29T10:03:20.000Z",
+    };
+    expect(readQuizDetails(enriched)).toMatchObject({
+      profileScores: [
+        { profileName: "Bâtisseuse", points: 7 },
+        { profileName: "Visionnaire", points: 1 },
+      ],
+      extraFields: [{ label: "Votre objectif", value: "Changer de métier" }],
+      captureMoment: "Après le résultat (formulaire facultatif), 3 min plus tard",
+    });
+    expect(readQuizDetails({ ...enriched, captureMode: "before_result" })?.captureMoment).toBe("Avant le résultat");
+    expect(
+      readQuizDetails({ ...enriched, captureMode: "after_result_required", capturedAt: null })?.captureMoment,
+    ).toBe("Après le résultat (formulaire obligatoire)");
+    // Seuls des éléments nouveaux suffisent à rendre le détail dépliable
+    expect(readQuizDetails({ captureMode: "before_result" })).not.toBeNull();
+  });
+
+  it("formatCaptureDelay : minutes, heures, dates absentes ou incohérentes", () => {
+    const at = "2026-11-29T10:00:00.000Z";
+    expect(formatCaptureDelay(at, "2026-11-29T10:00:30.000Z")).toBe("moins d'une minute plus tard");
+    expect(formatCaptureDelay(at, "2026-11-29T10:45:00.000Z")).toBe("45 min plus tard");
+    expect(formatCaptureDelay(at, "2026-11-29T12:00:00.000Z")).toBe("2 h plus tard");
+    expect(formatCaptureDelay(at, "2026-11-29T12:05:00.000Z")).toBe("2 h 05 plus tard");
+    expect(formatCaptureDelay(at, "2026-11-29T09:00:00.000Z")).toBeNull();
+    expect(formatCaptureDelay(null, at)).toBeNull();
+    expect(formatCaptureDelay("pas une date", at)).toBeNull();
   });
 
   it("lecture défensive : metadata absente ou partielle = libellé seul, jamais d'erreur", () => {
@@ -161,7 +205,17 @@ describe("Activité quiz_completed (épic 2.1)", () => {
       utm: [],
       referrerHost: null,
       hasConsent: null,
+      profileScores: [],
+      extraFields: [],
+      captureMoment: null,
     });
+    expect(
+      readQuizDetails({
+        profileScores: [{ profileName: "X", points: "7" }, { points: 2 }, null],
+        extraFields: [{ label: "L" }, { label: "L", value: 3 }, "x"],
+        captureMode: "inconnu",
+      }),
+    ).toBeNull();
     expect(readQuizDetails({ answers: "non" })).toBeNull();
     expect(readQuizDetails(null)).toBeNull();
   });

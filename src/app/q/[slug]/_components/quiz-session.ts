@@ -7,6 +7,7 @@ import { z } from "zod";
 
 import { PUBLIC_SESSION_ID_REGEX } from "@/db/constants";
 import type { PublicQuizContent, QuizResultView } from "@/lib/quiz-engine";
+import type { QuizCaptureMode } from "@/server/schemas/quiz-content";
 
 export type RunnerStep = "intro" | "question" | "capture" | "result";
 
@@ -30,6 +31,17 @@ export type SavedProgress = {
   startedAt: number | null;
   traffic: TrafficParams;
   result: QuizResultView | null;
+  /**
+   * Capture après le résultat (ADR 005 §4) : identifiant de la participation terminée, renvoyé avec `capture`.
+   * Identifiant anonyme non devinable : aucune coordonnée n'est jamais conservée dans l'onglet.
+   */
+  submissionId: string | null;
+  /** Instant (horloge du navigateur, ms) où le résultat a été reçu : sert au délai minimal avant `capture`. */
+  completedAt: number | null;
+  /** Coordonnées enregistrées par le serveur (résultat complet reçu) : le formulaire n'est plus proposé. */
+  isCaptured: boolean;
+  /** « Non merci » (capture facultative) : le formulaire reste masqué, même après un rechargement. */
+  isCaptureDismissed: boolean;
 };
 
 const SESSION_ID = new RegExp(PUBLIC_SESSION_ID_REGEX);
@@ -61,6 +73,10 @@ export function emptyProgress(sessionId: string, traffic: TrafficParams): SavedP
     startedAt: null,
     traffic,
     result: null,
+    submissionId: null,
+    completedAt: null,
+    isCaptured: false,
+    isCaptureDismissed: false,
   };
 }
 
@@ -89,10 +105,27 @@ const savedSchema = z.object({
     .object({
       title: z.string(),
       text: z.string(),
-      ctaLabel: z.string().nullable(),
-      ctaUrl: z.string().nullable(),
+      // Contrat v2 (ADR 005) : listes et appel à l'action, nuls tant que la capture obligatoire manque
+      details: z
+        .object({
+          strengths: z.array(z.string()),
+          improvements: z.array(z.string()),
+          recommendations: z.array(z.string()),
+          ctaLabel: z.string().nullable(),
+          // Défense en profondeur : un lien enregistré dans l'onglet n'est jamais rendu s'il n'est pas http(s)
+          ctaUrl: z
+            .string()
+            .regex(/^https?:\/\//i)
+            .nullable(),
+        })
+        .nullable(),
     })
     .nullable(),
+  // Champs ajoutés le 2026-11-29 : absents d'une progression enregistrée avant la refonte → valeurs par défaut
+  submissionId: z.uuid().nullable().default(null),
+  completedAt: z.number().nullable().default(null),
+  isCaptured: z.boolean().default(false),
+  isCaptureDismissed: z.boolean().default(false),
 });
 
 /** Lecture défensive : tout contenu absent, corrompu ou d'un autre format donne `null` (on repart de zéro). */
@@ -127,19 +160,36 @@ export function firstUnansweredIndex(answers: Record<string, string>, questions:
   return questions.findIndex((question) => !answers[question.id]);
 }
 
+/** Le mode a-t-il un écran de capture entre les questions et le résultat ? (seulement « avant le résultat »). */
+export function hasCaptureStep(mode: QuizCaptureMode): boolean {
+  return mode === "before_result";
+}
+
 /**
  * Reprise après rechargement : réponses filtrées sur le contenu affiché, puis étape cohérente. On ne peut ni
- * dépasser une question sans réponse ni atteindre la capture sans avoir tout répondu.
+ * dépasser une question sans réponse ni atteindre la capture sans avoir tout répondu. Dans les modes « après le
+ * résultat », il n'y a pas d'écran de capture : on revient à la dernière question (envoi de la fin du quiz).
  */
-export function restoreProgress(saved: SavedProgress, questions: Questions): SavedProgress {
+export function restoreProgress(
+  saved: SavedProgress,
+  questions: Questions,
+  mode: QuizCaptureMode = "before_result",
+): SavedProgress {
   const answers = sanitizeAnswers(saved.answers, questions);
   const base = { ...saved, answers };
-  if (saved.step === "result") return saved.result ? base : { ...base, step: "capture", index: 0 };
+  if (saved.step === "result") {
+    if (saved.result) return base;
+    // Résultat perdu : on repasse par l'étape qui le produit
+    return hasCaptureStep(mode)
+      ? restoreProgress({ ...base, step: "capture" }, questions, mode)
+      : restoreProgress({ ...base, step: "question", index: Math.max(0, questions.length - 1) }, questions, mode);
+  }
   if (saved.step === "intro" || questions.length === 0) return { ...base, step: "intro", index: 0 };
 
   const missing = firstUnansweredIndex(answers, questions);
   if (saved.step === "capture") {
-    return missing === -1 ? { ...base, index: 0 } : { ...base, step: "question", index: missing };
+    if (missing !== -1) return { ...base, step: "question", index: missing };
+    return hasCaptureStep(mode) ? { ...base, index: 0 } : { ...base, step: "question", index: questions.length - 1 };
   }
   const index = Math.min(saved.index, questions.length - 1);
   return { ...base, index: missing !== -1 && missing < index ? missing : index };
@@ -156,11 +206,19 @@ export function orderedAnswerIds(answers: Record<string, string>, questions: Que
   return ids;
 }
 
-/** Progression affichée (0 à 100) : la capture compte comme une étape de plus que les questions. */
-export function progressPercent(step: RunnerStep, index: number, questionCount: number): number {
+/**
+ * Progression affichée (0 à 100) : la capture compte comme une étape de plus que les questions quand elle précède
+ * le résultat (`withCaptureStep`).
+ */
+export function progressPercent(
+  step: RunnerStep,
+  index: number,
+  questionCount: number,
+  withCaptureStep = true,
+): number {
   if (step === "intro" || questionCount === 0) return 0;
   if (step === "result") return 100;
-  const total = questionCount + 1;
+  const total = questionCount + (withCaptureStep ? 1 : 0);
   const done = step === "capture" ? questionCount : index;
   return Math.round((done / total) * 100);
 }
@@ -180,4 +238,24 @@ export function remainingDelayMs(startedAt: number | null, now: number, question
   const required = minimumCompletionDelayMs(questionCount) + COMPLETION_DELAY_MARGIN_MS;
   if (startedAt === null) return required;
   return Math.max(0, startedAt + required - now);
+}
+
+/**
+ * Délai minimal imposé par le serveur entre la fin du quiz et la capture différée : 2 s (`CAPTURE_MIN_DELAY_MS` de
+ * `public-quiz.ts`), plus une marge. L'instant de référence est la RÉCEPTION du résultat par le navigateur, postérieure
+ * à `completed_at` en base : attendre ce délai sur l'horloge du navigateur suffit, quelle que soit la dérive des horloges.
+ */
+export const CAPTURE_MIN_DELAY_MS = 2000;
+
+export function remainingCaptureDelayMs(completedAt: number | null, now: number): number {
+  const required = CAPTURE_MIN_DELAY_MS + COMPLETION_DELAY_MARGIN_MS;
+  if (completedAt === null) return required;
+  return Math.max(0, Math.min(required, completedAt + required - now));
+}
+
+/** Le formulaire de capture différée est-il à proposer sous le résultat ? */
+export function shouldOfferCapture(progress: SavedProgress, mode: QuizCaptureMode): boolean {
+  if (hasCaptureStep(mode) || progress.step !== "result" || !progress.result) return false;
+  if (progress.submissionId === null || progress.isCaptured) return false;
+  return !(mode === "after_result_optional" && progress.isCaptureDismissed);
 }

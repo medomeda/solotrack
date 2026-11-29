@@ -74,32 +74,89 @@ test.describe("Constructeur de quiz (épic 2.1)", () => {
     await expect(issues).toContainText("Ajoutez au moins un profil.");
     await expect(page.getByRole("button", { name: "Publier", exact: true })).toBeDisabled();
     await page.getByRole("button", { name: "Corriger : Ajoutez au moins un profil." }).click();
-    await expect(stepNav(page).getByRole("button", { name: /^Résultats/ })).toHaveAttribute("aria-current", "step");
+    await expect(stepNav(page).getByRole("button", { name: /^Profils/ })).toHaveAttribute("aria-current", "step");
+    await expect(page.getByRole("button", { name: "Ajouter un profil" })).toBeFocused();
 
-    // Résultats : un profil avec une Étiquette créée sur place
-    await page.getByRole("button", { name: "Ajouter un profil" }).click();
-    await page.getByLabel("Nom du profil").fill("Bâtisseuse");
-    await page.getByLabel("Titre du résultat").fill("Vous êtes une Bâtisseuse");
-    await page.getByLabel("Texte du résultat").fill("Vous transformez les idées en projets concrets.");
-    await page.getByLabel("Étiquette posée sur la répondante").click();
-    await page.getByRole("option", { name: "Créer une Étiquette…" }).click();
-    await page.getByPlaceholder("Nom de la nouvelle Étiquette").fill(`${E2E_TAG_PREFIX} Bâtisseuse`);
-    await page.getByRole("button", { name: "Créer l'Étiquette" }).click();
-    await expect(page.getByLabel("Étiquette posée sur la répondante")).toContainText(`${E2E_TAG_PREFIX} Bâtisseuse`);
+    // Profils (avant les questions) : deux profils, suppression confirmée d'un troisième
+    for (const [index, name] of ["Bâtisseuse", "Visionnaire", "À supprimer"].entries()) {
+      await page.getByRole("button", { name: "Ajouter un profil" }).click();
+      await page.getByLabel(`Nom du profil ${index + 1}`).fill(name);
+    }
+    await page.getByRole("button", { name: "Supprimer le profil À supprimer" }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Supprimer le profil" }).click();
+    await expect(page.getByLabel("Nom du profil 3")).toHaveCount(0);
+    await page.getByLabel("Priorité du profil 2").fill("5");
+    await expect(page.getByText("Aucun point attribué pour l'instant")).toBeVisible();
+
+    // Questions : une question, deux réponses, points par profil (compteur et saisie directe)
+    await goToStep(page, "Questions");
+    await page.getByRole("button", { name: "Ajouter une question" }).click();
+    await page.getByLabel("Question 1", { exact: true }).fill("Quand une idée vous vient, que faites-vous ?");
+    await page.getByLabel("Texte de la réponse 1").fill("Je la note");
+    await page.getByLabel("Texte de la réponse 2").fill("Je la lance");
+    for (let click = 0; click < 3; click += 1) {
+      await page.getByRole("button", { name: "Ajouter un point à Bâtisseuse (réponse 1)" }).click();
+    }
+    await expect(page.getByLabel("Points de la réponse 1 pour Bâtisseuse")).toHaveValue("3");
+    await page.getByLabel("Points de la réponse 2 pour Visionnaire").fill("2");
+    await page.getByRole("button", { name: "Ajouter un point à Bâtisseuse (réponse 2)" }).click();
+    await expect(page.getByText("Total de la réponse : 3 points")).toHaveCount(2);
+    // Potentiel : Bâtisseuse 3 au plus, Visionnaire 2 au plus (67 % du plus haut : non signalé)
+    const potential = page.getByRole("list", { name: "Potentiel par profil" });
+    await expect(potential).toContainText("3 points au plus");
+    await expect(potential).toContainText("2 points au plus");
+    await expect(potential).not.toContainText("Peu probable");
+
+    // Résultats : une page par profil, Étiquette créée sur place, liste de forces
+    await goToStep(page, "Résultats");
+    for (const name of ["Bâtisseuse", "Visionnaire"]) {
+      await page
+        .getByRole("navigation", { name: "Profils du quiz" })
+        .getByRole("button", { name: new RegExp(name) })
+        .click();
+      await page.getByLabel("Titre du résultat").fill(`Vous êtes une ${name}`);
+      await page.getByLabel("Texte du résultat").fill(`Le profil ${name} transforme les idées en projets.`);
+      await page.getByLabel("Étiquette posée sur la répondante").click();
+      await page.getByRole("option", { name: "Créer une Étiquette…" }).click();
+      await page.getByPlaceholder("Nom de la nouvelle Étiquette").fill(`${E2E_TAG_PREFIX} ${name}`);
+      await page.getByRole("button", { name: "Créer l'Étiquette" }).click();
+      await expect(page.getByLabel("Étiquette posée sur la répondante")).toContainText(`${E2E_TAG_PREFIX} ${name}`);
+    }
+    await page.getByRole("button", { name: "Ajouter une force" }).click();
+    await page.getByLabel("Forces : élément 1").fill("Vous voyez loin");
     await page.getByLabel("Texte du bouton").fill("Prendre rendez-vous");
     await page.getByLabel("Lien du bouton").fill("javascript:alert(1)");
     await expect(page.getByText("Le lien doit commencer par http:// ou https://.")).toBeVisible();
     await page.getByLabel("Lien du bouton").fill("https://exemple.fr/rdv");
 
-    // Questions : une question, deux réponses rattachées au profil
-    await goToStep(page, "Questions");
-    await page.getByRole("button", { name: "Ajouter une question" }).click();
-    await page.getByLabel("Question 1", { exact: true }).fill("Quand une idée vous vient, que faites-vous ?");
-    for (const [index, text] of ["Je la note", "Je la lance"].entries()) {
-      await page.getByLabel(`Texte de la réponse ${index + 1}`).fill(text);
-      await page.getByLabel(`Profil de la réponse ${index + 1}`).click();
-      await page.getByRole("option", { name: "Bâtisseuse" }).click();
-    }
+    // Capture : après le résultat (facultatif), téléphone obligatoire, un champ complémentaire
+    await goToStep(page, "Capture");
+    await page.getByRole("radio", { name: /Après le résultat, facultatif/ }).click();
+    await expect(page.getByRole("radio", { name: /Après le résultat, facultatif/ })).toBeChecked();
+    await page.getByRole("radio", { name: "Téléphone : obligatoire", exact: true }).click();
+    await expect(page.getByText("Toujours demandé, obligatoire")).toBeVisible();
+    await page.getByRole("button", { name: "Ajouter un champ" }).click();
+    await waitForSave(page);
+
+    // Un champ complémentaire sans libellé bloque la publication ; « Corriger » renvoie à ce champ précis
+    await goToStep(page, "Publication");
+    await page.getByRole("button", { name: "Corriger : Champ complémentaire 1 : saisissez son libellé." }).click();
+    await expect(stepNav(page).getByRole("button", { name: /^Capture/ })).toHaveAttribute("aria-current", "step");
+    await expect(page.getByLabel("Libellé", { exact: true })).toBeFocused();
+    await page.getByLabel("Libellé", { exact: true }).fill("Votre activité");
+    await page.getByLabel("Type de réponse").click();
+    await page.getByRole("option", { name: "Liste de choix" }).click();
+    await page.getByLabel("Champ 1, choix 1").fill("Coach");
+    await page.getByLabel("Champ 1, choix 2").fill("Formatrice");
+
+    // Aperçu mobile : cadre de téléphone, résultat puis formulaire avec « Non merci »
+    const preview = page.getByRole("complementary", { name: "Aperçu" });
+    await preview.getByRole("radio", { name: "Mobile" }).click();
+    await expect(preview.getByText("Aperçu mobile (écran de 390 points)")).toBeVisible();
+    await expect(preview).toContainText("Vous êtes une Visionnaire");
+    await expect(preview).toContainText("Vous voyez loin");
+    await expect(preview).toContainText("Votre activité");
+    await expect(preview).toContainText("Non merci");
     await waitForSave(page);
 
     // Publication
@@ -250,19 +307,39 @@ test.describe("Captures du constructeur", () => {
     await createQuiz(page, title);
     const builderUrl = page.url();
     await page.getByLabel("Texte d'introduction").fill("Découvrez en 2 minutes votre profil d'entrepreneuse.");
-    await goToStep(page, "Résultats");
-    await page.getByRole("button", { name: "Ajouter un profil" }).click();
-    await page.getByLabel("Nom du profil").fill("Bâtisseuse");
-    await page.getByLabel("Titre du résultat").fill("Vous êtes une Bâtisseuse");
-    await page
-      .getByLabel("Texte du résultat")
-      .fill("Vous transformez les idées en projets concrets.\nVotre force : la constance.");
-    await page.getByLabel("Texte du bouton").fill("Prendre rendez-vous");
-    await page.getByLabel("Lien du bouton").fill("https://exemple.fr/rdv");
+    await goToStep(page, "Profils");
+    for (const [index, name] of ["Bâtisseuse", "Visionnaire", "Stratège"].entries()) {
+      await page.getByRole("button", { name: "Ajouter un profil" }).click();
+      await page.getByLabel(`Nom du profil ${index + 1}`).fill(name);
+    }
     await goToStep(page, "Questions");
     await page.getByRole("button", { name: "Ajouter une question" }).click();
     await page.getByLabel("Question 1", { exact: true }).fill("Quand une idée vous vient, que faites-vous ?");
     await page.getByLabel("Texte de la réponse 1").fill("Je la note");
+    await page.getByLabel("Points de la réponse 1 pour Bâtisseuse").fill("3");
+    await page.getByLabel("Points de la réponse 1 pour Visionnaire").fill("1");
+    await page.getByLabel("Texte de la réponse 2").fill("Je la lance");
+    await page.getByLabel("Points de la réponse 2 pour Visionnaire").fill("4");
+    await goToStep(page, "Résultats");
+    await page
+      .getByRole("navigation", { name: "Profils du quiz" })
+      .getByRole("button", { name: /Bâtisseuse/ })
+      .click();
+    await page.getByLabel("Titre du résultat").fill("Vous êtes une Bâtisseuse");
+    await page
+      .getByLabel("Texte du résultat")
+      .fill("Vous transformez les idées en projets concrets.\nVotre force : la constance.");
+    await page.getByRole("button", { name: "Ajouter une force" }).click();
+    await page.getByLabel("Forces : élément 1").fill("Vous tenez vos engagements");
+    await page.getByRole("button", { name: "Ajouter une recommandation" }).click();
+    await page.getByLabel("Recommandations : élément 1").fill("Bloquez une heure par semaine pour la stratégie");
+    await page.getByLabel("Texte du bouton").fill("Prendre rendez-vous");
+    await page.getByLabel("Lien du bouton").fill("https://exemple.fr/rdv");
+    await goToStep(page, "Capture");
+    await page.getByRole("radio", { name: /Après le résultat, pour débloquer/ }).click();
+    await page.getByRole("radio", { name: "Nom : facultatif", exact: true }).click();
+    await page.getByRole("button", { name: "Ajouter un champ" }).click();
+    await page.getByLabel("Libellé", { exact: true }).fill("Votre activité");
     await waitForSave(page);
 
     for (const mode of ["light", "dark"] as const) {
@@ -272,17 +349,31 @@ test.describe("Captures du constructeur", () => {
         { name: "mobile", width: 375, height: 812 },
       ]) {
         await page.setViewportSize(viewport);
-        for (const step of ["informations", "questions", "resultats", "capture", "publication"]) {
+        for (const step of ["informations", "profils", "questions", "resultats", "capture", "publication"]) {
           await page.goto(`${builderUrl}?etape=${step}`);
+          await expect(stepNav(page)).toBeVisible();
           await page.screenshot({ path: `${dir}/builder-${step}-${mode}-${viewport.name}.png`, fullPage: true });
         }
+        // Aperçu dans le cadre de téléphone (étapes Questions et Capture)
+        for (const step of ["questions", "capture"]) {
+          await page.goto(`${builderUrl}?etape=${step}`);
+          await expect(stepNav(page)).toBeVisible();
+          const preview = page.getByRole("complementary", { name: "Aperçu" });
+          await preview.getByRole("radio", { name: "Mobile" }).click();
+          await preview.scrollIntoViewIfNeeded();
+          await preview.screenshot({ path: `${dir}/apercu-telephone-${step}-${mode}-${viewport.name}.png` });
+        }
         await page.goto("/lead-magnets");
+        await expect(page.getByRole("heading", { level: 1, name: "Lead magnets" })).toBeVisible();
         await page.screenshot({ path: `${dir}/liste-${mode}-${viewport.name}.png`, fullPage: true });
         await page.goto("/lead-magnets/nouveau");
+        await expect(page.getByRole("heading", { level: 1, name: "Nouveau lead magnet" })).toBeVisible();
         await page.screenshot({ path: `${dir}/nouveau-${mode}-${viewport.name}.png`, fullPage: true });
         await page.goto(`${builderUrl}/statistiques`);
+        await expect(stepNav(page)).toBeVisible();
         await page.screenshot({ path: `${dir}/stats-${mode}-${viewport.name}.png`, fullPage: true });
         await page.goto("/parametres/profil-de-marque");
+        await expect(page.getByRole("heading", { level: 1, name: "Profil de marque" })).toBeVisible();
         await page.screenshot({ path: `${dir}/marque-${mode}-${viewport.name}.png`, fullPage: true });
       }
     }

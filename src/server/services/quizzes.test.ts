@@ -1,5 +1,5 @@
 // Service des quiz (base blm_test) : brouillon, adresse, publication versionnée, cycle de vie, suppression, isolation.
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { contacts, interactions, quizSubmissions, quizVersions, quizVisits, quizzes, sources } from "@/db/schema";
@@ -22,7 +22,9 @@ import {
   updateQuizDraft,
 } from "@/server/services/quizzes";
 import { cleanup, createTestWorkspace, type TestWorkspace, uniqueSuffix } from "@/test/helpers";
-import { createPublishedQuiz, publishableContent } from "@/test/quiz-fixtures";
+import { createPublishedQuiz, publishableContent, withCapture } from "@/test/quiz-fixtures";
+
+import { randomUUID } from "node:crypto";
 
 let a: TestWorkspace;
 let b: TestWorkspace;
@@ -129,7 +131,7 @@ describe("publication versionnée", () => {
     const result = await publishQuiz(a.ctx(), quiz.id);
     expect(result).toMatchObject({ success: true, data: { status: "blocked" } });
     if (!result.success || result.data.status !== "blocked") return;
-    expect(result.data.issues.map((issue) => issue.step)).toEqual(["informations", "questions", "resultats"]);
+    expect(result.data.issues.map((issue) => issue.step)).toEqual(["informations", "profils", "questions"]);
     expect(await versionsOf(quiz.id)).toHaveLength(0);
     expect((await getQuiz(a.ctx(), quiz.id))?.status).toBe("draft");
     expect(await getPublishIssues(a.ctx(), quiz.id)).toMatchObject({ success: true, data: result.data.issues });
@@ -244,21 +246,57 @@ describe("cycle de vie", () => {
     expect(copyIds.some((id) => originalIds.has(id))).toBe(false);
     const copyProfiles = new Set(copy.data.content.profiles.map((p) => p.id));
     expect(
-      copy.data.content.questions.every((q) => q.answers.every((ans) => copyProfiles.has(ans.profileId ?? ""))),
+      copy.data.content.questions.every((q) =>
+        q.answers.every(
+          (ans) => ans.profilePoints.length > 0 && ans.profilePoints.every((e) => copyProfiles.has(e.profileId)),
+        ),
+      ),
     ).toBe(true);
   });
 
-  it("cloneQuizContentWithNewIds conserve un profileId nul", () => {
-    const { content } = publishableContent(a.tagIds);
+  it("cloneQuizContentWithNewIds : points remappés (valeurs gardées), entrée orpheline retirée, champs renumérotés", () => {
+    const { content, profileA, profileB } = publishableContent(a.tagIds);
     const q1 = content.questions[0];
     if (!q1) throw new Error("fixture");
-    const withNull = {
-      ...content,
-      questions: [{ ...q1, answers: q1.answers.map((ans) => ({ ...ans, profileId: null })) }],
-    };
-    expect(cloneQuizContentWithNewIds(withNull).questions[0]?.answers.every((ans) => ans.profileId === null)).toBe(
-      true,
+    const fieldId = randomUUID();
+    const source = withCapture(
+      {
+        ...content,
+        questions: [
+          {
+            ...q1,
+            answers: q1.answers.map((ans) => ({
+              ...ans,
+              profilePoints: [
+                { profileId: profileA, points: 7 },
+                { profileId: profileB, points: 0 },
+                { profileId: randomUUID(), points: 3 },
+              ],
+            })),
+          },
+        ],
+      },
+      { extraFields: [{ id: fieldId, label: "Ville", required: true, type: "choice", options: ["Dakar", "Lyon"] }] },
     );
+    const clone = cloneQuizContentWithNewIds(source);
+    const [newA, newB] = clone.profiles.map((p) => p.id);
+    expect(newA).not.toBe(profileA);
+    expect(clone.questions[0]?.answers[0]?.profilePoints).toEqual([
+      { profileId: newA, points: 7 },
+      { profileId: newB, points: 0 },
+    ]);
+    expect(clone.capture.extraFields).toEqual([
+      {
+        id: expect.not.stringMatching(fieldId),
+        label: "Ville",
+        required: true,
+        type: "choice",
+        options: ["Dakar", "Lyon"],
+      },
+    ]);
+    expect(clone.profiles[0]?.strengths).toEqual(source.profiles[0]?.strengths);
+    // Copie profonde : l'original n'est pas touché
+    expect(source.capture.extraFields[0]?.id).toBe(fieldId);
   });
 });
 
@@ -283,7 +321,21 @@ describe("suppression", () => {
         profileId: version.id,
         completedAt: new Date(),
       },
+      // Terminée sans capture (capture après le résultat, répondante partie sans rien laisser)
+      {
+        workspaceId: a.workspaceId,
+        quizId,
+        versionId: version.id,
+        sessionId: "visit_session_000003",
+        status: "completed",
+        profileId: version.id,
+        completedAt: new Date(),
+      },
     ]);
+    await db
+      .update(quizSubmissions)
+      .set({ capturedAt: sql`${quizSubmissions.completedAt}` })
+      .where(and(eq(quizSubmissions.quizId, quizId), eq(quizSubmissions.sessionId, "visit_session_000002")));
     const [contact] = await db
       .insert(contacts)
       .values({ workspaceId: a.workspaceId, email: `q-${uniqueSuffix()}@test.invalid`, sourceId: quiz.sourceId })
@@ -295,7 +347,7 @@ describe("suppression", () => {
 
     expect(await getQuizDeletionImpact(a.ctx(), quizId)).toEqual({
       success: true,
-      data: { completed: 1, started: 2, visits: 2 },
+      data: { completed: 2, captured: 1, started: 3, visits: 2 },
     });
     expect(await deleteQuiz(a.ctx(), quizId)).toMatchObject({ success: true, data: { id: quizId } });
 
@@ -313,6 +365,90 @@ describe("suppression", () => {
     ).toHaveLength(1);
     // L'adresse est libérée
     expect(await isSlugTaken(quiz.slug)).toBe(false);
+  });
+});
+
+describe("contenus v1 enregistrés avant l'ADR 005", () => {
+  /** Contenu v1 équivalent à la fixture (1 réponse = 1 profil), tel qu'enregistré le 28/11/2026. */
+  function v1Of(content: ReturnType<typeof publishableContent>["content"]) {
+    return {
+      schemaVersion: 1,
+      introduction: content.introduction,
+      questions: content.questions.map((q) => ({
+        id: q.id,
+        text: q.text,
+        answers: q.answers.map((ans) => ({
+          id: ans.id,
+          text: ans.text,
+          profileId: ans.profilePoints[0]?.profileId ?? null,
+        })),
+      })),
+      profiles: content.profiles.map((p) => ({
+        id: p.id,
+        name: p.name,
+        priority: p.priority,
+        resultTitle: p.resultTitle,
+        resultText: p.resultText,
+        tagId: p.tagId,
+        ctaLabel: p.ctaLabel,
+        ctaUrl: p.ctaUrl,
+      })),
+      capture: {
+        text: content.capture.text,
+        consentLabel: content.capture.consentLabel,
+        heardFrom: content.capture.heardFrom,
+      },
+    };
+  }
+
+  it("brouillon et version v1 lus en v2 ; republier sans modification ne crée pas de version ; réécrit en v2 à l'enregistrement", async () => {
+    const { quizId, fixture } = await createPublishedQuiz(a);
+    const v1 = v1Of(fixture.content);
+    // Simule l'état d'avant la refonte : version publiée et brouillon en v1 dans le jsonb
+    await db.update(quizVersions).set({ content: v1 }).where(eq(quizVersions.quizId, quizId));
+    await db.update(quizzes).set({ content: v1 }).where(eq(quizzes.id, quizId));
+
+    const detail = await getQuiz(a.ctx(), quizId);
+    expect(detail?.isContentValid).toBe(true);
+    expect(detail?.content).toMatchObject({
+      schemaVersion: 2,
+      capture: { mode: "before_result", fields: { firstName: "optional", lastName: "hidden", phone: "hidden" } },
+    });
+    expect(detail?.content.questions[0]?.answers[0]?.profilePoints).toEqual([
+      { profileId: fixture.profileA, points: 1 },
+    ]);
+
+    // Comparaison sur le contenu converti : pas de nouvelle version
+    expect(await publishQuiz(a.ctx(), quizId)).toMatchObject({
+      success: true,
+      data: { versionCreated: false, versionNumber: 1 },
+    });
+    // Enregistrement automatique : le brouillon devient v2, toujours identique à la version convertie
+    if (!detail) throw new Error("fixture");
+    expect(await updateQuizDraft(a.ctx(), { quizId, content: detail.content })).toMatchObject({
+      success: true,
+      data: { hasUnpublishedChanges: false },
+    });
+    const [row] = await db.select({ content: quizzes.content }).from(quizzes).where(eq(quizzes.id, quizId));
+    expect(row?.content).toMatchObject({ schemaVersion: 2 });
+    // La version publiée reste v1 en base (immuable)
+    const [version] = await versionsOf(quizId);
+    expect(version?.content).toMatchObject({ schemaVersion: 1 });
+  });
+
+  it("dupliquer un brouillon v1 : copie v2 aux points remappés", async () => {
+    const { quizId, fixture } = await createPublishedQuiz(a);
+    await db
+      .update(quizzes)
+      .set({ content: v1Of(fixture.content) })
+      .where(eq(quizzes.id, quizId));
+    const copy = await duplicateQuiz(a.ctx(), quizId);
+    if (!copy.success) throw new Error("duplication");
+    expect(copy.data.content.schemaVersion).toBe(2);
+    const ids = new Set(copy.data.content.profiles.map((p) => p.id));
+    expect(
+      copy.data.content.questions.flatMap((q) => q.answers.map((ans) => ans.profilePoints[0]?.profileId)),
+    ).toSatisfy((list: (string | undefined)[]) => list.every((id) => id !== undefined && ids.has(id)));
   });
 });
 

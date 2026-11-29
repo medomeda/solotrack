@@ -56,7 +56,8 @@ export type PublishOutcome =
   | { status: "blocked"; issues: PublishIssue[] }
   | { status: "published"; versionNumber: number; versionCreated: boolean; publicPath: string };
 
-export type QuizDeletionImpact = { completed: number; started: number; visits: number };
+/** `completed` : participations terminées, dont `captured` avec un contact capturé (ADR 005 §6). */
+export type QuizDeletionImpact = { completed: number; captured: number; started: number; visits: number };
 
 /* -------------------------------------------------------------------------- */
 /* Utilitaires                                                                */
@@ -182,25 +183,43 @@ function differsFromVersion(
   return !published || version.title !== title || !isSameQuizContent(published, content);
 }
 
-/** Copie profonde du contenu avec de NOUVEAUX identifiants (profils remappés dans les réponses). */
+/**
+ * Copie profonde du contenu avec de NOUVEAUX identifiants : questions, réponses, profils (remappés dans les
+ * `profilePoints`) et champs complémentaires. Une entrée de points vers un profil inconnu est retirée.
+ */
 export function cloneQuizContentWithNewIds(content: QuizContent): QuizContent {
   const profileIds = new Map(content.profiles.map((profile) => [profile.id, randomUUID()]));
   return {
     ...content,
-    capture: {
-      ...content.capture,
-      heardFrom: { ...content.capture.heardFrom, options: [...content.capture.heardFrom.options] },
-    },
-    profiles: content.profiles.map((profile) => ({ ...profile, id: profileIds.get(profile.id) as string })),
+    profiles: content.profiles.map((profile) => ({
+      ...profile,
+      id: profileIds.get(profile.id) as string,
+      strengths: [...profile.strengths],
+      improvements: [...profile.improvements],
+      recommendations: [...profile.recommendations],
+    })),
     questions: content.questions.map((question) => ({
       ...question,
       id: randomUUID(),
       answers: question.answers.map((answer) => ({
         ...answer,
         id: randomUUID(),
-        profileId: answer.profileId ? (profileIds.get(answer.profileId) ?? null) : null,
+        profilePoints: answer.profilePoints.flatMap((entry) => {
+          const profileId = profileIds.get(entry.profileId);
+          return profileId ? [{ profileId, points: entry.points }] : [];
+        }),
       })),
     })),
+    capture: {
+      ...content.capture,
+      fields: { ...content.capture.fields },
+      extraFields: content.capture.extraFields.map((field) =>
+        field.type === "choice"
+          ? { ...field, id: randomUUID(), options: [...field.options] }
+          : { ...field, id: randomUUID() },
+      ),
+      heardFrom: { ...content.capture.heardFrom, options: [...content.capture.heardFrom.options] },
+    },
   };
 }
 
@@ -579,6 +598,7 @@ async function impactOf(tx: DbTransaction | typeof db, ctx: WorkspaceContext, qu
     .select({
       started: count(),
       completed: sql<number>`count(*) filter (where ${quizSubmissions.status} = 'completed')`.mapWith(Number),
+      captured: sql<number>`count(*) filter (where ${quizSubmissions.capturedAt} is not null)`.mapWith(Number),
     })
     .from(quizSubmissions)
     .where(and(eq(quizSubmissions.workspaceId, ctx.workspaceId), eq(quizSubmissions.quizId, quizId)));
@@ -588,6 +608,7 @@ async function impactOf(tx: DbTransaction | typeof db, ctx: WorkspaceContext, qu
     .where(and(eq(quizVisits.workspaceId, ctx.workspaceId), eq(quizVisits.quizId, quizId)));
   return {
     completed: submissions?.completed ?? 0,
+    captured: submissions?.captured ?? 0,
     started: submissions?.started ?? 0,
     visits: visits?.total ?? 0,
   } satisfies QuizDeletionImpact;

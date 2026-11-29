@@ -1,8 +1,12 @@
 // Statistiques d'un quiz : comptages cohérents avec un parcours de test, origine du trafic, période, isolation.
+import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { quizSubmissions } from "@/db/schema";
+import { db } from "@/lib/db";
 import { publicQuizEventSchema } from "@/server/schemas/public-quiz";
 import {
+  captureQuizSubmission,
   completeQuizSubmission,
   type PublishedQuiz,
   recordQuizVisit,
@@ -10,9 +14,16 @@ import {
   startQuizSubmission,
 } from "@/server/services/public-quiz";
 import { DIRECT_TRAFFIC_LABEL, getQuizStats } from "@/server/services/quiz-stats";
-import { createQuiz } from "@/server/services/quizzes";
+import { createQuiz, publishQuiz, updateQuizDraft } from "@/server/services/quizzes";
 import { cleanup, createTestWorkspace, type TestWorkspace, uniqueSuffix } from "@/test/helpers";
-import { ageSubmission, createPublishedQuiz, newSessionId, type QuizFixture } from "@/test/quiz-fixtures";
+import {
+  ageCompletion,
+  ageSubmission,
+  createPublishedQuiz,
+  newSessionId,
+  type QuizFixture,
+  withCapture,
+} from "@/test/quiz-fixtures";
 
 let a: TestWorkspace;
 let b: TestWorkspace;
@@ -50,12 +61,28 @@ async function complete(sessionId: string, answerIds: string[]) {
     type: "complete",
     sessionId,
     answerIds,
-    email: `st-${uniqueSuffix()}@test.invalid`,
-    consent: false,
+    ...(quiz.version.content.capture.mode === "before_result"
+      ? { contact: { email: `st-${uniqueSuffix()}@test.invalid`, consent: false } }
+      : {}),
   });
   if (event.type !== "complete") throw new Error("type");
   const outcome = await completeQuizSubmission(quiz, event);
   if (!outcome.ok) throw new Error(`soumission refusée : ${outcome.reason}`);
+  return outcome.submissionId;
+}
+
+/** Capture différée d'une participation terminée (modes « après le résultat »), 10 s après la fin. */
+async function capture(sessionId: string, submissionId: string) {
+  await ageCompletion(submissionId, 10);
+  const event = publicQuizEventSchema.parse({
+    type: "capture",
+    sessionId,
+    submissionId,
+    contact: { email: `st-${uniqueSuffix()}@test.invalid`, consent: false },
+  });
+  if (event.type !== "capture") throw new Error("type");
+  const outcome = await captureQuizSubmission(quiz, event);
+  if (!outcome.ok) throw new Error(`capture refusée : ${outcome.reason}`);
 }
 
 describe("getQuizStats", () => {
@@ -63,7 +90,16 @@ describe("getQuizStats", () => {
     const result = await getQuizStats(a.ctx(), { quizId });
     expect(result).toMatchObject({
       success: true,
-      data: { visits: 0, starts: 0, completions: 0, completionRate: 0, byProfile: [], traffic: [] },
+      data: {
+        visits: 0,
+        starts: 0,
+        completions: 0,
+        completionRate: 0,
+        captures: 0,
+        captureRate: 0,
+        byProfile: [],
+        traffic: [],
+      },
     });
     expect(result.success && result.data.period.from).toBeInstanceOf(Date);
   });
@@ -86,7 +122,8 @@ describe("getQuizStats", () => {
     // Période explicite : les démarrages ont été reculés (délai anti-robot) avant la date de première publication
     const result = await getQuizStats(a.ctx(), { quizId, from: new Date(Date.now() - 3_600_000) });
     if (!result.success) throw new Error("échec");
-    expect(result.data).toMatchObject({ visits: 4, starts: 3, completions: 2 });
+    // Capture avant le résultat : chaque terminé est capturé
+    expect(result.data).toMatchObject({ visits: 4, starts: 3, completions: 2, captures: 2, captureRate: 1 });
     expect(result.data.completionRate).toBeCloseTo(2 / 3);
     expect(result.data.byProfile).toEqual(
       expect.arrayContaining([
@@ -95,10 +132,55 @@ describe("getQuizStats", () => {
       ]),
     );
     expect(result.data.traffic).toEqual([
-      { label: DIRECT_TRAFFIC_LABEL, visits: 2, completions: 0 },
-      { label: "facebook", visits: 1, completions: 1 },
-      { label: "www.instagram.com", visits: 1, completions: 1 },
+      { label: DIRECT_TRAFFIC_LABEL, visits: 2, completions: 0, captures: 0 },
+      { label: "facebook", visits: 1, completions: 1, captures: 1 },
+      { label: "www.instagram.com", visits: 1, completions: 1, captures: 1 },
     ]);
+  });
+
+  it("capture après le résultat : terminés = arrivés au résultat, contacts capturés, taux de capture, colonne capturés", async () => {
+    await updateQuizDraft(a.ctx(), {
+      quizId,
+      content: withCapture(fixture.content, { mode: "after_result_optional" }),
+    });
+    await publishQuiz(a.ctx(), quizId);
+    const republished = await resolvePublishedQuiz(quiz.slug);
+    if (!republished) throw new Error("fixture");
+    quiz = republished;
+
+    const fb = { utm: { source: "facebook" } };
+    const s1 = await visit(fb);
+    const s2 = await visit(fb);
+    const s3 = await visit();
+    await start(s1, fb);
+    await start(s2, fb);
+    await start(s3);
+    const toA = [fixture.answers[0]?.a, fixture.answers[1]?.a] as string[];
+    const sub1 = await complete(s1, toA);
+    await complete(s2, toA); // « Non merci » : terminé sans contact
+    const sub3 = await complete(s3, toA);
+    if (!sub1 || !sub3) throw new Error("submissionId attendu");
+    await capture(s1, sub1);
+    await capture(s3, sub3);
+
+    const result = await getQuizStats(a.ctx(), { quizId, from: new Date(Date.now() - 3_600_000) });
+    if (!result.success) throw new Error("échec");
+    expect(result.data).toMatchObject({ visits: 3, starts: 3, completions: 3, captures: 2 });
+    expect(result.data.captureRate).toBeCloseTo(2 / 3);
+    expect(result.data.byProfile).toEqual([{ profileId: fixture.profileA, name: "Bâtisseuse", count: 3, share: 1 }]);
+    expect(result.data.traffic).toEqual([
+      { label: "facebook", visits: 2, completions: 2, captures: 1 },
+      { label: DIRECT_TRAFFIC_LABEL, visits: 1, completions: 1, captures: 1 },
+    ]);
+
+    // Période des capturés sur `captured_at` : une borne haute avant les captures les exclut, pas les terminés
+    const [row] = await db
+      .select({ capturedAt: quizSubmissions.capturedAt, completedAt: quizSubmissions.completedAt })
+      .from(quizSubmissions)
+      .where(eq(quizSubmissions.id, sub1));
+    const beforeCaptures = new Date((row?.capturedAt?.getTime() ?? 0) - 5000);
+    const early = await getQuizStats(a.ctx(), { quizId, from: new Date(Date.now() - 3_600_000), to: beforeCaptures });
+    expect(early).toMatchObject({ success: true, data: { completions: 2, captures: 0, captureRate: 0 } });
   });
 
   it("période : rien avant `from`", async () => {
@@ -136,15 +218,14 @@ describe("revue QA : isolation des comptages", () => {
       type: "complete",
       sessionId,
       answerIds: [other.fixture.answers[0]?.a, other.fixture.answers[1]?.a],
-      email: `st-${uniqueSuffix()}@test.invalid`,
-      consent: false,
+      contact: { email: `st-${uniqueSuffix()}@test.invalid`, consent: false },
     });
     if (event.type !== "complete") throw new Error("type");
     expect((await completeQuizSubmission(otherQuiz, event)).ok).toBe(true);
 
     expect(await getQuizStats(a.ctx(), { quizId, from: new Date(Date.now() - 3_600_000) })).toMatchObject({
       success: true,
-      data: { visits: 0, starts: 0, completions: 0, byProfile: [], traffic: [] },
+      data: { visits: 0, starts: 0, completions: 0, captures: 0, byProfile: [], traffic: [] },
     });
     // Période explicite : le démarrage a été reculé (délai anti-robot) avant la première publication
     const from = new Date(Date.now() - 3_600_000);

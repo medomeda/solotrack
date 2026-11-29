@@ -3,25 +3,39 @@
  */
 import type { PublicQuizContent, QuizResultView } from "@/lib/quiz-engine";
 
+import type { ContactPayload } from "./capture-validation";
 import type { TrafficParams } from "./quiz-session";
 
 export type PublicEventResponse<T> = { ok: true; data: T } | { ok: false; status: number; error: string };
 
 export type StartResponse = { versionId: string; content?: PublicQuizContent & { title: string } };
-export type CompleteResponse = { result: QuizResultView };
+/** `submissionId` : présent dans les modes « après le résultat » (capture différée, ADR 005 §4). */
+export type CompleteResponse = { result: QuizResultView; submissionId?: string };
 
+/** Capture différée réussie : résultat complet (listes et appel à l'action débloqués). */
+export type CaptureResponse = { result: QuizResultView };
+
+/** `contact` : exigé avant le résultat, absent après (le serveur refuse un bloc `contact` dans ces modes). */
 export type CompletePayload = {
   sessionId: string;
   answerIds: string[];
-  email: string;
-  firstName?: string;
-  consent: boolean;
-  heardFrom?: string;
+  contact?: ContactPayload;
   website?: string;
 } & TrafficParams;
 
+export type CapturePayload = {
+  sessionId: string;
+  submissionId: string;
+  contact: ContactPayload;
+  website?: string;
+};
+
 export const NETWORK_ERROR = "Connexion impossible. Vérifiez votre réseau puis réessayez.";
 export const GENERIC_ERROR = "Une erreur est survenue, réessayez.";
+
+/** Capture refusée faute de participation capturable : déjà envoyée, autre onglet, ou résultat de plus de 24 h. */
+export const CAPTURE_CLOSED_ERROR =
+  "Vos coordonnées ne peuvent plus être enregistrées pour ce résultat : elles ont déjà été envoyées, ou le délai de 24 heures est dépassé.";
 
 /** Message affiché selon le statut ; le message du serveur (déjà en français) n'est repris que pour 429. */
 export function errorMessageFor(status: number, serverMessage: string | null): string {
@@ -60,6 +74,17 @@ export function sendStart(slug: string, sessionId: string, renderedVersionId: st
   return post<StartResponse>(slug, { type: "start", sessionId, renderedVersionId, ...traffic });
 }
 
+/** Fin du quiz (corps v2, ADR 005) : coordonnées regroupées dans `contact` en mode « avant le résultat ». */
 export function sendComplete(slug: string, payload: CompletePayload) {
   return post<CompleteResponse>(slug, { type: "complete", ...payload });
+}
+
+/** Capture différée (modes « après le résultat ») ; 409 traduit en message dédié. */
+export async function sendCapture(
+  slug: string,
+  payload: CapturePayload,
+): Promise<PublicEventResponse<CaptureResponse>> {
+  const response = await post<CaptureResponse>(slug, { type: "capture", ...payload });
+  if (!response.ok && response.status === 409) return { ...response, error: CAPTURE_CLOSED_ERROR };
+  return response;
 }

@@ -12,7 +12,7 @@ export function FunnelChart({ steps }: { steps: FunnelStep[] }) {
   const height = steps.length * ROW_HEIGHT;
   return (
     <figure className="space-y-2">
-      <ol aria-label="Du visiteur au quiz terminé" className="sr-only">
+      <ol aria-label="Du visiteur au contact capturé" className="sr-only">
         {steps.map((step) => (
           <li key={step.label}>
             {step.label} : {formatCount(step.value)}
@@ -20,7 +20,7 @@ export function FunnelChart({ steps }: { steps: FunnelStep[] }) {
           </li>
         ))}
       </ol>
-      <div aria-hidden className="grid grid-cols-[7rem_minmax(0,1fr)_6.5rem] items-stretch gap-3 text-sm">
+      <div aria-hidden className="grid grid-cols-[8.5rem_minmax(0,1fr)_6.5rem] items-stretch gap-3 text-sm">
         <div className="flex flex-col">
           {steps.map((step) => (
             <span key={step.label} className="flex items-center font-medium" style={{ height: ROW_HEIGHT }}>

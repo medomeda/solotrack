@@ -10,14 +10,22 @@ import { Button } from "@/components/ui/button";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { moveItem, newAnswer, newQuestion } from "@/lib/quiz-builder";
 import type { PublishIssue } from "@/lib/quiz-engine";
 import { cn } from "@/lib/utils";
-import { QUIZ_MAX_ANSWERS, QUIZ_MAX_QUESTIONS, type QuizContent } from "@/server/schemas/quiz-content";
+import {
+  QUIZ_MAX_ANSWERS,
+  QUIZ_MAX_POINTS,
+  QUIZ_MAX_QUESTIONS,
+  type QuizAnswer,
+  type QuizContent,
+  type QuizQuestion,
+} from "@/server/schemas/quiz-content";
 
-const NO_PROFILE = "__aucun__";
+import { AnswerPointsEditor } from "./answer-points-editor";
+import { focusIds, ICON_BUTTON_CLASS, plural, SMALL_BUTTON_CLASS } from "./builder-ui";
+import { ProfilePotentialList } from "./profile-potential";
 
 type StepQuestionsProps = {
   content: QuizContent;
@@ -26,10 +34,10 @@ type StepQuestionsProps = {
   issues: readonly PublishIssue[];
   selectedQuestionId: string | null;
   onSelectQuestion: (id: string | null) => void;
-  onGoToResults: () => void;
+  onGoToProfiles: () => void;
 };
 
-/** Étape 2 : questions ordonnées, réponses à choix unique, chacune rattachée à un profil. */
+/** Étape 3 : questions ordonnées, réponses à choix unique, chacune donnant 0 à 10 points à un ou plusieurs profils. */
 export function StepQuestions({
   content,
   update,
@@ -37,7 +45,7 @@ export function StepQuestions({
   issues,
   selectedQuestionId,
   onSelectQuestion,
-  onGoToResults,
+  onGoToProfiles,
 }: StepQuestionsProps) {
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const questions = content.questions;
@@ -46,6 +54,7 @@ export function StepQuestions({
   const selected = questions[index] ?? null;
   const questionsWithIssues = new Set(issues.flatMap((issue) => (issue.questionId ? [issue.questionId] : [])));
   const canAddQuestion = !isReadOnly && questions.length < QUIZ_MAX_QUESTIONS;
+  const hasProfiles = content.profiles.length > 0;
 
   function addQuestion() {
     const question = newQuestion(crypto.randomUUID());
@@ -55,13 +64,17 @@ export function StepQuestions({
     onSelectQuestion(question.id);
   }
 
-  function updateQuestion(
-    questionId: string,
-    change: (question: QuizContent["questions"][number]) => QuizContent["questions"][number],
-  ) {
+  function updateQuestion(questionId: string, change: (question: QuizQuestion) => QuizQuestion) {
     update((current) => ({
       ...current,
       questions: current.questions.map((question) => (question.id === questionId ? change(question) : question)),
+    }));
+  }
+
+  function updateAnswer(questionId: string, answerId: string, change: (answer: QuizAnswer) => QuizAnswer) {
+    updateQuestion(questionId, (question) => ({
+      ...question,
+      answers: question.answers.map((answer) => (answer.id === answerId ? change(answer) : answer)),
     }));
   }
 
@@ -78,299 +91,351 @@ export function StepQuestions({
     setDeleteId(null);
   }
 
+  const noProfileNotice = hasProfiles ? null : (
+    <p className="rounded-md bg-muted px-3 py-2 text-muted-foreground text-sm">
+      Aucun profil pour l'instant : créez d'abord vos profils à l'étape{" "}
+      <button
+        type="button"
+        className="cursor-pointer text-primary underline-offset-4 hover:underline"
+        onClick={onGoToProfiles}
+      >
+        Profils
+      </button>{" "}
+      pour donner des points aux réponses.
+    </p>
+  );
+
+  const potentialPanel = hasProfiles ? (
+    <Panel title="Potentiel des profils" description="Recalculé à chaque point donné">
+      <ProfilePotentialList content={content} isCompact />
+    </Panel>
+  ) : null;
+
   if (questions.length === 0) {
     return (
-      <Panel title="Questions" description="Une question à la fois pour la répondante, dans cet ordre">
-        <Empty className="border border-dashed">
-          <EmptyHeader>
-            <EmptyMedia variant="icon">
-              <ListPlus />
-            </EmptyMedia>
-            <EmptyTitle>Aucune question pour le moment</EmptyTitle>
-            <EmptyDescription>
-              Chaque question propose au moins deux réponses ; chaque réponse oriente vers un profil.
-            </EmptyDescription>
-          </EmptyHeader>
-          {canAddQuestion ? (
-            <EmptyContent>
-              <Button type="button" className="cursor-pointer" onClick={addQuestion}>
-                <Plus />
-                Ajouter une question
-              </Button>
-            </EmptyContent>
-          ) : null}
-        </Empty>
-      </Panel>
+      <div className="space-y-10">
+        <Panel title="Questions" description="Une question à la fois pour la répondante, dans cet ordre">
+          <div className="space-y-4">
+            {noProfileNotice}
+            <Empty className="border border-dashed">
+              <EmptyHeader>
+                <EmptyMedia variant="icon">
+                  <ListPlus />
+                </EmptyMedia>
+                <EmptyTitle>Aucune question pour le moment</EmptyTitle>
+                <EmptyDescription>
+                  Chaque question propose au moins deux réponses ; chaque réponse donne des points aux profils.
+                </EmptyDescription>
+              </EmptyHeader>
+              {canAddQuestion ? (
+                <EmptyContent>
+                  <Button
+                    id={focusIds.addQuestion}
+                    type="button"
+                    className="h-11 cursor-pointer sm:h-8"
+                    onClick={addQuestion}
+                  >
+                    <Plus />
+                    Ajouter une question
+                  </Button>
+                </EmptyContent>
+              ) : null}
+            </Empty>
+          </div>
+        </Panel>
+        {potentialPanel}
+      </div>
     );
   }
 
   const selectedIssues = selected ? issues.filter((issue) => issue.questionId === selected.id) : [];
 
   return (
-    <Panel
-      title="Questions"
-      description={`${questions.length} question${questions.length > 1 ? "s" : ""}, une à la fois pour la répondante. Choisissez-en une pour la modifier.`}
-    >
-      <div className="grid gap-8 lg:grid-cols-[16rem_minmax(0,1fr)]">
-        <nav aria-label="Questions du quiz" className="space-y-2">
-          <ol className="divide-y border-y">
-            {questions.map((question, position) => {
-              const isSelected = question.id === selected?.id;
-              return (
-                <li key={question.id} className="flex items-stretch">
-                  <button
-                    type="button"
-                    aria-pressed={isSelected}
-                    onClick={() => onSelectQuestion(question.id)}
-                    className={cn(
-                      "flex min-w-0 flex-1 cursor-pointer items-start gap-2 border-l-2 px-2 py-3 text-left text-sm outline-none transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring",
-                      isSelected ? "border-l-primary bg-accent" : "border-l-transparent",
-                    )}
-                  >
-                    <span className="w-5 shrink-0 text-muted-foreground tabular-nums">{position + 1}</span>
-                    <span className="line-clamp-2 min-w-0 flex-1">
-                      {question.text || <span className="text-muted-foreground">Question sans texte</span>}
-                    </span>
-                    {questionsWithIssues.has(question.id) ? (
-                      <CircleAlert
-                        className="mt-0.5 size-4 shrink-0 text-warning"
-                        strokeWidth={1.75}
-                        aria-label="À compléter"
-                      />
-                    ) : null}
-                  </button>
-                  {!isReadOnly ? (
-                    <span className="flex flex-col justify-center">
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-sm"
-                        className="cursor-pointer"
-                        aria-label={`Monter la question ${position + 1}`}
-                        disabled={position === 0}
-                        onClick={() => moveQuestion(position, -1)}
-                      >
-                        <ArrowUp />
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-sm"
-                        className="cursor-pointer"
-                        aria-label={`Descendre la question ${position + 1}`}
-                        disabled={position === questions.length - 1}
-                        onClick={() => moveQuestion(position, 1)}
-                      >
-                        <ArrowDown />
-                      </Button>
-                    </span>
-                  ) : null}
-                </li>
-              );
-            })}
-          </ol>
-          {canAddQuestion ? (
-            <Button type="button" variant="ghost" size="sm" className="cursor-pointer" onClick={addQuestion}>
-              <Plus />
-              Ajouter une question
-            </Button>
-          ) : null}
-        </nav>
-
-        {selected ? (
-          <div className="min-w-0 space-y-5">
-            <div className="grid gap-1.5">
-              <div className="flex items-center justify-between gap-2">
-                <Label htmlFor="quiz-question-text">Question {index + 1}</Label>
-                {!isReadOnly ? (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    className="cursor-pointer text-destructive hover:text-destructive"
-                    onClick={() => setDeleteId(selected.id)}
-                  >
-                    <Trash2 />
-                    Supprimer la question
-                  </Button>
-                ) : null}
-              </div>
-              <Textarea
-                id="quiz-question-text"
-                value={selected.text}
-                onChange={(event) =>
-                  updateQuestion(selected.id, (question) => ({ ...question, text: event.target.value }))
-                }
-                maxLength={300}
-                rows={2}
-                disabled={isReadOnly}
-                placeholder="Ex. Quand une idée vous vient, que faites-vous en premier ?"
-                className="md:text-sm"
-              />
-            </div>
-
-            <fieldset className="space-y-2">
-              <legend className="mb-2 font-medium text-sm">Réponses et profil associé</legend>
-              {content.profiles.length === 0 ? (
-                <p className="rounded-md bg-muted px-3 py-2 text-muted-foreground text-sm">
-                  Aucun profil pour l'instant : créez vos profils à l'étape{" "}
-                  <button
-                    type="button"
-                    className="cursor-pointer text-primary underline-offset-4 hover:underline"
-                    onClick={onGoToResults}
-                  >
-                    Résultats
-                  </button>{" "}
-                  pour y rattacher les réponses.
-                </p>
-              ) : null}
-              <ul className="space-y-2">
-                {selected.answers.map((answer, answerIndex) => (
-                  <li key={answer.id} className="flex flex-wrap items-center gap-2">
-                    <span className="w-5 shrink-0 text-muted-foreground text-sm tabular-nums">{answerIndex + 1}</span>
-                    <Input
-                      aria-label={`Texte de la réponse ${answerIndex + 1}`}
-                      value={answer.text}
-                      onChange={(event) =>
-                        updateQuestion(selected.id, (question) => ({
-                          ...question,
-                          answers: question.answers.map((candidate) =>
-                            candidate.id === answer.id ? { ...candidate, text: event.target.value } : candidate,
-                          ),
-                        }))
-                      }
-                      maxLength={200}
-                      disabled={isReadOnly}
-                      placeholder="Texte de la réponse"
-                      className="min-w-0 flex-1 basis-56 md:text-sm"
-                    />
-                    <Select
-                      value={answer.profileId ?? NO_PROFILE}
-                      disabled={isReadOnly}
-                      onValueChange={(value) =>
-                        updateQuestion(selected.id, (question) => ({
-                          ...question,
-                          answers: question.answers.map((candidate) =>
-                            candidate.id === answer.id
-                              ? { ...candidate, profileId: value === NO_PROFILE ? null : value }
-                              : candidate,
-                          ),
-                        }))
-                      }
+    <div className="space-y-10">
+      <Panel
+        title="Questions"
+        description={`${plural(questions.length, "question")}, une à la fois pour la répondante. Choisissez-en une pour la modifier.`}
+      >
+        <div className="grid gap-8 lg:grid-cols-[15rem_minmax(0,1fr)]">
+          <nav aria-label="Questions du quiz" className="space-y-2">
+            <ol className="divide-y border-y">
+              {questions.map((question, position) => {
+                const isSelected = question.id === selected?.id;
+                return (
+                  <li key={question.id} className="flex items-stretch">
+                    <button
+                      type="button"
+                      aria-pressed={isSelected}
+                      onClick={() => onSelectQuestion(question.id)}
+                      className={cn(
+                        "flex min-h-11 min-w-0 flex-1 cursor-pointer items-start gap-2 border-l-2 px-2 py-3 text-left text-sm outline-none transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring",
+                        isSelected ? "border-l-primary bg-accent" : "border-l-transparent",
+                      )}
                     >
-                      <SelectTrigger
-                        aria-label={`Profil de la réponse ${answerIndex + 1}`}
-                        className={cn("w-44 cursor-pointer", answer.profileId === null && "text-muted-foreground")}
-                      >
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value={NO_PROFILE} className="cursor-pointer">
-                          Aucun profil
-                        </SelectItem>
-                        {content.profiles.map((profile, profileIndex) => (
-                          <SelectItem key={profile.id} value={profile.id} className="cursor-pointer">
-                            {profile.name || `Profil ${profileIndex + 1}`}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+                      <span className="w-5 shrink-0 text-muted-foreground tabular-nums">{position + 1}</span>
+                      <span className="line-clamp-2 min-w-0 flex-1">
+                        {question.text || <span className="text-muted-foreground">Question sans texte</span>}
+                      </span>
+                      {questionsWithIssues.has(question.id) ? (
+                        <CircleAlert
+                          className="mt-0.5 size-4 shrink-0 text-warning"
+                          strokeWidth={1.75}
+                          aria-label="À compléter"
+                        />
+                      ) : null}
+                    </button>
                     {!isReadOnly ? (
-                      <span className="flex items-center">
+                      <span className="flex items-center sm:flex-col sm:justify-center">
                         <Button
                           type="button"
                           variant="ghost"
-                          size="icon-sm"
-                          className="cursor-pointer"
-                          aria-label={`Monter la réponse ${answerIndex + 1}`}
-                          disabled={answerIndex === 0}
-                          onClick={() =>
-                            updateQuestion(selected.id, (question) => ({
-                              ...question,
-                              answers: moveItem(question.answers, answerIndex, -1),
-                            }))
-                          }
+                          size="icon"
+                          className={ICON_BUTTON_CLASS}
+                          aria-label={`Monter la question ${position + 1}`}
+                          disabled={position === 0}
+                          onClick={() => moveQuestion(position, -1)}
                         >
                           <ArrowUp />
                         </Button>
                         <Button
                           type="button"
                           variant="ghost"
-                          size="icon-sm"
-                          className="cursor-pointer"
-                          aria-label={`Descendre la réponse ${answerIndex + 1}`}
-                          disabled={answerIndex === selected.answers.length - 1}
-                          onClick={() =>
-                            updateQuestion(selected.id, (question) => ({
-                              ...question,
-                              answers: moveItem(question.answers, answerIndex, 1),
-                            }))
-                          }
+                          size="icon"
+                          className={ICON_BUTTON_CLASS}
+                          aria-label={`Descendre la question ${position + 1}`}
+                          disabled={position === questions.length - 1}
+                          onClick={() => moveQuestion(position, 1)}
                         >
                           <ArrowDown />
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon-sm"
-                          className="cursor-pointer"
-                          aria-label={`Supprimer la réponse ${answerIndex + 1}`}
-                          onClick={() =>
-                            updateQuestion(selected.id, (question) => ({
-                              ...question,
-                              answers: question.answers.filter((candidate) => candidate.id !== answer.id),
-                            }))
-                          }
-                        >
-                          <X />
                         </Button>
                       </span>
                     ) : null}
                   </li>
-                ))}
-              </ul>
-              {!isReadOnly && selected.answers.length < QUIZ_MAX_ANSWERS ? (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  className="cursor-pointer"
-                  onClick={() =>
-                    updateQuestion(selected.id, (question) => ({
-                      ...question,
-                      answers: [...question.answers, newAnswer(crypto.randomUUID())],
-                    }))
-                  }
-                >
-                  <Plus />
-                  Ajouter une réponse
-                </Button>
-              ) : null}
-              <p className="text-muted-foreground text-xs">
-                Choix unique : chaque réponse choisie compte un point pour son profil ; le profil qui totalise le plus
-                de réponses donne le résultat.
-              </p>
-            </fieldset>
-
-            {selectedIssues.length > 0 ? (
-              <ul className="space-y-1 rounded-md bg-warning-subtle px-3 py-2 text-sm text-warning">
-                {selectedIssues.map((issue) => (
-                  <li key={`${issue.code}-${issue.answerId ?? ""}`}>{issue.message}</li>
-                ))}
-              </ul>
+                );
+              })}
+            </ol>
+            {canAddQuestion ? (
+              <Button
+                id={focusIds.addQuestion}
+                type="button"
+                variant="ghost"
+                size="sm"
+                className={SMALL_BUTTON_CLASS}
+                onClick={addQuestion}
+              >
+                <Plus />
+                Ajouter une question
+              </Button>
             ) : null}
-          </div>
-        ) : null}
-      </div>
+          </nav>
+
+          {selected ? (
+            <div className="min-w-0 space-y-5">
+              <div className="grid gap-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <Label htmlFor={focusIds.questionText}>Question {index + 1}</Label>
+                  {!isReadOnly ? (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className={cn(SMALL_BUTTON_CLASS, "text-destructive hover:text-destructive")}
+                      onClick={() => setDeleteId(selected.id)}
+                    >
+                      <Trash2 />
+                      Supprimer la question
+                    </Button>
+                  ) : null}
+                </div>
+                <Textarea
+                  id={focusIds.questionText}
+                  value={selected.text}
+                  onChange={(event) =>
+                    updateQuestion(selected.id, (question) => ({ ...question, text: event.target.value }))
+                  }
+                  maxLength={300}
+                  rows={2}
+                  disabled={isReadOnly}
+                  placeholder="Ex. Quand une idée vous vient, que faites-vous en premier ?"
+                  className="md:text-sm"
+                />
+              </div>
+
+              <section aria-labelledby="answers-heading" className="space-y-3">
+                <div className="space-y-1">
+                  <h4 id="answers-heading" className="font-medium text-sm">
+                    Réponses et points par profil
+                  </h4>
+                  <p className="text-muted-foreground text-xs">
+                    Choix unique. Chaque réponse donne de 0 à {QUIZ_MAX_POINTS} points à un ou plusieurs profils ; à la
+                    fin, le profil au plus haut total donne le résultat.
+                  </p>
+                </div>
+                {noProfileNotice}
+                <ol className="space-y-3">
+                  {selected.answers.map((answer, answerIndex) => (
+                    <li key={answer.id} className="space-y-3 rounded-lg border p-3">
+                      <div className="flex items-center gap-2">
+                        <span className="w-5 shrink-0 text-muted-foreground text-sm tabular-nums">
+                          {answerIndex + 1}
+                        </span>
+                        <Input
+                          id={focusIds.answerText(answer.id)}
+                          aria-label={`Texte de la réponse ${answerIndex + 1}`}
+                          value={answer.text}
+                          onChange={(event) =>
+                            updateAnswer(selected.id, answer.id, (current) => ({
+                              ...current,
+                              text: event.target.value,
+                            }))
+                          }
+                          maxLength={200}
+                          disabled={isReadOnly}
+                          placeholder="Texte de la réponse"
+                          className="h-11 min-w-0 flex-1 sm:h-8 md:text-sm"
+                        />
+                        {!isReadOnly ? (
+                          <span className="flex shrink-0 items-center">
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              className={cn(ICON_BUTTON_CLASS, "max-sm:hidden")}
+                              aria-label={`Monter la réponse ${answerIndex + 1}`}
+                              disabled={answerIndex === 0}
+                              onClick={() =>
+                                updateQuestion(selected.id, (question) => ({
+                                  ...question,
+                                  answers: moveItem(question.answers, answerIndex, -1),
+                                }))
+                              }
+                            >
+                              <ArrowUp />
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              className={cn(ICON_BUTTON_CLASS, "max-sm:hidden")}
+                              aria-label={`Descendre la réponse ${answerIndex + 1}`}
+                              disabled={answerIndex === selected.answers.length - 1}
+                              onClick={() =>
+                                updateQuestion(selected.id, (question) => ({
+                                  ...question,
+                                  answers: moveItem(question.answers, answerIndex, 1),
+                                }))
+                              }
+                            >
+                              <ArrowDown />
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              className={cn(ICON_BUTTON_CLASS, "text-muted-foreground hover:text-destructive")}
+                              aria-label={`Supprimer la réponse ${answerIndex + 1}`}
+                              onClick={() =>
+                                updateQuestion(selected.id, (question) => ({
+                                  ...question,
+                                  answers: question.answers.filter((candidate) => candidate.id !== answer.id),
+                                }))
+                              }
+                            >
+                              <X />
+                            </Button>
+                          </span>
+                        ) : null}
+                      </div>
+                      {hasProfiles ? (
+                        <AnswerPointsEditor
+                          answer={answer}
+                          answerNumber={answerIndex + 1}
+                          profiles={content.profiles}
+                          isReadOnly={isReadOnly}
+                          onChange={(next) => updateAnswer(selected.id, answer.id, () => next)}
+                        />
+                      ) : null}
+                      {!isReadOnly && selected.answers.length > 1 ? (
+                        // Sur mobile, le réordonnancement passe sous la réponse (cibles de 44 px, sans tasser la saisie)
+                        <span className="flex gap-1 sm:hidden">
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            className="h-11 cursor-pointer"
+                            disabled={answerIndex === 0}
+                            onClick={() =>
+                              updateQuestion(selected.id, (question) => ({
+                                ...question,
+                                answers: moveItem(question.answers, answerIndex, -1),
+                              }))
+                            }
+                          >
+                            <ArrowUp />
+                            Monter
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            className="h-11 cursor-pointer"
+                            disabled={answerIndex === selected.answers.length - 1}
+                            onClick={() =>
+                              updateQuestion(selected.id, (question) => ({
+                                ...question,
+                                answers: moveItem(question.answers, answerIndex, 1),
+                              }))
+                            }
+                          >
+                            <ArrowDown />
+                            Descendre
+                          </Button>
+                        </span>
+                      ) : null}
+                    </li>
+                  ))}
+                </ol>
+                {!isReadOnly && selected.answers.length < QUIZ_MAX_ANSWERS ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className={SMALL_BUTTON_CLASS}
+                    onClick={() =>
+                      updateQuestion(selected.id, (question) => ({
+                        ...question,
+                        answers: [...question.answers, newAnswer(crypto.randomUUID())],
+                      }))
+                    }
+                  >
+                    <Plus />
+                    Ajouter une réponse
+                  </Button>
+                ) : null}
+              </section>
+
+              {selectedIssues.length > 0 ? (
+                <ul className="space-y-1 rounded-md bg-warning-subtle px-3 py-2 text-sm text-warning">
+                  {selectedIssues.map((issue) => (
+                    <li key={`${issue.code}-${issue.answerId ?? ""}`}>{issue.message}</li>
+                  ))}
+                </ul>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+      </Panel>
+
+      {potentialPanel}
 
       <DeleteConfirmationDialog
         open={deleteId !== null}
         onOpenChange={(open) => (open ? undefined : setDeleteId(null))}
         title="Supprimer cette question ?"
-        description="La question et ses réponses seront retirées du brouillon. La version déjà publiée n'est pas modifiée tant que vous ne republiez pas."
+        description="La question, ses réponses et leurs points seront retirés du brouillon. La version déjà publiée n'est pas modifiée tant que vous ne republiez pas."
         confirmLabel="Supprimer la question"
         onConfirm={confirmDelete}
       />
-    </Panel>
+    </div>
   );
 }

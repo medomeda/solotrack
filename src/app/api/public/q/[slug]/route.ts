@@ -5,8 +5,12 @@
  *   - `{ type: "visit", sessionId, utm?, referrer? }` -> 204 (une visite par session)
  *   - `{ type: "start", sessionId, renderedVersionId, utm?, referrer? }` -> 200 `{ versionId, content? }`
  *     (`content` joint si la participation est sur une autre version que celle affichée)
- *   - `{ type: "complete", sessionId, answerIds, email, firstName?, consent, heardFrom?, website? }`
- *     -> 200 `{ result: { title, text, ctaLabel, ctaUrl } }`. Jamais de profil ni de score acceptés ou renvoyés avant.
+ *   - `{ type: "complete", sessionId, answerIds, contact?, website?, utm?, referrer? }` (ADR 005 §4)
+ *     -> 200 `{ result }` en mode « avant le résultat » (`contact` exigé) ;
+ *     -> 200 `{ result, submissionId }` dans les modes « après le résultat » (`contact` refusé, aucune écriture CRM ;
+ *        `result.details` nul en « après, obligatoire »). Jamais de profil ni de score acceptés ou renvoyés.
+ *   - `{ type: "capture", sessionId, submissionId, contact, website? }` -> 200 `{ result }` (résultat complet) ;
+ *     409 si la participation est introuvable, d'une autre session, déjà capturée ou terminée depuis plus de 24 h.
  * Ordre des contrôles : méthode (405) -> Content-Type JSON (415) -> Origin = application (403) -> limite globale par IP
  *   (429) -> taille ≤ 16 Ko (413) -> JSON + Zod (400) -> quiz publié (404) -> limite par IP et par quiz (429) -> service.
  * Erreurs : `{ success: false, error }`, message générique, jamais de détail interne.
@@ -16,6 +20,7 @@ import { NextResponse } from "next/server";
 import { log } from "@/lib/logger";
 import { PUBLIC_EVENT_MAX_BYTES, publicQuizEventSchema } from "@/server/schemas/public-quiz";
 import {
+  captureQuizSubmission,
   completeQuizSubmission,
   recordQuizVisit,
   resolvePublishedQuiz,
@@ -104,10 +109,14 @@ export async function POST(request: Request, { params }: { params: Promise<{ slu
     const quiz = await resolvePublishedQuiz(slug);
     if (!quiz) return error(404);
 
-    const allowed =
-      event.type === "complete"
-        ? await consumeRateLimit(rateLimitKeys.quizComplete(quiz.quizId, ipHash), RATE_LIMITS.quizComplete)
-        : await consumeRateLimit(rateLimitKeys.quizEvent(quiz.quizId, ipHash), RATE_LIMITS.quizEvent);
+    const limits = {
+      complete: { key: rateLimitKeys.quizComplete(quiz.quizId, ipHash), max: RATE_LIMITS.quizComplete },
+      capture: { key: rateLimitKeys.quizCapture(quiz.quizId, ipHash), max: RATE_LIMITS.quizCapture },
+      visit: { key: rateLimitKeys.quizEvent(quiz.quizId, ipHash), max: RATE_LIMITS.quizEvent },
+      start: { key: rateLimitKeys.quizEvent(quiz.quizId, ipHash), max: RATE_LIMITS.quizEvent },
+    } as const;
+    const limit = limits[event.type];
+    const allowed = await consumeRateLimit(limit.key, limit.max);
     if (!allowed) return error(429);
 
     switch (event.type) {
@@ -119,9 +128,20 @@ export async function POST(request: Request, { params }: { params: Promise<{ slu
       case "complete": {
         const outcome = await completeQuizSubmission(quiz, event);
         if (outcome.ok) {
-          return NextResponse.json({ result: outcome.result }, { headers: { "Cache-Control": "no-store" } });
+          const body = outcome.submissionId
+            ? { result: outcome.result, submissionId: outcome.submissionId }
+            : { result: outcome.result };
+          return NextResponse.json(body, { headers: { "Cache-Control": "no-store" } });
         }
         const status = { NO_SUBMISSION: 409, BOT: 400, INVALID: 400, INTERNAL: 500 } as const;
+        return error(status[outcome.reason]);
+      }
+      case "capture": {
+        const outcome = await captureQuizSubmission(quiz, event);
+        if (outcome.ok) {
+          return NextResponse.json({ result: outcome.result }, { headers: { "Cache-Control": "no-store" } });
+        }
+        const status = { NOT_CAPTURABLE: 409, BOT: 400, INVALID: 400, INTERNAL: 500 } as const;
         return error(status[outcome.reason]);
       }
     }
