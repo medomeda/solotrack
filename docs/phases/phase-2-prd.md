@@ -1,6 +1,7 @@
 # PRD — Phase 2 : Lead Magnet Manager
 
 **Statut :** rédigé le 28/11/2026 (démarrage anticipé de la Phase 2, voir `docs/JOURNAL.md` du 28/11/2026). Seul l'épic 2.1 est détaillé.
+**Révisé le 29/11/2026** : refonte de l'épic 2.1 demandée par l'utilisateur (profils avant les questions, points par profil, contenu du résultat, moment de la capture, champs de capture ; Journal du 29/11/2026, `docs/adr/005-quiz-profils-et-capture.md`). Les passages modifiés portent la mention **(révisé le 29/11/2026)** ; l'ancien texte est rappelé quand une règle change.
 **Documents liés :** `docs/PRD.md` (§3 contact colonne vertébrale, §4 principe 70/30, §6 contrats, §7 vocabulaire), `docs/ROADMAP.md`, backlog dans `docs/TASKS.md`. Spécification technique à produire par l'agent `architect` : `docs/phases/phase-2-spec-technique.md`.
 **Références (non normatives) :** l'aperçu à données fictives `src/app/apercu/lead-magnets/quiz/` (constructeur : Questions, Résultats, Capture, Publication, puis Statistiques) et **Leadora**, SaaS de quiz abouti de l'utilisateur (projet séparé, consulté en lecture seule), dont on reprend la publication versionnée, les contrôles avant publication, le calcul du résultat, l'expérience de la répondante, les statistiques et la gestion des quiz. En cas d'écart, **ce document fait foi** (voir §2.7).
 
@@ -35,7 +36,7 @@ Le quiz « Talent Impact » de Medo vit hors de la plateforme et transmet ses r�
 | **Coach — admin** | Connecté | Tout ce que fait l'éditeur, plus : dépublier, archiver, restaurer, supprimer un quiz ; modifier le profil de marque du workspace |
 | **Coach — éditeur** | Connecté | Créer, dupliquer, modifier et publier (ou republier) un quiz ; consulter ses statistiques et les fiches des répondantes |
 | **Lecture seule** | Connecté | Consulter la liste des quiz, leurs statistiques et les fiches |
-| **Répondante** | **Public, non connecté** | Ouvrir le lien, répondre, laisser son prénom et son e-mail, lire son résultat. Elle est un **contact**, jamais un utilisateur de la plateforme |
+| **Répondante** | **Public, non connecté** | Ouvrir le lien, répondre, lire son résultat et laisser ses coordonnées (avant ou après le résultat selon le quiz ; facultatif si le coach l'a choisi, révisé le 29/11/2026). Elle est un **contact** dès qu'elle laisse son e-mail, jamais un utilisateur de la plateforme |
 
 Matrice de rôles alignée sur la Phase 1 (viewer lecture, editor écriture courante, admin suppression et configuration).
 
@@ -43,18 +44,22 @@ Matrice de rôles alignée sur la Phase 1 (viewer lecture, editor écriture cour
 
 **A. Préparer le profil de marque (admin, une fois).** Paramètres > Profil de marque : nom affiché, logo, couleur principale. C'est le seul « design » du MVP : ces trois éléments habillent la page publique. Ni thème, ni police, ni domaine, ni marque blanche.
 
-**B. Construire le quiz (admin ou éditeur).** Lead magnets > Nouveau > Quiz. Le quiz naît en **brouillon**. Constructeur en 5 étapes, **enregistrement automatique**, aperçu ordinateur / mobile disponible à chaque étape :
+**B. Construire le quiz (admin ou éditeur).** Lead magnets > Nouveau > Quiz. Le quiz naît en **brouillon**. Constructeur en **6 étapes** (révisé le 29/11/2026 : 5 étapes à l'origine, les profils étaient définis à l'étape Résultats, après les questions), **enregistrement automatique**, aperçu ordinateur / mobile disponible à chaque étape (l'aperçu mobile est présenté dans un cadre de téléphone) :
 1. **Informations** : titre, texte d'introduction, adresse publique (slug, proposée depuis le titre, modifiable).
-2. **Questions** : questions ordonnées (ajout, modification, réordonnancement, suppression) ; pour chaque question, 2 réponses ou plus, **choix unique**, chacune rattachée à **un** profil.
-3. **Résultats** : profils (ex. « Bâtisseuse »), avec pour chacun : nom, priorité, titre et texte du résultat (la valeur offerte), **Étiquette** associée (choisie parmi celles du workspace ou créée sur place), appel à l'action (texte du bouton + lien, ex. « Prendre rendez-vous »).
-4. **Capture** : texte de l'écran de capture, libellé du consentement marketing, question facultative « Comment nous avez-vous connu ? » (activable, choix modifiables, avec « Autre »).
-5. **Publication** : liste des problèmes bloquants (chacun renvoie à son étape), « Publier », lien public copiable, **liens de partage par canal** (Facebook, e-mail, WhatsApp, lien direct…) avec paramètres UTM pré-remplis.
+2. **Profils** (nouveau) : les résultats possibles (ex. « Bâtisseuse »), avec pour chacun un nom et une priorité ; affichage du **potentiel** de chaque profil (points qu'il peut atteindre au maximum) pour juger l'équilibre du quiz.
+3. **Questions** : questions ordonnées (ajout, modification, réordonnancement, suppression) ; pour chaque question, 2 réponses ou plus, **choix unique** ; chaque réponse **donne de 0 à 10 points à un ou plusieurs profils** (révisé : à l'origine, une réponse était rattachée à un seul profil) ; potentiel par profil rappelé.
+4. **Résultats** : pour chaque profil, la page de résultat : titre et texte du résultat (la valeur offerte), listes facultatives **forces**, **axes de progrès**, **recommandations** (5 éléments au plus chacune, nouveau), **Étiquette** associée (choisie parmi celles du workspace ou créée sur place), appel à l'action (texte du bouton + lien, ex. « Prendre rendez-vous »).
+5. **Capture** : **moment de la capture** (nouveau) : « avant le résultat » (par défaut, comportement d'origine) ou « après le résultat », formulaire obligatoire ou facultatif ; champs : e-mail (toujours demandé), prénom, nom et téléphone (chacun masqué, facultatif ou obligatoire), jusqu'à **5 champs complémentaires** (texte court ou liste de choix, obligatoires ou non) ; texte de l'écran de capture, libellé du consentement marketing, question facultative « Comment nous avez-vous connu ? » (activable, choix modifiables, avec « Autre »).
+6. **Publication** : liste des problèmes bloquants (chacun renvoie à son étape), « Publier », lien public copiable, **liens de partage par canal** (Facebook, e-mail, WhatsApp, lien direct…) avec paramètres UTM pré-remplis.
 
-**C. Répondre (répondante, mobile d'abord).** Ouvre le lien → accueil du quiz aux couleurs du workspace → **une question à la fois**, barre de progression, retour possible à la question précédente ; si elle recharge la page dans le même onglet, elle reprend là où elle en était → écran de capture : prénom, e-mail, case de consentement marketing **distincte, facultative, non cochée**, « Comment nous avez-vous connu ? » si activée → « Découvrir mon profil » → page de résultat.
+**C. Répondre (répondante, mobile d'abord).** Ouvre le lien → accueil du quiz aux couleurs du workspace → **une question à la fois**, barre de progression, retour possible à la question précédente ; si elle recharge la page dans le même onglet, elle reprend là où elle en était. Puis, selon le moment de capture choisi (révisé le 29/11/2026) :
+- **Avant le résultat** (par défaut) : écran de capture (e-mail, champs demandés, case de consentement marketing **distincte, facultative, non cochée**, champs complémentaires, « Comment nous avez-vous connu ? » si activée) → « Découvrir mon profil » → page de résultat complète.
+- **Après le résultat, facultatif** : page de résultat complète, puis le formulaire en dessous, avec « Non merci » ; elle peut partir sans rien laisser.
+- **Après le résultat, obligatoire** : titre et texte du résultat affichés tout de suite ; forces, axes de progrès, recommandations et appel à l'action apparaissent après l'envoi du formulaire *(sens d'« obligatoire » proposé par l'agent `architect`, à confirmer)*.
 
-**D. Page de résultat (principe 70/30, PRD §4).** Titre et texte du résultat du profil (la valeur réelle, suffisante seule), puis le bouton d'appel à l'action (la suite : l'accompagnement). Aucune autre donnée.
+**D. Page de résultat (principe 70/30, PRD §4).** Titre et texte du résultat du profil (la valeur réelle, suffisante seule), puis, s'ils sont remplis, forces, axes de progrès et recommandations, puis le bouton d'appel à l'action (la suite : l'accompagnement). Aucune autre donnée (ni score, ni points). (Révisé le 29/11/2026 : listes ajoutées.)
 
-**E. Retrouver la répondante (coach).** Le contact apparaît dans la Liste avec l'Étiquette du profil et, dans son fil d'activité, une entrée « Quiz complété : Talent Impact — profil Bâtisseuse », dépliable pour lire les questions et les réponses données.
+**E. Retrouver la répondante (coach).** Le contact apparaît dans la Liste avec l'Étiquette du profil et, dans son fil d'activité, une entrée « Quiz complété : Talent Impact — profil Bâtisseuse », dépliable pour lire les questions et les réponses données, les points par profil et les champs complémentaires (révisé le 29/11/2026). Une répondante qui n'a laissé aucune coordonnée n'apparaît pas dans le CRM ; elle est comptée dans les statistiques.
 
 **F. Gérer et mesurer (coach).** Liste des quiz avec statut ; actions dupliquer, dépublier, archiver / restaurer, supprimer ; page Statistiques par quiz.
 
@@ -64,10 +69,11 @@ Matrice de rôles alignée sur la Phase 1 (viewer lecture, editor écriture cour
 
 | Règle | Comportement |
 |---|---|
-| Profil majoritaire | Chaque réponse choisie compte 1 pour son profil ; le profil qui totalise le plus de réponses l'emporte |
+| Points par profil (révisé le 29/11/2026) | Chaque réponse donne de 0 à 10 points (entiers) à un ou plusieurs profils ; le profil qui totalise le plus de points l'emporte. Pas de coefficient de question, pas de score global, pas de mode « plages ». *À l'origine : chaque réponse comptait 1 pour son unique profil (profil majoritaire) ; les quiz déjà publiés donnent le même résultat qu'avant (1 point par réponse)* |
 | Égalité | Départagée par la **priorité** du profil (la plus haute l'emporte), puis par l'**ordre de définition** (le premier créé l'emporte). Résultat déterministe : mêmes réponses, même profil |
 | Toutes les questions sont obligatoires | Impossible d'atteindre la capture sans une réponse à chaque question |
-| Calcul côté serveur, toujours | Le navigateur n'envoie que les **identifiants des réponses** choisies ; le serveur recalcule le profil à partir de la version publiée concernée. Aucun score ni profil envoyé par le navigateur n'est accepté |
+| Calcul côté serveur, toujours | Le navigateur n'envoie que les **identifiants des réponses** choisies ; le serveur recalcule le profil à partir de la version publiée concernée. Aucun score ni profil envoyé par le navigateur n'est accepté ; les points ne sont jamais envoyés au navigateur |
+| Équilibre (révisé le 29/11/2026) | Le constructeur affiche le potentiel de chaque profil (points maximum atteignables) et signale un profil peu probable ; information, non bloquante |
 
 **Publication versionnée et cycle de vie**
 
@@ -82,22 +88,25 @@ Matrice de rôles alignée sur la Phase 1 (viewer lecture, editor écriture cour
 | Supprimer (admin) | Confirmation annonçant l'impact (nombre de participations et de statistiques perdues) ; les contacts, Étiquettes et Activités issus du quiz sont **conservés** |
 | Adresse publique | Slug unique ; un brouillon, un quiz dépublié ou archivé et une adresse inconnue ne révèlent pas le contenu du quiz |
 
-**Contrôles avant publication** (bloquants, chacun rattaché à son étape du constructeur) : titre renseigné ; au moins une question ; au moins 2 réponses par question ; aucune réponse vide ; chaque réponse rattachée à un profil ; au moins 1 profil ; chaque profil a un texte de résultat ; **chaque profil peut être obtenu** par au moins une réponse ; chaque profil a une Étiquette ; lien d'appel à l'action en `http(s)` s'il est renseigné ; libellé du consentement renseigné.
+**Contrôles avant publication** (bloquants, chacun rattaché à son étape du constructeur ; révisé le 29/11/2026) : titre renseigné ; au moins 1 profil, chacun nommé ; au moins une question ; au moins 2 réponses par question ; aucune réponse vide ; **chaque réponse donne au moins 1 point à un profil** (à l'origine : « rattachée à un profil ») ; **chaque profil peut être obtenu** : au moins une réponse lui donne plus de 0 point ; chaque profil a un texte de résultat et une Étiquette ; lien d'appel à l'action en `http(s)` s'il est renseigné ; aucun élément vide dans les listes du résultat ; capture obligatoire après le résultat : chaque profil a quelque chose à débloquer (liste ou appel à l'action) ; libellé du consentement renseigné ; chaque champ complémentaire a un libellé, une liste de choix en a au moins 2.
 
 **Soumission (écriture dans le CRM)**
 
 | Règle | Comportement |
 |---|---|
 | Contrat unique | Contact créé ou retrouvé par le **même service d'upsert par e-mail** que `POST /api/contacts` (PRD §6) ; aucun chemin d'écriture concurrent |
-| E-mail | Obligatoire, format validé, normalisé comme en Phase 1 ; prénom facultatif |
+| Moment de la capture (révisé le 29/11/2026) | Choisi par quiz : **avant le résultat** (par défaut ; l'ancienne règle « e-mail toujours demandé avant le résultat » devient ce comportement par défaut) ou **après le résultat**, formulaire obligatoire ou facultatif. Après le résultat, une répondante qui ne laisse rien voit son résultat, est comptée comme quiz terminé, et **aucun contact n'est créé**. Une seule capture par participation |
+| E-mail | Toujours demandé dès qu'il y a capture ; format validé, normalisé comme en Phase 1 |
+| Prénom, nom, téléphone (révisé le 29/11/2026) | Chacun masqué, facultatif ou obligatoire (par défaut : prénom facultatif, nom et téléphone masqués). Ils remplissent la fiche du contact, **sans écraser** un champ déjà renseigné |
+| Champs complémentaires (révisé le 29/11/2026) | Jusqu'à 5 par quiz : texte court ou liste de choix, obligatoire ou non. Les réponses sont enregistrées dans l'Activité « Quiz complété » (libellé et valeur), **pas** sur la fiche : ni champ personnalisé, ni nouvelle colonne de contact |
 | Nouveau contact | Type Prospect, première Étape du workspace, **origine = le quiz** (une Origine par quiz, nommée d'après lui) |
 | Contact existant | Rien n'est écrasé (règle de l'upsert Phase 1 : seuls les champs vides sont complétés) ; son origine est conservée, le quiz reste tracé par l'Activité |
-| Étiquette | L'Étiquette du profil obtenu est ajoutée (Activité `tag_added` si elle manquait). Celles d'un précédent passage ne sont jamais retirées |
-| Activité | Une Activité `quiz_completed` par participation terminée, avec dans `metadata` : quiz, version, profil obtenu, questions et réponses telles qu'affichées, « connu par », UTM, référent |
+| Étiquette | L'Étiquette du profil obtenu est ajoutée **au moment de la capture** (Activité `tag_added` si elle manquait). Celles d'un précédent passage ne sont jamais retirées |
+| Activité | Une Activité `quiz_completed` par participation **capturée** (révisé le 29/11/2026 : « par participation terminée » à l'origine, identique en mode avant le résultat), écrite au moment de la capture, avec dans `metadata` : quiz, version, profil obtenu, points par profil, questions et réponses telles qu'affichées, champs complémentaires, moment de la capture, « connu par », UTM, référent |
 | Plusieurs passages | Même e-mail, nouveau passage : un seul contact, une nouvelle Activité, compté comme un nouveau quiz terminé |
 | Consentement | Distinct de la soumission, facultatif, non coché par défaut. Coché : consentement marketing tracé (date, source = le quiz, **version du texte** affiché). Non coché : le contact est créé et voit son résultat, **sans** consentement marketing. Jamais déduit de l'e-mail seul |
 | Origine du trafic | Les paramètres `utm_source`, `utm_medium`, `utm_campaign`, `utm_term`, `utm_content` du lien et le référent sont conservés avec la participation (stockage simple ; le tableau d'attribution est l'épic 2.5) |
-| Atomicité | Contact, Étiquette, Activités et participation réussissent ou échouent ensemble |
+| Atomicité | Contact, Étiquette, Activités et participation (ou sa capture, quand elle a lieu après le résultat) réussissent ou échouent ensemble |
 | Échec | Message générique (« Une erreur est survenue, réessayez »), réponses conservées à l'écran ; aucune donnée interne exposée |
 
 **Statistiques** (par quiz, scopées au workspace)
@@ -106,40 +115,47 @@ Matrice de rôles alignée sur la Phase 1 (viewer lecture, editor écriture cour
 |---|---|
 | Visites | Ouvertures de la page publique, **une par session** de navigation |
 | Démarrages | Participations ayant répondu à la première question |
-| Quiz terminés | Participations soumises avec un e-mail valide |
+| Quiz terminés | Participations arrivées au résultat, avec ou sans coordonnées (révisé le 29/11/2026 : « soumises avec un e-mail valide » à l'origine, identique en mode avant le résultat) |
+| Contacts capturés (nouveau, 29/11/2026) | Participations ayant laissé un e-mail valide |
 | Taux de complétion | Quiz terminés / démarrages |
+| Taux de capture (nouveau, 29/11/2026) | Contacts capturés / quiz terminés |
 | Répartition par profil | Nombre et part de quiz terminés par profil obtenu |
-| Origine du trafic | Visites et quiz terminés par source UTM, à défaut par référent, à défaut « Lien direct » |
+| Origine du trafic | Visites, quiz terminés et contacts capturés par source UTM, à défaut par référent, à défaut « Lien direct » |
 
 Visites et démarrages sont **anonymes** : ni e-mail, ni nom, ni adresse IP en clair, ni identifiant persistant de la personne. Période par défaut : depuis la première publication.
 
 **Page publique — exigences de sécurité** (solution conçue par `architect`, vérifiée par `qa`)
 - Aucune donnée d'un autre workspace ni d'un autre quiz : seuls le contenu de la version publiée et le profil de marque sont lisibles ; aucun contact, Étiquette ou statistique exposé
 - Le lien ne permet pas de lister les autres quiz ou workspaces
-- Limitation de débit **par adresse IP et par quiz** sur la soumission et sur le comptage des visites et démarrages ; protection anti-robot sans friction (pas de captcha visuel au MVP)
+- Limitation de débit **par adresse IP et par quiz** sur la soumission, sur la capture après le résultat (révisé le 29/11/2026) et sur le comptage des visites et démarrages ; protection anti-robot sans friction (pas de captcha visuel au MVP)
 - Taille de requête bornée, validation stricte de tous les champs (réponses = identifiants appartenant à la version concernée) ; contenu saisi par le coach affiché sans HTML exécutable
 - Mobile d'abord : utilisable d'une main sur un écran de 360 px, sans défilement horizontal
 
 ### 2.5 Critères d'acceptation (épic 2.1)
 
-- [ ] Le quiz « Talent Impact » est recréé dans le constructeur (5 étapes, enregistrement automatique, aperçu mobile), publié, et son lien s'ouvre sur un téléphone sans compte
+- [ ] Le quiz « Talent Impact » est recréé dans le constructeur (**6 étapes, profils avant les questions**, enregistrement automatique, aperçu mobile dans un cadre de téléphone ; révisé le 29/11/2026), publié, et son lien s'ouvre sur un téléphone sans compte
 - [ ] Tant qu'un contrôle bloquant échoue, « Publier » est refusé et chaque problème renvoie à son étape
 - [ ] Modifier un quiz publié affiche « modifications non publiées » et ne change pas le lien public avant republication
 - [ ] Une participation commencée avant une republication se termine sur sa version ; ses réponses restent identiques sur la fiche et dans les statistiques
 - [ ] Brouillon, quiz dépublié ou archivé et adresse inconnue ne montrent aucun contenu du quiz ; dépublier conserve participations et contacts
 - [ ] Dupliquer crée un brouillon sans participations ; supprimer annonce l'impact et conserve contacts et Activités
 - [ ] Une question à la fois, barre de progression ; un rechargement dans le même onglet reprend à la bonne question
-- [ ] Le résultat n'apparaît qu'après un e-mail valide ; la case de consentement, distincte et facultative, est décochée à l'ouverture
-- [ ] Le profil est recalculé côté serveur à partir des identifiants de réponses ; un score ou un profil forgé par le navigateur est sans effet ; égalité départagée par priorité puis ordre de définition (testé)
+- [ ] *(Révisé le 29/11/2026)* En mode « avant le résultat » (par défaut), le résultat n'apparaît qu'après un e-mail valide ; dans tous les modes, la case de consentement, distincte et facultative, est décochée à l'ouverture
+- [ ] *(Nouveau, 29/11/2026)* En mode « après le résultat, facultatif », la répondante voit son résultat complet sans rien laisser : elle est comptée comme quiz terminé, aucun contact ni Activité n'est créé ; si elle envoie le formulaire, contact, Étiquette, consentement et Activité sont écrits à ce moment, une seule fois (un second envoi est refusé)
+- [ ] *(Nouveau, 29/11/2026)* En mode « après le résultat, obligatoire », titre et texte s'affichent tout de suite ; listes et appel à l'action ne sont reçus par le navigateur qu'après l'envoi du formulaire
+- [ ] *(Nouveau, 29/11/2026)* Prénom, nom et téléphone suivent leur réglage (masqué, facultatif, obligatoire) ; un champ obligatoire vide ou un champ masqué envoyé est refusé ; un contact existant n'a aucun champ renseigné écrasé ; les réponses aux champs complémentaires (5 au plus) figurent dans l'Activité et nulle part ailleurs
+- [ ] Le profil est recalculé côté serveur à partir des identifiants de réponses ; un score ou un profil forgé par le navigateur est sans effet ; **profil au plus haut total de points** (révisé le 29/11/2026), égalité départagée par priorité puis ordre de définition (testé)
+- [ ] *(Nouveau, 29/11/2026)* Une version publiée avant la refonte donne exactement le même profil qu'avant pour les mêmes réponses ; une participation commencée sur elle se termine normalement
+- [ ] *(Nouveau, 29/11/2026)* « Publier » est refusé tant qu'une réponse ne donne aucun point ou qu'un profil ne reçoit de points d'aucune réponse ; le potentiel de chaque profil est affiché dans le constructeur
 - [ ] E-mail inconnu : contact Prospect, première Étape, origine = le quiz, Étiquette du profil, Activités `contact_created`, `tag_added` et `quiz_completed`
 - [ ] E-mail existant : aucun doublon, aucun champ renseigné écrasé, origine inchangée, Étiquette ajoutée, nouvelle Activité `quiz_completed`
 - [ ] Consentement coché : date, source et version du texte tracées ; non coché : contact créé sans consentement marketing
 - [ ] UTM, référent et « Comment nous avez-vous connu ? » se retrouvent dans l'Activité `quiz_completed` ; les liens de partage par canal portent des UTM pré-remplis
-- [ ] Sur la fiche, « Quiz complété : <quiz> — profil <X> » se déplie et affiche questions et réponses
-- [ ] La page de résultat affiche titre, texte et bouton d'action, aux couleurs du profil de marque
-- [ ] Statistiques : visites (une par session), démarrages, terminés, taux de complétion, répartition par profil, origine du trafic, cohérents avec un parcours de test ; rien de personnel stocké pour visites et démarrages
+- [ ] Sur la fiche, « Quiz complété : <quiz> — profil <X> » se déplie et affiche questions et réponses, points par profil et champs complémentaires (révisé le 29/11/2026)
+- [ ] La page de résultat affiche titre, texte, listes facultatives (forces, axes de progrès, recommandations, révisé le 29/11/2026) et bouton d'action, aux couleurs du profil de marque
+- [ ] Statistiques : visites (une par session), démarrages, terminés, **contacts capturés**, taux de complétion, **taux de capture** (révisé le 29/11/2026), répartition par profil, origine du trafic, cohérents avec un parcours de test ; rien de personnel stocké pour visites, démarrages et participations
 - [ ] Isolation : un membre du workspace A ne peut ni lire, ni modifier, ni voir les statistiques d'un quiz de B ; une soumission sur un quiz de A n'écrit que dans A
-- [ ] Une rafale de soumissions (même IP, même quiz) est limitée sans écriture ; une requête trop grosse ou malformée est refusée
+- [ ] Une rafale de soumissions ou de captures (même IP, même quiz) est limitée sans écriture ; une requête trop grosse ou malformée est refusée
 - [ ] Viewer : lecture seule ; éditeur : création, duplication, modification, publication ; admin : dépublication, archivage, restauration, suppression, profil de marque
 - [ ] Toute l'interface, publique comprise, est en français, avec le vocabulaire officiel (PRD §7)
 
@@ -148,20 +164,20 @@ Visites et démarrages sont **anonymes** : ni e-mail, ni nom, ni adresse IP en c
 - IA (génération de questions ou de résultats)
 - Quotas et offres d'abonnement (limites de quiz ou de participations)
 - Thèmes graphiques multiples, polices, domaine personnalisé, marque blanche : seul le mini profil de marque existe
-- Score par points (mode « plages »), points pondérés, logique conditionnelle entre questions
+- Mode « plages » (score global comparé à des seuils), coefficient par question, score affiché à la répondante, logique conditionnelle entre questions *(révisé le 29/11/2026 : les points par profil entrent dans le périmètre)*
 - Questions à choix multiple ou à texte libre (voir question ouverte 1)
 - Images dans les questions et les réponses
 - Import d'un quiz existant (le quiz est recréé à la main)
 - Intégration dans un site externe (iframe, script) : lien public de la plateforme uniquement
 - Envoi du résultat par e-mail et déclenchement d'une séquence (Phase 3)
-- Choix du moment de la capture : l'e-mail est toujours demandé avant le résultat
+- ~~Choix du moment de la capture~~ : **entré dans le périmètre le 29/11/2026** (avant ou après le résultat). Restent hors périmètre : capture avant le quiz, champs personnalisés du CRM alimentés par le quiz, envoi du résultat par e-mail
 - Tableau d'attribution multi-sources (épic 2.5) ; tests A/B ; modèles de quiz
 - Changement automatique d'Étape ou de Type selon le profil
 
 ### 2.7 Écarts avec les références
 
 - **Aperçu** (`/apercu/lead-magnets/quiz`) : il montre des éléments non livrés (choix du moment de capture, score calculé, séquence « Résultats du quiz », étiquette générique « Quiz terminé », origine « Quiz en ligne », code `<iframe>`, « points au profil ») et ne montre pas encore : étape Informations, profil de marque, priorité et Étiquette par profil, appel à l'action par profil, « Comment nous avez-vous connu ? », modifications non publiées, liens de partage par canal.
-- **Leadora** : étapes « Profils » et « Résultats » fusionnées en une seule (Résultats) ; étape « Design » réduite au profil de marque du workspace (hors constructeur) ; quotas, thèmes, mode « plages », choix multiple et images non repris.
+- **Leadora** : *(révisé le 29/11/2026)* étapes « Profils » puis « Questions » reprises dans cet ordre, avec les points par profil, le potentiel par profil et les listes forces / axes de progrès / recommandations ; étape « Design » réduite au profil de marque du workspace (hors constructeur) ; quotas, thèmes, mode « plages », choix multiple, images, description et couleur de profil, capture avant le quiz et lien de politique de confidentialité non repris. Le moment de capture diffère : Leadora propose « avant le quiz » ou « après les questions » ; ici « avant le résultat » ou « après le résultat ».
 
 ### 2.8 Questions ouvertes
 

@@ -188,6 +188,15 @@
 | Qualité et sécurité | [qa] Tests Vitest : calcul du profil (majorité, priorité, ordre de définition, réponses manquantes, profil forgé ignoré), contrôles de publication, versions (modifications non publiées, participation liée à sa version), soumission (nouveau contact, contact existant non écrasé, consentement coché / non coché avec version, UTM et référent), suppression avec contacts conservés | ✅ |
 | | [qa] Tests d'isolation : lecture, modification, statistiques et soumission ne franchissent jamais la frontière du workspace ; rôles viewer / editor / admin | ✅ |
 | | [qa] Parcours Playwright : construire, publier, modifier sans republier puis republier un quiz, le passer sur une fenêtre mobile (360 px) avec rechargement en cours, retrouver le contact, son Étiquette et l'Activité dépliable, voir les statistiques ; limitation de débit et requête trop grosse ; checklist de `security.md` | ✅ |
+| Refonte profils, points et capture (demande du 2026-11-29) | [architect] ADR 005 (proposée), spec Phase 2 révisée (§3 à §9 bis), PRD de phase révisé ; schéma Drizzle : `quiz_submissions.answer_ids` et `captured_at` (nullables, 2 CHECK, 1 index), migration non générée ; validation de l'utilisateur attendue | ✅ |
+| | [backend] Migration `0003_quiz_capture` via `/migrate-db` (plan spec §9 bis : 2 colonnes, reprise `captured_at = completed_at`, 2 CHECK, index ; rollback `drizzle/rollbacks/quiz_capture.sql`) | ✅ |
+| | [backend] Contenu v2 (`quiz-content.ts`) et schéma v1 figé (`quiz-content-v1.ts`), conversion v1 → v2 à la lecture ; écriture v2 seulement ; duplication avec remappage des `profilePoints` et des champs complémentaires | ⬜ |
+| | [backend] Moteur : points par profil (0 à 10), `pickProfile` (total, priorité, ordre), `profilePotential`, `validateCaptureInput`, `buildResultView` verrouillable, `buildScoreSnapshot` ; contrôles de publication révisés (6 étapes, nouveaux codes, spec §5) | ⬜ |
+| | [backend] Route publique : `complete` avec `contact` exigé ou refusé selon le mode, `answer_ids` figés ; nouvel événement `capture` (participation terminée non capturée, 24 h, délai 2 s, piège, débit `quiz-capture`, une seule capture) ; écriture CRM commune (prénom, nom, téléphone sans écraser ; champs complémentaires dans l'Activité) | ⬜ |
+| | [backend] Statistiques : terminés redéfinis, contacts capturés, taux de capture, colonne capturés dans l'origine du trafic ; metadata `quiz_completed` enrichi (points, champs complémentaires, moment, dates) | ⬜ |
+| | [frontend] Constructeur en 6 étapes (Informations, Profils, Questions, Résultats, Capture, Publication) : étape Profils avec potentiel ; points par profil sur chaque réponse ; listes forces / axes de progrès / recommandations ; étape Capture (moment, champs masqué / facultatif / obligatoire, 5 champs complémentaires) ; aperçu mobile dans un cadre de téléphone | ⬜ |
+| | [frontend] Page publique : trois modes de capture (avant, après facultatif avec « Non merci », après obligatoire avec déblocage), reprise après rechargement (`submissionId`, sans coordonnées), page de résultat avec listes ; fil d'activité (points, champs complémentaires) ; Statistiques (capturés, taux de capture) | ⬜ |
+| | [qa] Vitest : conversion v1 → v2 et non-régression du profil sur une version v1, points et départage, potentiel, contrôles de publication, validation des coordonnées et champs complémentaires, capture unique, capture refusée (autre session, expirée, mode avant), aucun contact sans capture ; isolation ; Playwright des trois modes sur 360 px | ⬜ |
 | Mise en service | Recréer le quiz « Talent Impact » de Medo dans le constructeur et le passer de bout en bout sur un téléphone (recette avec Medo) | ⬜ |
 
 **Critère de fin d'épic :** le quiz « Talent Impact » de Medo, recréé dans le constructeur et publié par son lien public, est passé sur un téléphone par une personne non connectée ; elle voit son profil après avoir laissé son e-mail, et sa fiche apparaît dans le CRM avec l'origine du quiz, l'Étiquette de son profil et l'Activité « Quiz complété » dépliable ; les statistiques du quiz comptent ce passage ; une modification non publiée ne change pas le lien public avant republication ; tous les critères d'acceptation de `phase-2-prd.md` §2.5 sont vérifiés par exécution.
@@ -198,7 +207,7 @@
 
 | Épic | Statut global |
 |---|---|
-| 2.1 Quiz | 🟨 (livré et validé par QA ; reste la recette « Talent Impact » avec Medo sur téléphone) |
+| 2.1 Quiz | 🟨 (livré et validé par QA ; refonte profils, points et capture demandée le 2026-11-29, ADR 005 à valider ; reste la recette « Talent Impact » avec Medo sur téléphone) |
 | 2.2 Formulaire d'opt-in | ⬜ (à détailler) |
 | 2.3 Challenge multi-jours | ⬜ (à détailler) |
 | 2.4 Webinaire | ⬜ (à détailler) |

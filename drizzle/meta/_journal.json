@@ -22,6 +22,13 @@
       "when": 1795892034975,
       "tag": "0002_module_quiz",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1795973145141,
+      "tag": "0003_quiz_capture",
+      "breakpoints": true
     }
   ]
 }

@@ -31,6 +31,8 @@ import { sources } from "./sources";
 const inList = (values: readonly string[]) => sql.raw(values.map((v) => `'${v}'`).join(", "));
 const raw = (value: string | number) => sql.raw(typeof value === "number" ? String(value) : `'${value}'`);
 const trafficMax = raw(TRAFFIC_FIELD_MAX_LENGTH);
+// Borne de `quiz_submissions.answer_ids` : égale à QUIZ_MAX_QUESTIONS (`src/server/schemas/quiz-content.ts`)
+const SUBMISSION_ANSWER_IDS_MAX = 30;
 
 /* -------------------------------------------------------------------------- */
 /* Quiz (brouillon)                                                           */
@@ -199,6 +201,14 @@ export const quizSubmissions = pgTable(
     // Horodatage serveur : sert aussi au délai minimal anti-robot
     startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
     completedAt: timestamp("completed_at", { withTimezone: true }),
+    // ADR 005 (révisé le 2026-11-29) : identifiants des réponses choisies, dans l'ordre des questions de SA version,
+    // figés à la fin du quiz. Servent à construire l'Activité au moment de la capture (capture après le résultat),
+    // sans que le navigateur renvoie ses réponses. Aucune donnée personnelle. Nul pour les participations antérieures.
+    answerIds: uuid("answer_ids").array(),
+    // ADR 005 : instant où le contact a été capturé (e-mail reçu, contact créé ou retrouvé). Capture avant le résultat :
+    // égal à completed_at ; après le résultat : plus tard, ou jamais (répondante qui ne laisse rien). Une seule capture
+    // par participation (mise à jour conditionnée à captured_at nul). Sert l'indicateur « Contacts capturés ».
+    capturedAt: timestamp("captured_at", { withTimezone: true }),
   },
   (t) => [
     unique("quiz_submissions_workspace_id_uq").on(t.workspaceId, t.id),
@@ -230,5 +240,19 @@ export const quizSubmissions = pgTable(
     index("quiz_submissions_workspace_quiz_completed_at_idx")
       .on(t.workspaceId, t.quizId, t.completedAt)
       .where(sql`${t.status} = 'completed'`),
+    // ADR 005 : une capture suppose une participation terminée, et ne la précède jamais
+    check(
+      "quiz_submissions_captured_ck",
+      sql`${t.capturedAt} is null or (${t.status} = 'completed' and ${t.capturedAt} >= ${t.completedAt})`,
+    ),
+    // ADR 005 : réponses figées seulement à la fin, une par question (30 questions au plus)
+    check(
+      "quiz_submissions_answer_ids_ck",
+      sql`${t.answerIds} is null or (${t.status} = 'completed' and cardinality(${t.answerIds}) between 1 and ${raw(SUBMISSION_ANSWER_IDS_MAX)})`,
+    ),
+    // Statistiques : contacts capturés sur une période
+    index("quiz_submissions_workspace_quiz_captured_at_idx")
+      .on(t.workspaceId, t.quizId, t.capturedAt)
+      .where(sql`${t.capturedAt} is not null`),
   ],
 );
