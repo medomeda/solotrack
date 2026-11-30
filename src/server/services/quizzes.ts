@@ -191,9 +191,12 @@ export function cloneQuizContentWithNewIds(content: QuizContent): QuizContent {
   const profileIds = new Map(content.profiles.map((profile) => [profile.id, randomUUID()]));
   return {
     ...content,
+    // ADR 006 §9 : le mode, les points globaux et les plages sont copiés par valeur (jeu inactif compris)
+    scoring: { ...content.scoring },
     profiles: content.profiles.map((profile) => ({
       ...profile,
       id: profileIds.get(profile.id) as string,
+      scoreRange: profile.scoreRange ? { ...profile.scoreRange } : null,
       strengths: [...profile.strengths],
       improvements: [...profile.improvements],
       recommendations: [...profile.recommendations],

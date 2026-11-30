@@ -15,6 +15,7 @@ import { moveItem, newAnswer, newQuestion } from "@/lib/quiz-builder";
 import type { PublishIssue } from "@/lib/quiz-engine";
 import { cn } from "@/lib/utils";
 import {
+  QUIZ_MAX_ANSWER_POINTS,
   QUIZ_MAX_ANSWERS,
   QUIZ_MAX_POINTS,
   QUIZ_MAX_QUESTIONS,
@@ -24,8 +25,10 @@ import {
 } from "@/server/schemas/quiz-content";
 
 import { AnswerPointsEditor } from "./answer-points-editor";
+import { AnswerScoreEditor } from "./answer-score-editor";
 import { focusIds, ICON_BUTTON_CLASS, plural, SMALL_BUTTON_CLASS } from "./builder-ui";
 import { ProfilePotentialList } from "./profile-potential";
+import { ScorePossible } from "./score-possible";
 
 type StepQuestionsProps = {
   content: QuizContent;
@@ -55,6 +58,12 @@ export function StepQuestions({
   const questionsWithIssues = new Set(issues.flatMap((issue) => (issue.questionId ? [issue.questionId] : [])));
   const canAddQuestion = !isReadOnly && questions.length < QUIZ_MAX_QUESTIONS;
   const hasProfiles = content.profiles.length > 0;
+  const isRanges = content.scoring.mode === "ranges";
+  // Jeu de points du mode inactif : rien n'est perdu en basculant, l'interface le dit seulement s'il y en a un
+  const allAnswers = content.questions.flatMap((question) => question.answers);
+  const hasInactivePoints = isRanges
+    ? allAnswers.some((answer) => answer.profilePoints.some((entry) => entry.points > 0))
+    : allAnswers.some((answer) => answer.points > 0);
 
   function addQuestion() {
     const question = newQuestion(crypto.randomUUID());
@@ -91,25 +100,35 @@ export function StepQuestions({
     setDeleteId(null);
   }
 
-  const noProfileNotice = hasProfiles ? null : (
-    <p className="rounded-md bg-muted px-3 py-2 text-muted-foreground text-sm">
-      Aucun profil pour l'instant : créez d'abord vos profils à l'étape{" "}
-      <button
-        type="button"
-        className="cursor-pointer text-primary underline-offset-4 hover:underline"
-        onClick={onGoToProfiles}
-      >
-        Profils
-      </button>{" "}
-      pour donner des points aux réponses.
-    </p>
-  );
+  const noProfileNotice =
+    hasProfiles || isRanges ? null : (
+      <p className="rounded-md bg-muted px-3 py-2 text-muted-foreground text-sm">
+        Aucun profil pour l'instant : créez d'abord vos profils à l'étape{" "}
+        <button
+          type="button"
+          className="cursor-pointer text-primary underline-offset-4 hover:underline"
+          onClick={onGoToProfiles}
+        >
+          Profils
+        </button>{" "}
+        pour donner des points aux réponses.
+      </p>
+    );
 
-  const potentialPanel = hasProfiles ? (
-    <Panel title="Potentiel des profils" description="Recalculé à chaque point donné">
-      <ProfilePotentialList content={content} isCompact />
-    </Panel>
-  ) : null;
+  let potentialPanel = null;
+  if (isRanges) {
+    potentialPanel = (
+      <Panel title="Score possible" description="Recalculé à chaque point donné">
+        <ScorePossible content={content} issues={issues} />
+      </Panel>
+    );
+  } else if (hasProfiles) {
+    potentialPanel = (
+      <Panel title="Potentiel des profils" description="Recalculé à chaque point donné">
+        <ProfilePotentialList content={content} isCompact />
+      </Panel>
+    );
+  }
 
   if (questions.length === 0) {
     return (
@@ -124,7 +143,9 @@ export function StepQuestions({
                 </EmptyMedia>
                 <EmptyTitle>Aucune question pour le moment</EmptyTitle>
                 <EmptyDescription>
-                  Chaque question propose au moins deux réponses ; chaque réponse donne des points aux profils.
+                  {isRanges
+                    ? "Chaque question propose au moins deux réponses ; chaque réponse rapporte des points au score global."
+                    : "Chaque question propose au moins deux réponses ; chaque réponse donne des points aux profils."}
                 </EmptyDescription>
               </EmptyHeader>
               {canAddQuestion ? (
@@ -264,12 +285,35 @@ export function StepQuestions({
               <section aria-labelledby="answers-heading" className="space-y-3">
                 <div className="space-y-1">
                   <h4 id="answers-heading" className="font-medium text-sm">
-                    Réponses et points par profil
+                    {isRanges ? "Réponses et points au score global" : "Réponses et points par profil"}
                   </h4>
-                  <p className="text-muted-foreground text-xs">
-                    Choix unique. Chaque réponse donne de 0 à {QUIZ_MAX_POINTS} points à un ou plusieurs profils ; à la
-                    fin, le profil au plus haut total donne le résultat.
-                  </p>
+                  {isRanges ? (
+                    <>
+                      <p className="text-muted-foreground text-xs">
+                        Choix unique. Chaque réponse rapporte de 0 à {QUIZ_MAX_ANSWER_POINTS} points au score global ; à
+                        la fin, le profil dont la plage de score contient le total donne le résultat.
+                      </p>
+                      {hasInactivePoints ? (
+                        <p className="text-muted-foreground text-xs">
+                          Mode « Par plage de score » : vos points par profil sont conservés, sans effet ; ils servent
+                          de nouveau si vous revenez au mode « Points par profil ».
+                        </p>
+                      ) : null}
+                    </>
+                  ) : (
+                    <>
+                      <p className="text-muted-foreground text-xs">
+                        Choix unique. Chaque réponse donne de 0 à {QUIZ_MAX_POINTS} points à un ou plusieurs profils ; à
+                        la fin, le profil au plus haut total donne le résultat.
+                      </p>
+                      {hasInactivePoints ? (
+                        <p className="text-muted-foreground text-xs">
+                          Mode « Points par profil » : vos points au score global (mode « Par plage de score ») sont
+                          conservés, sans effet.
+                        </p>
+                      ) : null}
+                    </>
+                  )}
                 </div>
                 {noProfileNotice}
                 <ol className="space-y-3">
@@ -346,7 +390,15 @@ export function StepQuestions({
                           </span>
                         ) : null}
                       </div>
-                      {hasProfiles ? (
+                      {isRanges ? (
+                        <AnswerScoreEditor
+                          answer={answer}
+                          answerNumber={answerIndex + 1}
+                          isReadOnly={isReadOnly}
+                          onChange={(next) => updateAnswer(selected.id, answer.id, () => next)}
+                        />
+                      ) : null}
+                      {!isRanges && hasProfiles ? (
                         <AnswerPointsEditor
                           answer={answer}
                           answerNumber={answerIndex + 1}

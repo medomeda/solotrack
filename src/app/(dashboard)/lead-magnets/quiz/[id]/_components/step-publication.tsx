@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowRight, Check, CircleAlert, Copy, ExternalLink } from "lucide-react";
+import { ArrowRight, Check, CircleAlert, Copy, ExternalLink, TriangleAlert } from "lucide-react";
 import { toast } from "sonner";
 
 import { QuizStatusBadge, UnpublishedChangesBadge } from "@/components/lead-magnets/quiz-status-badge";
@@ -8,7 +8,7 @@ import { Panel } from "@/components/panel";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { buildShareLinks, QUIZ_STEP_LABELS } from "@/lib/quiz-builder";
-import type { PublishIssue } from "@/lib/quiz-engine";
+import type { PublishIssue, QuizScoreWarning } from "@/lib/quiz-engine";
 import type { QuizDisplayStatus } from "@/server/services/quizzes";
 
 type StepPublicationProps = {
@@ -19,12 +19,15 @@ type StepPublicationProps = {
   hasUnpublishedChanges: boolean;
   latestVersionNumber: number | null;
   issues: readonly PublishIssue[];
+  /** Avertissements non bloquants du mode « par plage de score » (chevauchement, plage jamais obtenue). */
+  warnings: readonly QuizScoreWarning[];
   canPublish: boolean;
   canUnpublish: boolean;
   isPublishing: boolean;
   onPublish: () => void;
   onUnpublish: () => void;
   onGoToIssue: (issue: PublishIssue) => void;
+  onGoToWarning: (warning: QuizScoreWarning) => void;
 };
 
 async function copy(text: string, label: string) {
@@ -53,7 +56,7 @@ function publicationNote(status: QuizDisplayStatus, hasChanges: boolean, version
 
 /** Étape 6 : problèmes bloquants (chacun renvoie à son étape), publication, lien public et partage par canal. */
 export function StepPublication(props: StepPublicationProps) {
-  const { issues, displayStatus } = props;
+  const { issues, warnings, displayStatus } = props;
   const isLive = displayStatus === "published";
   const isUpToDate = isLive && !props.hasUnpublishedChanges;
   const shareLinks = buildShareLinks(props.publicUrl, props.slug, props.title);
@@ -102,6 +105,40 @@ export function StepPublication(props: StepPublicationProps) {
             ))}
           </ul>
         )}
+        {warnings.length > 0 ? (
+          <div className="space-y-2 pt-4">
+            <h4 className="font-medium text-sm">À vérifier, sans bloquer la publication</h4>
+            <ul aria-label="Avertissements" className="divide-y border-y">
+              {warnings.map((warning) => (
+                <li
+                  key={
+                    warning.code === "RANGE_OVERLAP" ? `overlap-${warning.from}` : `unreachable-${warning.profileId}`
+                  }
+                  className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1 py-2.5"
+                >
+                  <span className="flex min-w-0 flex-1 basis-56 items-start gap-2 text-sm">
+                    <TriangleAlert className="mt-0.5 size-4 shrink-0 text-warning" strokeWidth={1.75} aria-hidden />
+                    <span>
+                      <span className="block text-muted-foreground text-xs">{QUIZ_STEP_LABELS.resultats}</span>
+                      {warning.message}
+                    </span>
+                  </span>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="cursor-pointer"
+                    onClick={() => props.onGoToWarning(warning)}
+                    aria-label={`Voir : ${warning.message}`}
+                  >
+                    Voir
+                    <ArrowRight />
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
       </Panel>
 
       <div className="space-y-10">

@@ -2,6 +2,7 @@ import type { ReactNode, RefObject } from "react";
 
 import { ExternalLink } from "lucide-react";
 
+import { QuizScore } from "@/components/lead-magnets/quiz-score";
 import type { BrandColorClasses as BrandTheme } from "@/lib/brand-colors";
 import type { QuizResultView } from "@/lib/quiz-engine";
 import { cn } from "@/lib/utils";
@@ -40,6 +41,7 @@ export function ResultView({ result, theme, headingRef, notice, children }: Resu
             {result.title}
           </h1>
         </div>
+        {result.score ? <QuizScore total={result.score.total} max={result.score.max} theme={theme} /> : null}
         {result.text ? <p className="max-w-[70ch] whitespace-pre-line text-base leading-7">{result.text}</p> : null}
 
         {notice}

@@ -19,6 +19,10 @@ export const QUIZ_MAX_PROFILES = 8;
 export const QUIZ_MAX_HEARD_FROM_OPTIONS = 10;
 /** Points entiers 0..10 donnés par une réponse à un profil. */
 export const QUIZ_MAX_POINTS = 10;
+/** Points globaux d'une réponse (mode « par plage de score », ADR 006) : entiers 0..10, jamais négatifs. */
+export const QUIZ_MAX_ANSWER_POINTS = 10;
+/** Score maximal possible, et borne d'une plage de score : 30 questions × 10 points. */
+export const QUIZ_MAX_SCORE = QUIZ_MAX_QUESTIONS * QUIZ_MAX_ANSWER_POINTS;
 /** Forces, axes de progrès, recommandations : 5 éléments au plus chacune. */
 export const QUIZ_MAX_RESULT_ITEMS = 5;
 export const QUIZ_RESULT_ITEM_MAX_LENGTH = 200;
@@ -58,10 +62,30 @@ export const quizProfilePointsSchema = z
     "Profil en double",
   );
 
+/** Mode de calcul du profil : points par profil (historique) ou plage de score global (ADR 006). */
+export const QUIZ_SCORING_MODES = ["profiles", "ranges"] as const;
+export type QuizScoringMode = (typeof QUIZ_SCORING_MODES)[number];
+
+export const quizScoringSchema = z.strictObject({
+  mode: z.enum(QUIZ_SCORING_MODES),
+  // Sans effet en mode "profiles" (ADR 006 §6)
+  showScore: z.boolean().default(false),
+});
+export const DEFAULT_QUIZ_SCORING = { mode: "profiles", showScore: false } as const;
+
+/** Plage de score d'un profil, bornes incluses. `min <= max` est un contrôle de publication (le brouillon est permissif). */
+export const quizScoreRangeSchema = z.strictObject({
+  min: z.number().int().min(0).max(QUIZ_MAX_SCORE),
+  max: z.number().int().min(0).max(QUIZ_MAX_SCORE),
+});
+
 export const quizAnswerSchema = z.strictObject({
   id,
   text: text(200),
+  // Jeu du mode « profiles » ; conservé tel quel quand le mode change (ADR 006 §2)
   profilePoints: quizProfilePointsSchema,
+  // Jeu du mode « ranges » : points au score global
+  points: z.number().int().min(0).max(QUIZ_MAX_ANSWER_POINTS).default(0),
 });
 
 export const quizQuestionSchema = z.strictObject({
@@ -78,6 +102,8 @@ export const quizProfileSchema = z.strictObject({
   // La plus haute l'emporte en cas d'égalité de points
   priority: z.number().int().min(0).max(100).default(0),
   tagId: id.nullable(),
+  // Mode « ranges » : plage de score du profil ; `null` tant qu'elle n'est pas saisie
+  scoreRange: quizScoreRangeSchema.nullable().default(null),
   resultTitle: text(160),
   resultText: text(4000),
   // Facultatives, affichées sous le texte du résultat seulement si elles sont remplies
@@ -136,6 +162,8 @@ export const quizCaptureSchema = z.strictObject({
 
 export const quizContentSchema = z.strictObject({
   schemaVersion: z.literal(2),
+  // Absent d'un contenu enregistré avant l'ADR 006 : lu en mode "profiles"
+  scoring: quizScoringSchema.default(DEFAULT_QUIZ_SCORING),
   introduction: text(2000),
   // Ordre du tableau = ordre de définition (les profils ne sont pas réordonnables)
   profiles: z.array(quizProfileSchema).max(QUIZ_MAX_PROFILES),
@@ -143,6 +171,8 @@ export const quizContentSchema = z.strictObject({
   capture: quizCaptureSchema,
 });
 
+export type QuizScoring = z.output<typeof quizScoringSchema>;
+export type QuizScoreRange = z.output<typeof quizScoreRangeSchema>;
 export type QuizProfilePoints = z.output<typeof quizProfilePointsSchema>;
 export type QuizAnswer = z.output<typeof quizAnswerSchema>;
 export type QuizQuestion = z.output<typeof quizQuestionSchema>;
@@ -168,6 +198,7 @@ export const DEFAULT_CAPTURE_FIELDS: QuizCapture["fields"] = {
 export function defaultQuizContent(): QuizContent {
   return {
     schemaVersion: 2,
+    scoring: { ...DEFAULT_QUIZ_SCORING },
     introduction: "",
     profiles: [],
     questions: [],
@@ -190,12 +221,14 @@ export function defaultQuizContent(): QuizContent {
 export function upgradeQuizContentV1(content: QuizContentV1): QuizContent {
   return {
     schemaVersion: 2,
+    scoring: { ...DEFAULT_QUIZ_SCORING },
     introduction: content.introduction,
     profiles: content.profiles.map((profile) => ({
       id: profile.id,
       name: profile.name,
       priority: profile.priority,
       tagId: profile.tagId,
+      scoreRange: null,
       resultTitle: profile.resultTitle,
       resultText: profile.resultText,
       strengths: [],
@@ -211,6 +244,7 @@ export function upgradeQuizContentV1(content: QuizContentV1): QuizContent {
         id: answer.id,
         text: answer.text,
         profilePoints: answer.profileId ? [{ profileId: answer.profileId, points: 1 }] : [],
+        points: 0,
       })),
     })),
     capture: {

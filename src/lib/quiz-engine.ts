@@ -14,6 +14,7 @@ import {
   type QuizExtraField,
   type QuizFieldMode,
   type QuizProfile,
+  type QuizScoreRange,
 } from "@/server/schemas/quiz-content";
 
 /* -------------------------------------------------------------------------- */
@@ -28,8 +29,45 @@ export type QuizProfileScores = Record<string, number>;
 export type ComputeResultError = "MISSING" | "UNKNOWN" | "DUPLICATE" | "NO_PROFILE";
 
 export type ComputeResultOutcome =
-  | { ok: true; profileId: string; answers: QuizAnswerChoice[]; scores: QuizProfileScores }
+  | {
+      ok: true;
+      profileId: string;
+      answers: QuizAnswerChoice[];
+      scores: QuizProfileScores;
+      /** Score global (somme des `points` des réponses) : `null` en mode `profiles` (ADR 006 §4). */
+      totalScore: number | null;
+      /** Score maximal possible (`quizScoreBounds(...).max`) : `null` en mode `profiles`. */
+      maxScore: number | null;
+    }
   | { ok: false; error: ComputeResultError };
+
+/** Score minimal et maximal possibles (ADR 006 §3) : somme, par question, du plus petit / plus grand `points`. */
+export function quizScoreBounds(content: Pick<QuizContent, "questions">): { min: number; max: number } {
+  let min = 0;
+  let max = 0;
+  for (const question of content.questions) {
+    if (question.answers.length === 0) continue;
+    const points = question.answers.map((answer) => answer.points);
+    min += Math.min(...points);
+    max += Math.max(...points);
+  }
+  return { min, max };
+}
+
+/** Profil dont la plage contient le score ; départage : priorité la plus haute, puis plus petit index. */
+export function pickProfileByRange(
+  profiles: readonly Pick<QuizProfile, "id" | "priority" | "scoreRange">[],
+  totalScore: number,
+): string | null {
+  let best: { id: string; priority: number } | null = null;
+  for (const profile of profiles) {
+    const range = profile.scoreRange;
+    if (!range || totalScore < range.min || totalScore > range.max) continue;
+    // Priorité strictement supérieure seulement : à égalité, le premier défini (déjà retenu) l'emporte
+    if (best === null || profile.priority > best.priority) best = { id: profile.id, priority: profile.priority };
+  }
+  return best?.id ?? null;
+}
 
 /**
  * Profil gagnant : plus haut total de points, puis priorité la plus haute, puis plus petit index (premier défini).
@@ -59,11 +97,19 @@ export function pickProfile(
 export function computeResult(content: QuizContent, answerIds: readonly string[]): ComputeResultOutcome {
   const answerIndex = new Map<
     string,
-    { questionId: string; profilePoints: QuizContent["questions"][number]["answers"][number]["profilePoints"] }
+    {
+      questionId: string;
+      profilePoints: QuizContent["questions"][number]["answers"][number]["profilePoints"];
+      points: number;
+    }
   >();
   for (const question of content.questions) {
     for (const answer of question.answers) {
-      answerIndex.set(answer.id, { questionId: question.id, profilePoints: answer.profilePoints });
+      answerIndex.set(answer.id, {
+        questionId: question.id,
+        profilePoints: answer.profilePoints,
+        points: answer.points,
+      });
     }
   }
 
@@ -83,17 +129,137 @@ export function computeResult(content: QuizContent, answerIds: readonly string[]
 
   const scores: QuizProfileScores = Object.fromEntries(content.profiles.map((profile) => [profile.id, 0]));
   const answers: QuizAnswerChoice[] = [];
+  let total = 0;
   for (const question of content.questions) {
     const answerId = chosenByQuestion.get(question.id) as string;
     answers.push({ questionId: question.id, answerId });
+    total += answerIndex.get(answerId)?.points ?? 0;
     for (const { profileId, points } of answerIndex.get(answerId)?.profilePoints ?? []) {
       if (profileId in scores) scores[profileId] = (scores[profileId] ?? 0) + points;
     }
   }
 
+  // `scoring.mode` décide seul du jeu de données lu (ADR 006 §2)
+  if (content.scoring.mode === "ranges") {
+    // Aucun profil ne contient le total : refus (fail secure), jamais de profil deviné
+    const profileId = pickProfileByRange(content.profiles, total);
+    if (!profileId) return { ok: false, error: "NO_PROFILE" };
+    return { ok: true, profileId, answers, scores, totalScore: total, maxScore: quizScoreBounds(content).max };
+  }
   const profileId = pickProfile(content.profiles, scores);
   if (!profileId) return { ok: false, error: "NO_PROFILE" };
-  return { ok: true, profileId, answers, scores };
+  return { ok: true, profileId, answers, scores, totalScore: null, maxScore: null };
+}
+
+/** Score à montrer à la répondante : seulement en mode `ranges` avec `showScore`, sinon `null` (ADR 006 §6). */
+export function resultScoreOf(
+  content: Pick<QuizContent, "scoring">,
+  computed: { totalScore: number | null; maxScore: number | null },
+): QuizResultScore | null {
+  const { mode, showScore } = content.scoring;
+  if (mode !== "ranges" || !showScore || computed.totalScore === null || computed.maxScore === null) return null;
+  return { total: computed.totalScore, max: computed.maxScore };
+}
+
+/* -------------------------------------------------------------------------- */
+/* Couverture des plages de score (mode « ranges », ADR 006 §4-§5)            */
+/* -------------------------------------------------------------------------- */
+
+export type RangeCoverage = {
+  /** Score minimal et maximal possibles : intervalle à couvrir. */
+  min: number;
+  max: number;
+  /** Intervalles contigus de scores [de, à] ne menant à aucun profil. */
+  gaps: [number, number][];
+  /** Intervalles contigus de scores couverts par plusieurs profils (le plus prioritaire l'emporte). */
+  overlaps: [number, number][];
+  /** Profils sans plage. */
+  missing: string[];
+  /** Profils dont la plage a `min > max`. */
+  invalid: string[];
+  /** Profils (plage valide) qui ne l'emportent sur aucun score de [min, max]. */
+  unreachable: string[];
+};
+
+/**
+ * Couverture des plages sur les scores possibles (≤ 301 entiers) : source unique de l'éditeur de plages et de
+ * `validateForPublish`. Les plages manquantes ou invalides ne couvrent rien. Lit `scoreRange` quel que soit le mode.
+ */
+export function rangeCoverage(content: Pick<QuizContent, "profiles" | "questions">): RangeCoverage {
+  const { min, max } = quizScoreBounds(content);
+  const missing = content.profiles.filter((profile) => profile.scoreRange === null).map((profile) => profile.id);
+  const invalid = content.profiles
+    .filter((profile) => profile.scoreRange !== null && profile.scoreRange.min > profile.scoreRange.max)
+    .map((profile) => profile.id);
+  const valid = content.profiles.filter(
+    (profile) => profile.scoreRange && profile.scoreRange.min <= profile.scoreRange.max,
+  );
+
+  const gaps: [number, number][] = [];
+  const overlaps: [number, number][] = [];
+  const winners = new Set<string>();
+  const extend = (runs: [number, number][], score: number) => {
+    const last = runs[runs.length - 1];
+    if (last && last[1] === score - 1) last[1] = score;
+    else runs.push([score, score]);
+  };
+  for (let score = min; score <= max; score++) {
+    const covering = valid.filter((profile) => {
+      const range = profile.scoreRange as QuizScoreRange;
+      return score >= range.min && score <= range.max;
+    }).length;
+    if (covering === 0) extend(gaps, score);
+    else {
+      if (covering > 1) extend(overlaps, score);
+      const winner = pickProfileByRange(valid, score);
+      if (winner) winners.add(winner);
+    }
+  }
+  const unreachable = valid.filter((profile) => !winners.has(profile.id)).map((profile) => profile.id);
+  return { min, max, gaps, overlaps, missing, invalid, unreachable };
+}
+
+export type QuizScoreWarning =
+  | { code: "RANGE_OVERLAP"; from: number; to: number; profileIds: string[]; message: string }
+  | { code: "RANGE_UNREACHABLE"; profileId: string; message: string };
+
+const scoreSpan = (from: number, to: number) =>
+  from === to ? `Le score ${from} est` : `Les scores ${from} à ${to} sont`;
+
+/**
+ * Avertissements NON bloquants du mode `ranges` (jamais dans `PublishIssue`) : chevauchement de plages et plage jamais
+ * obtenue. Liste vide en mode `profiles`.
+ */
+export function quizScoreWarnings(content: QuizContent): QuizScoreWarning[] {
+  if (content.scoring.mode !== "ranges") return [];
+  const coverage = rangeCoverage(content);
+  const names = new Map(
+    content.profiles.map((profile, index) => [profile.id, profile.name.trim() || `Profil ${index + 1}`]),
+  );
+  const warnings: QuizScoreWarning[] = [];
+  for (const [from, to] of coverage.overlaps) {
+    const profileIds = content.profiles
+      .filter((profile) => {
+        const range = profile.scoreRange;
+        return range !== null && range.min <= range.max && range.min <= to && range.max >= from;
+      })
+      .map((profile) => profile.id);
+    warnings.push({
+      code: "RANGE_OVERLAP",
+      from,
+      to,
+      profileIds,
+      message: `${scoreSpan(from, to)} couvert${from === to ? "" : "s"} par plusieurs profils ; c'est le profil de priorité la plus haute qui l'emporte.`,
+    });
+  }
+  for (const profileId of coverage.unreachable) {
+    warnings.push({
+      code: "RANGE_UNREACHABLE",
+      profileId,
+      message: `Profil « ${names.get(profileId)} » : aucun score possible ne mène à ce profil (plage hors des scores possibles ou recouverte par un profil prioritaire).`,
+    });
+  }
+  return warnings;
 }
 
 /** Seuil sous lequel un profil est signalé « peu probable » (part du plus haut potentiel), non bloquant. */
@@ -172,8 +338,10 @@ export type PublicQuizCapture = {
   heardFrom: QuizCapture["heardFrom"];
 };
 
-/** Contenu public : SANS profils, ni points des réponses, ni `tagId` (le résultat n'est pas prévisible). */
+/** Contenu public : SANS profils, ni points des réponses, ni plages, ni `tagId` (le résultat n'est pas prévisible). */
 export type PublicQuizContent = {
+  /** Le résultat portera-t-il le score ? (mode `ranges` et `showScore`) : seul réglage du calcul exposé. */
+  showScore: boolean;
   introduction: string;
   questions: { id: string; text: string; answers: { id: string; text: string }[] }[];
   capture: PublicQuizCapture;
@@ -182,6 +350,7 @@ export type PublicQuizContent = {
 export function toPublicContent(content: QuizContent): PublicQuizContent {
   const { capture } = content;
   return {
+    showScore: content.scoring.mode === "ranges" && content.scoring.showScore,
     introduction: content.introduction,
     questions: content.questions.map((question) => ({
       id: question.id,
@@ -217,7 +386,17 @@ export type QuizResultDetails = {
 };
 
 /** Page de résultat (principe 70/30) : titre et texte toujours ; `details` nul tant que la capture obligatoire manque. */
-export type QuizResultView = { title: string; text: string; details: QuizResultDetails | null };
+export type QuizResultScore = { total: number; max: number };
+
+/**
+ * `score` : non nul seulement en mode `ranges` avec `showScore` ; jamais verrouillé (il accompagne titre et texte).
+ */
+export type QuizResultView = {
+  title: string;
+  text: string;
+  score: QuizResultScore | null;
+  details: QuizResultDetails | null;
+};
 
 const nonEmpty = (items: readonly string[]) => items.map((item) => item.trim()).filter((item) => item !== "");
 
@@ -227,10 +406,14 @@ function ctaOf(profile: QuizProfile): { ctaLabel: string | null; ctaUrl: string 
   return { ctaLabel: hasCta ? profile.ctaLabel || null : null, ctaUrl: hasCta ? profile.ctaUrl : null };
 }
 
-export function buildResultView(profile: QuizProfile, { isLocked }: { isLocked: boolean }): QuizResultView {
+export function buildResultView(
+  profile: QuizProfile,
+  { isLocked, score = null }: { isLocked: boolean; score?: QuizResultScore | null },
+): QuizResultView {
   return {
     title: profile.resultTitle || profile.name,
     text: profile.resultText,
+    score: score ? { total: score.total, max: score.max } : null,
     details: isLocked
       ? null
       : {
@@ -454,6 +637,10 @@ export type PublishIssueCode =
   | "ANSWER_WITHOUT_POINTS"
   | "ANSWER_UNKNOWN_PROFILE"
   | "PROFILE_UNREACHABLE"
+  | "SCORE_ALL_ZERO"
+  | "RANGE_MISSING"
+  | "RANGE_INVALID"
+  | "RANGE_GAP"
   | "PROFILE_RESULT_EMPTY"
   | "PROFILE_TAG_MISSING"
   | "CTA_URL_INVALID"
@@ -477,6 +664,9 @@ export type PublishIssue = {
   profileId?: string;
   /** Champ complémentaire concerné (étape Capture). */
   extraFieldId?: string;
+  /** Scores concernés (`RANGE_GAP`) : bornes incluses. */
+  scoreFrom?: number;
+  scoreTo?: number;
 };
 
 /** `http://` ou `https://` seulement, vérifié avec `new URL` (jamais `javascript:` ni `data:`). */
@@ -520,6 +710,7 @@ export function validateForPublish({
   tagIds: ReadonlySet<string>;
 }): PublishIssue[] {
   const issues: PublishIssue[] = [];
+  const isRanges = content.scoring.mode === "ranges";
   const profileNames = new Map(
     content.profiles.map((profile, index) => [profile.id, `Profil ${label(profile.name, String(index + 1))}`]),
   );
@@ -576,6 +767,8 @@ export function validateForPublish({
       if (answer.text.trim() === "") {
         issues.push({ ...at, code: "ANSWER_EMPTY", message: `${answerName} : saisissez le texte de la réponse.` });
       }
+      // Mode « ranges » : les contrôles par profil portent sur le jeu inactif `profilePoints`, ils ne s'appliquent pas
+      if (isRanges) return;
       if (answer.profilePoints.some((entry) => !profileNames.has(entry.profileId))) {
         issues.push({
           ...at,
@@ -595,7 +788,15 @@ export function validateForPublish({
     });
   });
   // Obtenabilité : contrôlée seulement s'il y a des questions (sinon NO_QUESTION suffit)
-  if (content.questions.length > 0) {
+  if (content.questions.length > 0 && isRanges && quizScoreBounds(content).max === 0) {
+    issues.push({
+      step: "questions",
+      code: "SCORE_ALL_ZERO",
+      message:
+        "Aucune réponse ne rapporte de point : le quiz ne distingue personne. Donnez des points à certaines réponses.",
+    });
+  }
+  if (content.questions.length > 0 && !isRanges) {
     for (const profile of content.profiles) {
       if (!reachable.has(profile.id)) {
         issues.push({
@@ -649,6 +850,44 @@ export function validateForPublish({
           ...at,
           code: "CAPTURE_NOTHING_LOCKED",
           message: `${name} : la capture est obligatoire après le résultat, mais rien n'est à débloquer. Ajoutez une force, un axe de progrès, une recommandation ou un appel à l'action.`,
+        });
+      }
+    }
+  }
+
+  // Plages de score (mode « ranges » seulement)
+  if (isRanges) {
+    const coverage = rangeCoverage(content);
+    for (const profile of content.profiles) {
+      const name = profileNames.get(profile.id) as string;
+      if (coverage.missing.includes(profile.id)) {
+        issues.push({
+          step: "resultats",
+          code: "RANGE_MISSING",
+          message: `${name} : définissez sa plage de score.`,
+          profileId: profile.id,
+        });
+      } else if (coverage.invalid.includes(profile.id)) {
+        issues.push({
+          step: "resultats",
+          code: "RANGE_INVALID",
+          message: `${name} : le score de début de la plage dépasse celui de fin.`,
+          profileId: profile.id,
+        });
+      }
+    }
+    if (content.questions.length > 0) {
+      const possible =
+        coverage.min === coverage.max
+          ? `le seul score possible est ${coverage.min}`
+          : `les scores possibles vont de ${coverage.min} à ${coverage.max}`;
+      for (const [from, to] of coverage.gaps) {
+        issues.push({
+          step: "resultats",
+          code: "RANGE_GAP",
+          message: `${from === to ? `Le score ${from} ne mène` : `Les scores ${from} à ${to} ne mènent`} à aucun profil (${possible}).`,
+          scoreFrom: from,
+          scoreTo: to,
         });
       }
     }

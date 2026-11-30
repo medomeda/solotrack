@@ -15,6 +15,7 @@ import {
   createPublishedQuiz,
   newSessionId,
   type QuizFixture,
+  rangesContent,
   withCapture,
 } from "@/test/quiz-fixtures";
 
@@ -112,6 +113,7 @@ describe("parcours nominal", () => {
       result: {
         title: "Vous êtes Visionnaire",
         text: "Texte B",
+        score: null,
         details: {
           strengths: ["Créativité"],
           improvements: ["Finir ce qui est commencé"],
@@ -282,7 +284,7 @@ describe("capture après le résultat (ADR 005)", () => {
     expect(done.status).toBe(200);
     const submissionId = done.json?.submissionId as string;
     expect(done.json).toEqual({
-      result: { title: "Vous êtes Visionnaire", text: "Texte B", details: null },
+      result: { title: "Vous êtes Visionnaire", text: "Texte B", score: null, details: null },
       submissionId: expect.any(String),
     });
     expect(done.text).not.toMatch(/Créativité|profileId|points/);
@@ -454,5 +456,121 @@ describe("revue QA : logo public d'un quiz publié", () => {
 
     expect(await unpublishQuiz(ws.ctx(), quizId)).toMatchObject({ success: true });
     expect((await get()).status).toBe(404);
+  });
+});
+
+describe("mode par plage de score (ADR 006) : réponses HTTP", () => {
+  async function publishRanges(showScore: boolean, capture?: Parameters<typeof withCapture>[1]) {
+    let content = rangesContent(fixture.content, { showScore });
+    if (capture) content = withCapture(content, capture);
+    expect(await updateQuizDraft(ws.ctx(), { quizId, content })).toMatchObject({ success: true });
+    expect(await publishQuiz(ws.ctx(), quizId)).toMatchObject({ success: true, data: { status: "published" } });
+  }
+
+  it("start : le contenu public ne contient ni points, ni plages, ni profils ; showScore seul", async () => {
+    await publishRanges(true);
+    const sessionId = newSessionId();
+    const start = await call({ type: "start", sessionId, renderedVersionId: "00000000-0000-4000-8000-000000000000" });
+    expect(start.status).toBe(200);
+    expect(start.json).toMatchObject({ content: { showScore: true } });
+    for (const forbidden of ['"points"', "scoreRange", "scoring", "profilePoints", "profiles", "tagId", "Bâtisseuse"]) {
+      expect(start.text).not.toContain(forbidden);
+    }
+  });
+
+  it("complete : { result.score } affiché avec showScore, nul sinon ; le navigateur n'envoie aucun score", async () => {
+    await publishRanges(true);
+    const shown = await call({
+      type: "complete",
+      sessionId: await startedSession(),
+      answerIds: [fixture.answers[0]?.b, fixture.answers[1]?.a],
+      contact: { email: newEmail(), consent: true },
+    });
+    expect(shown.status).toBe(200);
+    // 4 + 2 = 6 : plage de Bâtisseuse
+    expect(shown.json).toMatchObject({ result: { title: "Vous êtes Bâtisseuse", score: { total: 6, max: 10 } } });
+
+    await publishRanges(false);
+    const hidden = await call({
+      type: "complete",
+      sessionId: await startedSession(),
+      answerIds: [fixture.answers[0]?.b, fixture.answers[1]?.a],
+      contact: { email: newEmail(), consent: true },
+    });
+    expect(hidden.status).toBe(200);
+    expect(hidden.json).toMatchObject({ result: { title: "Vous êtes Bâtisseuse", score: null } });
+    expect(hidden.text).not.toMatch(/"total"|"max"/);
+
+    // Un score envoyé par le navigateur est refusé (schéma strict inchangé)
+    const forged = await call({
+      type: "complete",
+      sessionId: await startedSession(),
+      answerIds: answers(),
+      contact: { email: newEmail(), consent: true },
+      score: 10,
+    });
+    expect(forged.status).toBe(400);
+  });
+
+  it("complete et capture : profileId, scoreRange, scoring, points et score envoyés par le navigateur sont refusés (400), rien n'est écrit", async () => {
+    await publishRanges(true, { mode: "after_result_required" });
+    const sessionId = await startedSession();
+    const forgedFields: Record<string, unknown>[] = [
+      { profileId: fixture.profileB },
+      { scoreRange: { min: 0, max: 300 } },
+      { scoring: { mode: "profiles", showScore: true } },
+      { points: 10 },
+      { totalScore: 10 },
+    ];
+    for (const extra of forgedFields) {
+      const forged = await call({
+        type: "complete",
+        sessionId,
+        answerIds: [fixture.answers[0]?.a, fixture.answers[1]?.a],
+        ...extra,
+      });
+      expect(forged.status).toBe(400);
+    }
+    // Participation toujours en cours : aucun profil figé par les requêtes refusées
+    const [started] = await db.select().from(quizSubmissions).where(eq(quizSubmissions.sessionId, sessionId));
+    expect(started).toMatchObject({ status: "started", profileId: null, answerIds: null });
+
+    const done = await call({ type: "complete", sessionId, answerIds: [fixture.answers[0]?.a, fixture.answers[1]?.a] });
+    expect(done.status).toBe(200);
+    const submissionId = done.json?.submissionId as string;
+    await ageCompletion(submissionId, 10);
+    for (const extra of [{ score: 10 }, { profileId: fixture.profileB }, { scoreRange: { min: 0, max: 300 } }]) {
+      const forged = await call({
+        type: "capture",
+        sessionId,
+        submissionId,
+        contact: { email: newEmail(), consent: true },
+        ...extra,
+      });
+      expect(forged.status).toBe(400);
+    }
+    expect(await db.select().from(contacts).where(eq(contacts.workspaceId, ws.workspaceId))).toHaveLength(0);
+  });
+
+  it("après le résultat obligatoire : score visible, listes verrouillées ; capture : même score, listes débloquées", async () => {
+    await publishRanges(true, { mode: "after_result_required" });
+    const sessionId = await startedSession();
+    const done = await call({ type: "complete", sessionId, answerIds: [fixture.answers[0]?.b, fixture.answers[1]?.b] });
+    expect(done.status).toBe(200);
+    expect(done.json).toMatchObject({ result: { score: { total: 10, max: 10 }, details: null } });
+    expect(done.text).not.toMatch(/Créativité|Finir ce qui/);
+
+    const submissionId = done.json?.submissionId as string;
+    await ageCompletion(submissionId, 10);
+    const captured = await call({
+      type: "capture",
+      sessionId,
+      submissionId,
+      contact: { email: newEmail(), consent: true },
+    });
+    expect(captured.status).toBe(200);
+    expect(captured.json).toMatchObject({
+      result: { score: { total: 10, max: 10 }, details: { strengths: ["Créativité"] } },
+    });
   });
 });

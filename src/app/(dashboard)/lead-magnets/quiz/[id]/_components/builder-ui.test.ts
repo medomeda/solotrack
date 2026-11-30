@@ -2,7 +2,14 @@ import { describe, expect, it } from "vitest";
 
 import type { PublishIssue } from "@/lib/quiz-engine";
 
-import { captureTextForMode, DEFAULT_CAPTURE_TEXT_BY_MODE, focusIdForIssue, focusIds, plural } from "./builder-ui";
+import {
+  captureTextForMode,
+  DEFAULT_CAPTURE_TEXT_BY_MODE,
+  focusIdForIssue,
+  focusIdForWarning,
+  focusIds,
+  plural,
+} from "./builder-ui";
 
 const issue = (partial: Pick<PublishIssue, "step" | "code"> & Partial<PublishIssue>): PublishIssue => ({
   message: "",
@@ -36,6 +43,30 @@ describe("focusIdForIssue", () => {
       "extra-field-options-f1",
     );
     expect(focusIdForIssue(issue({ step: "capture", code: "EXTRA_FIELD_LABEL_EMPTY" }))).toBeNull();
+  });
+});
+
+describe("mode « par plage de score » : renvois du « Corriger »", () => {
+  it("renvoie à la plage du profil, au trou ou au récapitulatif du score", () => {
+    expect(focusIdForIssue(issue({ step: "resultats", code: "RANGE_MISSING", profileId: "p1" }))).toBe(
+      "score-range-min-p1",
+    );
+    expect(focusIdForIssue(issue({ step: "resultats", code: "RANGE_INVALID", profileId: "p2" }))).toBe(
+      "score-range-min-p2",
+    );
+    expect(focusIdForIssue(issue({ step: "resultats", code: "RANGE_GAP", scoreFrom: 12, scoreTo: 15 }))).toBe(
+      "score-gap-12",
+    );
+    expect(focusIdForIssue(issue({ step: "resultats", code: "RANGE_GAP" }))).toBe(focusIds.scoreRanges);
+    expect(focusIdForIssue(issue({ step: "resultats", code: "RANGE_MISSING" }))).toBe(focusIds.scoreRanges);
+    expect(focusIdForIssue(issue({ step: "questions", code: "SCORE_ALL_ZERO" }))).toBe(focusIds.scoreSummary);
+  });
+
+  it("renvoie un avertissement à son chevauchement ou à la plage du profil concerné", () => {
+    expect(focusIdForWarning({ code: "RANGE_OVERLAP", from: 20, to: 22, profileIds: ["a", "b"], message: "" })).toBe(
+      "score-overlap-20",
+    );
+    expect(focusIdForWarning({ code: "RANGE_UNREACHABLE", profileId: "p3", message: "" })).toBe("score-range-min-p3");
   });
 });
 

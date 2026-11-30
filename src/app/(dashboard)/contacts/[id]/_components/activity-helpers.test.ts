@@ -137,6 +137,7 @@ describe("Activité quiz_completed (épic 2.1)", () => {
       hasConsent: true,
       // Activité du 28/11 (avant la refonte) : ni points, ni champs complémentaires, ni moment de capture
       profileScores: [],
+      score: null,
       extraFields: [],
       captureMoment: null,
     });
@@ -192,6 +193,20 @@ describe("Activité quiz_completed (épic 2.1)", () => {
     expect(noTitle).toMatchObject({ label: "Quiz complété — profil X", values: [] });
   });
 
+  it("Activité en mode plages (ADR 006) : score ; sans scoringMode ou mal formé : lu comme mode profils", () => {
+    const ranges = { ...metadata, scoringMode: "ranges", totalScore: 24, maxScore: 40, profileScores: [] };
+    expect(readQuizDetails(ranges)).toMatchObject({ score: { total: 24, max: 40 }, profileScores: [] });
+    // Activité antérieure : pas de scoringMode, un total isolé n'est pas un score
+    expect(readQuizDetails({ ...metadata, totalScore: 24, maxScore: 40 })?.score).toBeNull();
+    expect(
+      readQuizDetails({ ...metadata, scoringMode: "profiles", totalScore: null, maxScore: null })?.score,
+    ).toBeNull();
+    expect(readQuizDetails({ ...ranges, totalScore: "24" })?.score).toBeNull();
+    expect(readQuizDetails({ scoringMode: "ranges", totalScore: 3, maxScore: 9 })).toMatchObject({
+      score: { total: 3, max: 9 },
+    });
+  });
+
   it("readQuizDetails ignore les entrées mal formées", () => {
     const details = readQuizDetails({
       answers: [{ question: "Q", answer: "R" }, { question: "Q" }, "texte", null, { question: 1, answer: "R" }],
@@ -206,6 +221,7 @@ describe("Activité quiz_completed (épic 2.1)", () => {
       referrerHost: null,
       hasConsent: null,
       profileScores: [],
+      score: null,
       extraFields: [],
       captureMoment: null,
     });

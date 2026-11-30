@@ -3,12 +3,21 @@
 import { ArrowLeft, Check, ChevronDown, Lock } from "lucide-react";
 
 import { BrandHeader, type BrandPreview } from "@/components/lead-magnets/brand-header";
+import { QuizScore } from "@/components/lead-magnets/quiz-score";
 import { BRAND_COLOR_CLASSES, type BrandColorClasses } from "@/lib/brand-colors";
-import { buildResultView, isResultLocked, type QuizBuilderStep } from "@/lib/quiz-engine";
+import {
+  buildResultView,
+  isResultLocked,
+  type QuizBuilderStep,
+  type QuizResultScore,
+  quizScoreBounds,
+  resultScoreOf,
+} from "@/lib/quiz-engine";
 import { cn } from "@/lib/utils";
 import type { QuizCapture, QuizContent, QuizProfile } from "@/server/schemas/quiz-content";
 
 import { PhoneFrame } from "./phone-frame";
+import { exampleScoreFor } from "./score-ranges";
 
 export type PreviewDevice = "desktop" | "mobile";
 
@@ -74,6 +83,10 @@ function PreviewBody({ brand, title, content, step, selectedQuestionId, selected
   const theme = BRAND_COLOR_CLASSES[brand.color];
   const profile =
     content.profiles.find((candidate) => candidate.id === selectedProfileId) ?? content.profiles[0] ?? null;
+  // Score d'exemple du profil montré (milieu de sa plage), seulement si le quiz affiche le score (mode « plages »)
+  const score = profile
+    ? resultScoreOf(content, { totalScore: exampleScoreFor(content, profile), maxScore: quizScoreBounds(content).max })
+    : null;
 
   if (step === "questions") {
     const index = Math.max(
@@ -127,6 +140,7 @@ function PreviewBody({ brand, title, content, step, selectedQuestionId, selected
       <ResultPreview
         profile={profile}
         theme={theme}
+        score={score}
         isLocked={false}
         showLockHint={isResultLocked(content.capture.mode)}
       />
@@ -147,7 +161,7 @@ function PreviewBody({ brand, title, content, step, selectedQuestionId, selected
     return (
       <div className="space-y-8">
         {profile ? (
-          <ResultPreview profile={profile} theme={theme} isLocked={isLocked} showLockHint={false} />
+          <ResultPreview profile={profile} theme={theme} score={score} isLocked={isLocked} showLockHint={false} />
         ) : (
           <Placeholder>Ajoutez un profil pour voir sa page de résultat.</Placeholder>
         )}
@@ -193,16 +207,19 @@ const RESULT_LISTS = [
 function ResultPreview({
   profile,
   theme,
+  score,
   isLocked,
   showLockHint,
 }: {
   profile: QuizProfile;
   theme: BrandColorClasses;
+  /** Score d'exemple (mode « par plage de score » avec affichage du score), jamais verrouillé. */
+  score: QuizResultScore | null;
   isLocked: boolean;
   /** Étape Résultats en mode obligatoire : rappelle ce qui n'apparaît qu'après la capture. */
   showLockHint: boolean;
 }) {
-  const view = buildResultView(profile, { isLocked: false });
+  const view = buildResultView(profile, { isLocked: false, score });
   const details = view.details;
   const lists = RESULT_LISTS.map((list) => ({ ...list, items: details?.[list.key] ?? [] })).filter(
     (list) => list.items.length > 0,
@@ -218,6 +235,9 @@ function ResultPreview({
       <div className="space-y-3">
         <p className={cn("font-medium text-xs", theme.text)}>Votre profil</p>
         <p className="font-heading font-semibold text-2xl leading-8">{view.title || "Titre du résultat"}</p>
+        {view.score ? (
+          <QuizScore total={view.score.total} max={view.score.max} theme={theme} note="Exemple pour ce profil" />
+        ) : null}
         <p className="whitespace-pre-line text-sm leading-6">
           {view.text || "Le texte du résultat : la valeur réellement offerte à la répondante."}
         </p>

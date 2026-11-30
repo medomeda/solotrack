@@ -2,7 +2,7 @@
  * Conventions d'interface partagées par les étapes du constructeur : cibles tactiles et identifiants d'éléments
  * (les « Corriger » de la publication y renvoient le focus).
  */
-import type { PublishIssue } from "@/lib/quiz-engine";
+import type { PublishIssue, QuizScoreWarning } from "@/lib/quiz-engine";
 import { DEFAULT_CAPTURE_TEXT, type QuizCaptureMode } from "@/server/schemas/quiz-content";
 
 /**
@@ -38,6 +38,16 @@ export const focusIds = {
   questionText: "quiz-question-text",
   answerText: (answerId: string) => `answer-text-${answerId}`,
   answerPoints: (answerId: string) => `answer-points-${answerId}`,
+  /** Points au score global d'une réponse (mode « par plage de score »). */
+  answerScore: (answerId: string) => `answer-score-${answerId}`,
+  /** Bloc « Score possible » de l'étape Questions. */
+  scoreSummary: "score-summary",
+  /** Bloc « Plages de score » de l'étape Résultats. */
+  scoreRanges: "score-ranges",
+  scoreRangeMin: (profileId: string) => `score-range-min-${profileId}`,
+  scoreGap: (from: number) => `score-gap-${from}`,
+  scoreOverlap: (from: number) => `score-overlap-${from}`,
+  showScore: "quiz-show-score",
   resultText: "profile-result-text",
   resultTag: "profile-tag",
   resultCtaUrl: "profile-cta-url",
@@ -72,6 +82,13 @@ export function focusIdForIssue(issue: PublishIssue): string | null {
       return issue.answerId ? focusIds.answerPoints(issue.answerId) : focusIds.questionText;
     case "PROFILE_UNREACHABLE":
       return issue.profileId ? focusIds.profilePotential(issue.profileId) : null;
+    case "SCORE_ALL_ZERO":
+      return focusIds.scoreSummary;
+    case "RANGE_MISSING":
+    case "RANGE_INVALID":
+      return issue.profileId ? focusIds.scoreRangeMin(issue.profileId) : focusIds.scoreRanges;
+    case "RANGE_GAP":
+      return issue.scoreFrom === undefined ? focusIds.scoreRanges : focusIds.scoreGap(issue.scoreFrom);
     case "PROFILE_RESULT_EMPTY":
       return focusIds.resultText;
     case "PROFILE_TAG_MISSING":
@@ -95,6 +112,13 @@ export function focusIdForIssue(issue: PublishIssue): string | null {
     default:
       return null;
   }
+}
+
+/** Élément à focaliser pour un avertissement non bloquant du mode plages (toujours à l'étape Résultats). */
+export function focusIdForWarning(warning: QuizScoreWarning): string {
+  return warning.code === "RANGE_OVERLAP"
+    ? focusIds.scoreOverlap(warning.from)
+    : focusIds.scoreRangeMin(warning.profileId);
 }
 
 export function plural(count: number, singular: string, pluralForm = `${singular}s`): string {

@@ -1,4 +1,4 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 
 import { AUTH_STATE_PATH, readCredentials } from "./helpers";
 import { E2E_TAG_PREFIX, resetQuizzes } from "./quiz-builder-db";
@@ -123,6 +123,9 @@ test.describe("Constructeur de quiz (épic 2.1)", () => {
       await expect(page.getByLabel("Étiquette posée sur la répondante")).toContainText(`${E2E_TAG_PREFIX} ${name}`);
     }
     await page.getByRole("button", { name: "Ajouter une force" }).click();
+    // Le champ ajouté reçoit le focus au rendu suivant (requestAnimationFrame) : attendre ce transfert avant de
+    // remplir un autre champ, sinon le focus volé détourne la saisie (flaky observé : « Prendre rendez-vous » dans la force)
+    await expect(page.getByLabel("Forces : élément 1")).toBeFocused();
     await page.getByLabel("Forces : élément 1").fill("Vous voyez loin");
     await page.getByLabel("Texte du bouton").fill("Prendre rendez-vous");
     await page.getByLabel("Lien du bouton").fill("javascript:alert(1)");
@@ -194,6 +197,152 @@ test.describe("Constructeur de quiz (épic 2.1)", () => {
     await stepNav(page).getByRole("link", { name: "Statistiques" }).click();
     await expect(page).toHaveURL(/\/statistiques$/);
     await expect(page.getByText("Aucun passage pour le moment")).toBeVisible();
+  });
+
+  test("mode par plage de score : points, répartition, trou corrigé, chevauchement signalé, score affiché, publication", async ({
+    page,
+  }) => {
+    const title = `Niveau Impact E2E ${Date.now().toString(36)}`;
+    await createQuiz(page, title);
+
+    // Profils : le mode par défaut est « Points par profil » ; on passe au mode par plage de score
+    await goToStep(page, "Profils");
+    for (const [index, name] of ["Débutante", "Avancée"].entries()) {
+      await page.getByRole("button", { name: "Ajouter un profil" }).click();
+      await page.getByLabel(`Nom du profil ${index + 1}`).fill(name);
+    }
+    await expect(page.getByRole("radio", { name: /Points par profil/ })).toBeChecked();
+    await expect(page.getByRole("list", { name: "Potentiel par profil" })).toBeVisible();
+    await page.getByRole("radio", { name: /Par plage de score/ }).click();
+    await expect(page.getByRole("radio", { name: /Par plage de score/ })).toBeChecked();
+    await expect(page.getByText("Changer de mode ne supprime rien")).toBeVisible();
+    // Le potentiel des profils laisse place au score possible
+    await expect(page.getByRole("list", { name: "Potentiel par profil" })).toHaveCount(0);
+    await expect(page.getByText("Score possible : aucun point pour l'instant")).toBeVisible();
+
+    // Questions : un seul champ « Points au score global » par réponse (stepper et saisie directe)
+    await goToStep(page, "Questions");
+    await page.getByRole("button", { name: "Ajouter une question" }).click();
+    await page.getByLabel("Question 1", { exact: true }).fill("Où en est votre activité ?");
+    await page.getByLabel("Texte de la réponse 1").fill("Je démarre");
+    await page.getByLabel("Texte de la réponse 2").fill("Je suis installée");
+    await expect(page.getByLabel("Points de la réponse 1 pour Débutante")).toHaveCount(0);
+    const score2 = page.getByLabel("Points au score global de la réponse 2", { exact: true });
+    await score2.fill("9");
+    await page.getByRole("button", { name: "Ajouter un point au score (réponse 2)" }).click();
+    await expect(score2).toHaveValue("10");
+    await expect(page.getByRole("button", { name: "Ajouter un point au score (réponse 2)" })).toBeDisabled();
+    await page.getByRole("button", { name: "Retirer un point au score (réponse 2)" }).click();
+    await expect(score2).toHaveValue("9");
+    await page.getByRole("button", { name: "Ajouter un point au score (réponse 2)" }).click();
+    await expect(page.getByText("Score possible : de 0 à 10 points")).toBeVisible();
+
+    // Cibles de 44 px sur mobile
+    await page.setViewportSize({ width: 375, height: 812 });
+    const sizeOf = async (locator: Locator) => {
+      const box = await locator.boundingBox();
+      return Math.min(box?.width ?? 0, box?.height ?? 0);
+    };
+    for (const name of ["Ajouter un point au score (réponse 2)", "Retirer un point au score (réponse 2)"]) {
+      await expect.poll(() => sizeOf(page.getByRole("button", { name }))).toBeGreaterThanOrEqual(44);
+    }
+    await expect.poll(async () => (await score2.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+    await page.setViewportSize({ width: 1280, height: 900 });
+
+    // Rien n'est perdu en basculant : points par profil saisis puis retour au mode par plage
+    await goToStep(page, "Profils");
+    await page.getByRole("radio", { name: /Points par profil/ }).click();
+    await goToStep(page, "Questions");
+    await expect(page.getByText(/vos points au score global .* sont conservés/)).toBeVisible();
+    await expect(page.getByLabel("Points au score global de la réponse 2", { exact: true })).toHaveCount(0);
+    await page.getByRole("button", { name: "Ajouter un point à Débutante (réponse 1)" }).click();
+    await goToStep(page, "Profils");
+    await page.getByRole("radio", { name: /Par plage de score/ }).click();
+    await goToStep(page, "Questions");
+    await expect(page.getByText(/vos points par profil sont conservés/)).toBeVisible();
+    await expect(page.getByLabel("Points au score global de la réponse 2", { exact: true })).toHaveValue("10");
+
+    // Publication : la plage manquante bloque ; « Corriger » mène au champ « de » du profil
+    await goToStep(page, "Publication");
+    await page.getByRole("button", { name: "Corriger : Profil « Débutante » : définissez sa plage de score." }).click();
+    await expect(stepNav(page).getByRole("button", { name: /^Résultats/ })).toHaveAttribute("aria-current", "step");
+    await expect(page.getByLabel("Score minimum du profil Débutante")).toBeFocused();
+
+    // Résultats : répartition automatique, barre et message de couverture
+    await page.getByRole("button", { name: "Répartir automatiquement" }).click();
+    await expect(page.getByLabel("Score minimum du profil Débutante")).toHaveValue("0");
+    await expect(page.getByLabel("Score maximum du profil Débutante")).toHaveValue("5");
+    await expect(page.getByLabel("Score minimum du profil Avancée")).toHaveValue("6");
+    await expect(page.getByLabel("Score maximum du profil Avancée")).toHaveValue("10");
+    await expect(page.getByText("Tous les scores de 0 à 10 mènent à un profil.")).toBeVisible();
+    await expect(
+      page.getByRole("img", { name: /^Scores possibles de 0 à 10\. Débutante : 0 à 5\. Avancée : 6 à 10/ }),
+    ).toBeVisible();
+
+    // Un trou (bloquant) : les scores 6 et 7 ne mènent plus nulle part
+    await page.getByLabel("Score minimum du profil Avancée").fill("8");
+    await expect(page.getByText(/Les scores 6 à 7 ne mènent à aucun profil/)).toBeVisible();
+    await expect(page.getByText("Tous les scores de 0 à 10 mènent à un profil.")).toHaveCount(0);
+    await expect(page.getByRole("img", { name: /trou de 6 à 7/ })).toBeVisible();
+    await goToStep(page, "Publication");
+    await page.getByRole("button", { name: /^Corriger : Les scores 6 à 7 ne mènent à aucun profil/ }).click();
+    await expect(stepNav(page).getByRole("button", { name: /^Résultats/ })).toHaveAttribute("aria-current", "step");
+    await expect(page.locator("#score-gap-6")).toBeFocused();
+    await page.getByLabel("Score minimum du profil Avancée").fill("6");
+    await expect(page.getByText("Tous les scores de 0 à 10 mènent à un profil.")).toBeVisible();
+
+    // Pages de résultat de chaque profil (texte et Étiquette), puis affichage du score
+    for (const name of ["Débutante", "Avancée"]) {
+      await page
+        .getByRole("navigation", { name: "Profils du quiz" })
+        .getByRole("button", { name: new RegExp(name) })
+        .click();
+      await page.getByLabel("Titre du résultat").fill(`Vous êtes ${name}`);
+      await page.getByLabel("Texte du résultat").fill(`Le profil ${name} correspond à votre niveau actuel.`);
+      await page.getByLabel("Étiquette posée sur la répondante").click();
+      await page.getByRole("option", { name: "Créer une Étiquette…" }).click();
+      await page.getByPlaceholder("Nom de la nouvelle Étiquette").fill(`${E2E_TAG_PREFIX} niveau ${name}`);
+      await page.getByRole("button", { name: "Créer l'Étiquette" }).click();
+      await expect(page.getByLabel("Étiquette posée sur la répondante")).toContainText(name);
+    }
+    const preview = page.getByRole("complementary", { name: "Aperçu" });
+    await expect(preview).not.toContainText("Votre score");
+    await page.getByRole("checkbox", { name: "Afficher le score à la répondante" }).check();
+    await expect(preview).toContainText("Votre score");
+    await expect(preview.getByText(/^\d+ \/ 10$/)).toBeVisible();
+    await preview.getByRole("radio", { name: "Mobile" }).click();
+    await expect(preview.getByText("Aperçu mobile (écran de 390 points)")).toBeVisible();
+    await expect(preview.getByText(/^\d+ \/ 10$/)).toBeVisible();
+
+    // Un chevauchement n'est qu'un avertissement : publication possible, rappelée à l'étape Publication
+    await page.getByLabel("Score maximum du profil Débutante").fill("7");
+    await expect(page.getByText(/Les scores 6 à 7 sont couverts par plusieurs profils/)).toBeVisible();
+    await expect(page.getByRole("img", { name: /Scores possibles/ })).toBeVisible();
+    await waitForSave(page);
+    await goToStep(page, "Publication");
+    await expect(page.getByText("Aucun problème bloquant : le quiz peut être publié.")).toBeVisible();
+    const warnings = page.getByRole("list", { name: "Avertissements" });
+    await expect(warnings).toContainText("Les scores 6 à 7 sont couverts par plusieurs profils");
+    await expect(page.getByRole("button", { name: "Publier", exact: true })).toBeEnabled();
+    await warnings.getByRole("button", { name: /^Voir :/ }).click();
+    await expect(stepNav(page).getByRole("button", { name: /^Résultats/ })).toHaveAttribute("aria-current", "step");
+    await expect(page.locator("#score-overlap-6")).toBeFocused();
+    await page.getByLabel("Score maximum du profil Débutante").fill("5");
+    await expect(page.getByText(/sont couverts par plusieurs profils/)).toHaveCount(0);
+    await waitForSave(page);
+
+    // Publication
+    await goToStep(page, "Publication");
+    await expect(page.getByRole("list", { name: "Avertissements" })).toHaveCount(0);
+    await page.getByRole("button", { name: "Publier", exact: true }).click();
+    await expect(page.getByText("Quiz publié : version 1 en ligne")).toBeVisible();
+    await expect(quizHeader(page)).toContainText("Publié");
+
+    // Les réglages du mode survivent au rechargement
+    await page.reload();
+    await goToStep(page, "Résultats");
+    await expect(page.getByLabel("Score maximum du profil Débutante")).toHaveValue("5");
+    await expect(page.getByRole("checkbox", { name: "Afficher le score à la répondante" })).toBeChecked();
   });
 
   test("dupliquer, archiver, restaurer, supprimer avec l'impact annoncé", async ({ page }) => {
@@ -330,8 +479,10 @@ test.describe("Captures du constructeur", () => {
       .getByLabel("Texte du résultat")
       .fill("Vous transformez les idées en projets concrets.\nVotre force : la constance.");
     await page.getByRole("button", { name: "Ajouter une force" }).click();
+    await expect(page.getByLabel("Forces : élément 1")).toBeFocused();
     await page.getByLabel("Forces : élément 1").fill("Vous tenez vos engagements");
     await page.getByRole("button", { name: "Ajouter une recommandation" }).click();
+    await expect(page.getByLabel("Recommandations : élément 1")).toBeFocused();
     await page.getByLabel("Recommandations : élément 1").fill("Bloquez une heure par semaine pour la stratégie");
     await page.getByLabel("Texte du bouton").fill("Prendre rendez-vous");
     await page.getByLabel("Lien du bouton").fill("https://exemple.fr/rdv");
@@ -375,6 +526,60 @@ test.describe("Captures du constructeur", () => {
         await page.goto("/parametres/profil-de-marque");
         await expect(page.getByRole("heading", { level: 1, name: "Profil de marque" })).toBeVisible();
         await page.screenshot({ path: `${dir}/marque-${mode}-${viewport.name}.png`, fullPage: true });
+      }
+    }
+  });
+  test("écrans du mode par plage de score", async ({ page, context }) => {
+    await createQuiz(page, "Niveau Impact");
+    const builderUrl = page.url();
+    await goToStep(page, "Profils");
+    for (const [index, name] of ["Débutante", "Intermédiaire", "Avancée"].entries()) {
+      await page.getByRole("button", { name: "Ajouter un profil" }).click();
+      await page.getByLabel(`Nom du profil ${index + 1}`).fill(name);
+    }
+    await page.getByRole("radio", { name: /Par plage de score/ }).click();
+    await goToStep(page, "Questions");
+    for (const [number, points] of [
+      [1, [0, 3, 6]],
+      [2, [1, 4, 8]],
+    ] as const) {
+      await page.getByRole("button", { name: "Ajouter une question" }).click();
+      await page.getByLabel(`Question ${number}`, { exact: true }).fill(`Question d'évaluation ${number}`);
+      for (const [index, value] of points.entries()) {
+        if (index >= 2) await page.getByRole("button", { name: "Ajouter une réponse" }).click();
+        await page.getByLabel(`Texte de la réponse ${index + 1}`).fill(`Réponse ${index + 1}`);
+        await page.getByLabel(`Points au score global de la réponse ${index + 1}`, { exact: true }).fill(String(value));
+      }
+    }
+    await goToStep(page, "Résultats");
+    await page.getByRole("button", { name: "Répartir automatiquement" }).click();
+    await page.getByLabel("Score minimum du profil Avancée").fill("11");
+    await page.getByLabel("Score maximum du profil Débutante").fill("7");
+    await page.getByRole("checkbox", { name: "Afficher le score à la répondante" }).check();
+    await page.getByLabel("Titre du résultat").fill("Vous êtes Débutante");
+    await page.getByLabel("Texte du résultat").fill("Vous démarrez : posez vos premières bases.");
+    await waitForSave(page);
+
+    for (const mode of ["light", "dark"] as const) {
+      await context.addCookies([{ name: "theme_mode", value: mode, url: "http://localhost:3092" }]);
+      for (const viewport of [
+        { name: "bureau", width: 1440, height: 1000 },
+        { name: "mobile", width: 375, height: 812 },
+      ]) {
+        await page.setViewportSize(viewport);
+        for (const step of ["profils", "questions", "resultats", "publication"]) {
+          await page.goto(`${builderUrl}?etape=${step}`);
+          await expect(stepNav(page)).toBeVisible();
+          await page.screenshot({ path: `${dir}/plages-${step}-${mode}-${viewport.name}.png`, fullPage: true });
+        }
+        for (const step of ["questions", "resultats"]) {
+          await page.goto(`${builderUrl}?etape=${step}`);
+          await expect(stepNav(page)).toBeVisible();
+          const preview = page.getByRole("complementary", { name: "Aperçu" });
+          await preview.getByRole("radio", { name: "Mobile" }).click();
+          await preview.scrollIntoViewIfNeeded();
+          await preview.screenshot({ path: `${dir}/plages-apercu-telephone-${step}-${mode}-${viewport.name}.png` });
+        }
       }
     }
   });

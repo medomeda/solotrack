@@ -2,13 +2,23 @@
  * Helpers PURS du constructeur de quiz (interface coach) : édition du contenu, préparation de l'enregistrement,
  * adresse publique, liens de partage. Aucune logique de calcul du résultat ici (voir `quiz-engine.ts`).
  */
-import { type PublishIssue, QUIZ_BUILDER_STEPS, type QuizBuilderStep, suggestQuizSlug } from "@/lib/quiz-engine";
 import {
+  type PublishIssue,
+  QUIZ_BUILDER_STEPS,
+  type QuizBuilderStep,
+  quizScoreBounds,
+  suggestQuizSlug,
+} from "@/lib/quiz-engine";
+import {
+  QUIZ_MAX_ANSWER_POINTS,
   QUIZ_MAX_POINTS,
+  QUIZ_MAX_SCORE,
   type QuizAnswer,
   type QuizContent,
   type QuizProfile,
   type QuizQuestion,
+  type QuizScoreRange,
+  type QuizScoringMode,
 } from "@/server/schemas/quiz-content";
 
 export const QUIZ_STEP_LABELS: Record<QuizBuilderStep, string> = {
@@ -36,7 +46,7 @@ export function adjacentSteps(step: QuizBuilderStep): { previous?: QuizBuilderSt
 /* -------------------------------------------------------------------------- */
 
 export function newAnswer(id: string): QuizAnswer {
-  return { id, text: "", profilePoints: [] };
+  return { id, text: "", profilePoints: [], points: 0 };
 }
 
 export function newQuestion(id: string): QuizQuestion {
@@ -49,6 +59,7 @@ export function newProfile(id: string): QuizProfile {
     name: "",
     priority: 0,
     tagId: null,
+    scoreRange: null,
     resultTitle: "",
     resultText: "",
     strengths: [],
@@ -102,6 +113,77 @@ export function setAnswerPoints(answer: QuizAnswer, profileId: string, points: n
     profilePoints: exists
       ? answer.profilePoints.map((entry) => (entry.profileId === profileId ? { profileId, points: value } : entry))
       : [...answer.profilePoints, { profileId, points: value }],
+  };
+}
+
+/* ----- Mode de calcul « par plage de score » (ADR 006) : le jeu inactif n'est jamais touché ----- */
+
+/** Change le mode de calcul. Ne supprime, ne copie et ne convertit rien (ADR 006 §2). */
+export function setScoringMode(content: QuizContent, mode: QuizScoringMode): QuizContent {
+  return { ...content, scoring: { ...content.scoring, mode } };
+}
+
+/** Affiche ou non le score à la répondante (sans effet en mode `profiles`). */
+export function setShowScore(content: QuizContent, showScore: boolean): QuizContent {
+  return { ...content, scoring: { ...content.scoring, showScore } };
+}
+
+/** Fixe les points au score global d'une réponse (entier borné à 0..10 ; les `profilePoints` restent intacts). */
+export function setAnswerScore(answer: QuizAnswer, points: number): QuizAnswer {
+  const value = Math.min(QUIZ_MAX_ANSWER_POINTS, Math.max(0, Math.round(Number.isFinite(points) ? points : 0)));
+  return { ...answer, points: value };
+}
+
+/**
+ * Fixe la plage d'un profil (entiers bornés à 0..300, `min > max` admis : signalé à la publication) ; `null` retire la
+ * plage. Un profil inconnu laisse le contenu inchangé.
+ */
+export function setProfileRange(content: QuizContent, profileId: string, range: QuizScoreRange | null): QuizContent {
+  const clamp = (value: number) =>
+    Math.min(QUIZ_MAX_SCORE, Math.max(0, Math.round(Number.isFinite(value) ? value : 0)));
+  const scoreRange = range ? { min: clamp(range.min), max: clamp(range.max) } : null;
+  return {
+    ...content,
+    profiles: content.profiles.map((profile) => (profile.id === profileId ? { ...profile, scoreRange } : profile)),
+  };
+}
+
+/**
+ * Découpe [min, max] en autant de plages contiguës, sans chevauchement, que de profils, dans l'ordre donné (le reste de
+ * la division est réparti sur les premiers). S'il y a plus de profils que de scores possibles, les derniers n'ont pas
+ * de plage (`null`) : deux profils ne peuvent pas se partager un score sans chevaucher.
+ */
+export function autoDistributeRanges(
+  profileIds: readonly string[],
+  min: number,
+  max: number,
+): { profileId: string; scoreRange: QuizScoreRange | null }[] {
+  const count = Math.max(0, max - min + 1);
+  const base = profileIds.length > 0 ? Math.floor(count / profileIds.length) : 0;
+  const remainder = profileIds.length > 0 ? count % profileIds.length : 0;
+  let start = min;
+  return profileIds.map((profileId, index) => {
+    const size = base + (index < remainder ? 1 : 0);
+    if (size === 0) return { profileId, scoreRange: null };
+    const scoreRange = { min: start, max: start + size - 1 };
+    start += size;
+    return { profileId, scoreRange };
+  });
+}
+
+/** « Répartir automatiquement » : applique `autoDistributeRanges` aux profils sur les scores possibles du quiz. */
+export function distributeProfileRanges(content: QuizContent): QuizContent {
+  const { min, max } = quizScoreBounds(content);
+  const distribution = new Map(
+    autoDistributeRanges(
+      content.profiles.map((profile) => profile.id),
+      min,
+      max,
+    ).map((entry) => [entry.profileId, entry.scoreRange]),
+  );
+  return {
+    ...content,
+    profiles: content.profiles.map((profile) => ({ ...profile, scoreRange: distribution.get(profile.id) ?? null })),
   };
 }
 

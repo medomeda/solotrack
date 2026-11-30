@@ -21,6 +21,7 @@ import {
   type QuizAnswerChoice,
   type QuizProfileScores,
   type QuizResultView,
+  resultScoreOf,
   toPublicContent,
   validateCaptureInput,
 } from "@/lib/quiz-engine";
@@ -294,7 +295,12 @@ async function writeCaptureInTx(
     version: LoadedVersion;
     submission: SubmissionTraffic;
     profile: QuizProfile;
-    computed: { answers: QuizAnswerChoice[]; scores: QuizProfileScores };
+    computed: {
+      answers: QuizAnswerChoice[];
+      scores: QuizProfileScores;
+      totalScore: number | null;
+      maxScore: number | null;
+    };
     data: CaptureContactData;
     completedAt: Date;
     capturedAt: Date;
@@ -305,6 +311,8 @@ async function writeCaptureInTx(
   const { version, submission, profile, computed, data, completedAt, capturedAt, fallbackTraffic } = args;
   const ctx = writeContextOf(quiz);
   const consentSource = `Quiz : ${version.title}`.slice(0, 100);
+  // Mode de calcul de CETTE version : en mode « ranges », le score remplace les points par profil (jeu inactif, ADR 006 §7)
+  const isRanges = version.content.scoring.mode === "ranges";
 
   // C1. Contact : nouveau -> Prospect, première Étape, Origine du quiz ; existant -> champs vides complétés seulement
   const upsert = await upsertContactInTx(
@@ -383,7 +391,10 @@ async function writeCaptureInTx(
       profileId: profile.id,
       profileName: profile.name,
       answers: buildAnswerSnapshot(version.content, computed.answers),
-      profileScores: buildScoreSnapshot(version.content, computed.scores),
+      scoringMode: version.content.scoring.mode,
+      totalScore: isRanges ? computed.totalScore : null,
+      maxScore: isRanges ? computed.maxScore : null,
+      profileScores: isRanges ? [] : buildScoreSnapshot(version.content, computed.scores),
       extraFields: data.extraFields,
       captureMode: version.content.capture.mode,
       completedAt: completedAt.toISOString(),
@@ -496,7 +507,11 @@ export async function completeQuizSubmission(
         ...(created !== null ? { created } : {}),
       });
       return {
-        result: buildResultView(profile, { isLocked: isResultLocked(mode) }),
+        // Le score accompagne titre et texte : jamais verrouillé par la capture obligatoire (ADR 006 §6)
+        result: buildResultView(profile, {
+          isLocked: isResultLocked(mode),
+          score: resultScoreOf(version.content, computed),
+        }),
         submissionId: isBefore ? null : submission.id,
       };
     });
@@ -589,7 +604,8 @@ export async function captureQuizSubmission(quiz: PublishedQuiz, event: PublicCa
       if (updated.length === 0) throw new Rollback<CaptureFailure>("NOT_CAPTURABLE");
 
       log("info", "public_quiz.captured", { workspaceId: ctx.workspaceId, quizId: quiz.quizId, created });
-      return buildResultView(profile, { isLocked: false });
+      // Score recalculé depuis `answer_ids` et la version : identique à celui du résultat initial
+      return buildResultView(profile, { isLocked: false, score: resultScoreOf(version.content, computed) });
     });
     return { ok: true, result };
   } catch (e) {

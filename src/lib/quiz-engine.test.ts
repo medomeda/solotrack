@@ -235,6 +235,8 @@ describe("points multiples par réponse", () => {
   it("somme des points par profil ; plus haut total gagnant", () => {
     expect(computeResult(multi, [a1, a2])).toEqual({
       ok: true,
+      totalScore: null,
+      maxScore: null,
       profileId: profileC,
       answers: [
         { questionId: q1.id, answerId: a1 },
@@ -322,6 +324,7 @@ describe("conversion v1 -> v2 (lecture)", () => {
       name: "Bâtisseuse",
       priority: 0,
       tagId: TAGS[0],
+      scoreRange: null,
       resultTitle: "Titre 1",
       resultText: "Texte 1",
       strengths: [],
@@ -413,6 +416,7 @@ describe("vues publiques", () => {
     expect(buildResultView(a, { isLocked: false })).toEqual({
       title: "Vous êtes Bâtisseuse",
       text: "Texte A",
+      score: null,
       details: {
         strengths: ["Rigueur"],
         improvements: [],
@@ -434,7 +438,7 @@ describe("vues publiques", () => {
     const [a] = content.profiles;
     if (!a) throw new Error("fixture");
     const locked = buildResultView(a, { isLocked: true });
-    expect(locked).toEqual({ title: "Vous êtes Bâtisseuse", text: "Texte A", details: null });
+    expect(locked).toEqual({ title: "Vous êtes Bâtisseuse", text: "Texte A", score: null, details: null });
     expect(JSON.stringify(locked)).not.toContain("example.com");
   });
 });

@@ -50,6 +50,7 @@ export default async function PublicQuizPage({ params }: PageProps) {
           initialContent={{
             versionId: quiz.versionId,
             title: quiz.title,
+            showScore: quiz.showScore,
             introduction: quiz.introduction,
             questions: quiz.questions,
             capture: quiz.capture,

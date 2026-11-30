@@ -34,8 +34,8 @@ export function publishableContent(tagIds: string[]): QuizFixture {
       id: randomUUID(),
       text: `Question ${index + 1}`,
       answers: [
-        { id: pair.a, text: `Réponse A${index + 1}`, profilePoints: [{ profileId: profileA, points: 1 }] },
-        { id: pair.b, text: `Réponse B${index + 1}`, profilePoints: [{ profileId: profileB, points: 1 }] },
+        { id: pair.a, text: `Réponse A${index + 1}`, profilePoints: [{ profileId: profileA, points: 1 }], points: 0 },
+        { id: pair.b, text: `Réponse B${index + 1}`, profilePoints: [{ profileId: profileB, points: 1 }], points: 0 },
       ],
     })),
     profiles: [
@@ -46,6 +46,7 @@ export function publishableContent(tagIds: string[]): QuizFixture {
         resultTitle: "Vous êtes Bâtisseuse",
         resultText: "Texte A",
         tagId: tagIds[0] ?? null,
+        scoreRange: null,
         strengths: ["Rigueur"],
         improvements: [],
         recommendations: ["Planifiez"],
@@ -59,6 +60,7 @@ export function publishableContent(tagIds: string[]): QuizFixture {
         resultTitle: "Vous êtes Visionnaire",
         resultText: "Texte B",
         tagId: tagIds[1] ?? null,
+        scoreRange: null,
         strengths: ["Créativité"],
         improvements: ["Finir ce qui est commencé"],
         recommendations: [],
@@ -119,4 +121,34 @@ export async function ageSubmission(quizId: string, sessionId: string, seconds =
     .update(quizSubmissions)
     .set({ startedAt: sql`now() - make_interval(secs => ${seconds})` })
     .where(and(eq(quizSubmissions.quizId, quizId), eq(quizSubmissions.sessionId, sessionId)));
+}
+
+/**
+ * Contenu publiable en mode « par plage de score » (ADR 006), dérivé de `publishableContent` : points globaux
+ * Q1 (A = 1, B = 4) et Q2 (A = 2, B = 6) ; scores possibles 3 à 10 ; plage de A = 3..6, plage de B = 7..10.
+ * Totaux : (A, A) = 3 -> profil A ; (A, B) = 7 et (B, A) = 6, (B, B) = 10.
+ * Le jeu inactif `profilePoints` reste en place (1 point au profil visé).
+ */
+export function rangesContent(content: QuizContent, { showScore = true }: { showScore?: boolean } = {}): QuizContent {
+  const points = [
+    { a: 1, b: 4 },
+    { a: 2, b: 6 },
+  ];
+  const [profileA, profileB] = content.profiles;
+  return {
+    ...content,
+    scoring: { mode: "ranges", showScore },
+    questions: content.questions.map((question, index) => ({
+      ...question,
+      answers: question.answers.map((answer, answerIndex) => ({
+        ...answer,
+        points: (answerIndex === 0 ? points[index]?.a : points[index]?.b) ?? 0,
+      })),
+    })),
+    profiles: content.profiles.map((profile) => {
+      if (profile.id === profileA?.id) return { ...profile, scoreRange: { min: 3, max: 6 } };
+      if (profile.id === profileB?.id) return { ...profile, scoreRange: { min: 7, max: 10 } };
+      return profile;
+    }),
+  };
 }

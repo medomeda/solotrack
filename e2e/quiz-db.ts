@@ -8,7 +8,7 @@ import type { Pool } from "pg";
 import type { QuizCapture } from "../src/server/schemas/quiz-content";
 import { updateBrandProfile } from "../src/server/services/brand-profile";
 import { createQuiz, publishQuiz, updateQuizDraft } from "../src/server/services/quizzes";
-import { publishableContent } from "../src/test/quiz-fixtures";
+import { publishableContent, rangesContent } from "../src/test/quiz-fixtures";
 import { withPool } from "./segmentation-db";
 
 export type PublishedQuizSetup = {
@@ -22,11 +22,14 @@ export type PublishedQuizSetup = {
  * Crée, remplit et publie un quiz de 2 questions (« Bâtisseuse » / « Visionnaire ») dans le workspace de `email`.
  * `capture` surcharge la capture (moment, champs, champs complémentaires) ; par défaut, avant le résultat avec
  * « Comment nous avez-vous connu ? ».
+ * `ranges` : quiz en mode « par plage de score » (ADR 006) ; scores possibles 3 à 10 : choisir toujours « a » donne
+ * 3 / 10 (Bâtisseuse, plage 3 à 6), toujours « b » donne 10 / 10 (Visionnaire, plage 7 à 10). `showScore` : l'affiche.
  */
 export async function createPublishedQuizFor(
   email: string,
   title: string,
   capture: Partial<QuizCapture> = {},
+  ranges?: { showScore: boolean },
 ): Promise<PublishedQuizSetup> {
   const { ctx, tagIds } = await withPool(async (pool) => {
     const { rows } = await pool.query<{ user_id: string; workspace_id: string }>(
@@ -51,10 +54,11 @@ export async function createPublishedQuizFor(
   const created = await createQuiz(ctx, { title });
   if (!created.success) throw new Error("Quiz E2E non créé");
   const fixture = publishableContent(tagIds);
+  const base = ranges ? rangesContent(fixture.content, { showScore: ranges.showScore }) : fixture.content;
   const content = {
-    ...fixture.content,
+    ...base,
     capture: {
-      ...fixture.content.capture,
+      ...base.capture,
       heardFrom: { enabled: true, options: ["Instagram", "Facebook"], allowOther: true },
       ...capture,
     },

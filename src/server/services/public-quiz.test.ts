@@ -173,6 +173,7 @@ describe("soumission : nouveau contact", () => {
       result: {
         title: "Vous êtes Bâtisseuse",
         text: "Texte A",
+        score: null,
         details: {
           strengths: ["Rigueur"],
           improvements: [],

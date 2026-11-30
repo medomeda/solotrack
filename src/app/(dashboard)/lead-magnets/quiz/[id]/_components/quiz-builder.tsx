@@ -26,6 +26,8 @@ import {
   type PublishIssue,
   QUIZ_BUILDER_STEPS,
   type QuizBuilderStep,
+  type QuizScoreWarning,
+  quizScoreWarnings,
   suggestQuizSlug,
   validateForPublish,
   withSlugSuffix,
@@ -43,7 +45,7 @@ import { quizSlugSchema } from "@/server/schemas/quizzes";
 import type { TagOption } from "@/server/services/contact-types";
 import type { QuizDetail, QuizDisplayStatus } from "@/server/services/quizzes";
 
-import { focusIdForIssue } from "./builder-ui";
+import { focusIdForIssue, focusIdForWarning } from "./builder-ui";
 import { type PreviewDevice, QuizPreview } from "./quiz-preview";
 import { SaveIndicator } from "./save-indicator";
 import { StepCapture } from "./step-capture";
@@ -230,6 +232,8 @@ export function QuizBuilder({
     [title, slug, content, tagIds, meta.isSlugLocked],
   );
   const issueCounts = countIssuesByStep(issues);
+  // Avertissements non bloquants du mode « par plage de score » (chevauchement, plage jamais obtenue)
+  const warnings = useMemo(() => quizScoreWarnings(content), [content]);
 
   const goToStep = useCallback((next: QuizBuilderStep) => {
     setStep(next);
@@ -244,6 +248,12 @@ export function QuizBuilder({
     if (issue.profileId) setSelectedProfileId(issue.profileId);
     goToStep(issue.step);
     setPendingFocusId(focusIdForIssue(issue));
+  }
+
+  function goToWarning(warning: QuizScoreWarning) {
+    if (warning.code === "RANGE_UNREACHABLE") setSelectedProfileId(warning.profileId);
+    goToStep("resultats");
+    setPendingFocusId(focusIdForWarning(warning));
   }
 
   useEffect(() => {
@@ -423,6 +433,7 @@ export function QuizBuilder({
               onSelectProfile={setSelectedProfileId}
               onGoToProfiles={() => goToStep("profils")}
               onGoToCapture={() => goToStep("capture")}
+              onGoToQuestions={() => goToStep("questions")}
             />
           ) : null}
           {step === "capture" ? (
@@ -437,12 +448,14 @@ export function QuizBuilder({
               hasUnpublishedChanges={meta.hasUnpublishedChanges}
               latestVersionNumber={meta.latestVersionNumber}
               issues={issues}
+              warnings={warnings}
               canPublish={!isReadOnly}
               canUnpublish={canAdmin && !isArchived}
               isPublishing={isPublishing}
               onPublish={() => void publish()}
               onUnpublish={() => setLifecycle({ open: true, pending: false, error: null })}
               onGoToIssue={goToIssue}
+              onGoToWarning={goToWarning}
             />
           ) : null}
         </div>

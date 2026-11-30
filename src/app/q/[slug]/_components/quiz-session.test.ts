@@ -171,7 +171,7 @@ describe("délai minimal avant envoi", () => {
 });
 
 const SUBMISSION = "7f1c2e9a-4b3d-4c5e-8f6a-1b2c3d4e5f60";
-const lockedResult = { title: "Vous êtes Bâtisseuse", text: "Texte A", details: null };
+const lockedResult = { title: "Vous êtes Bâtisseuse", text: "Texte A", score: null, details: null };
 
 describe("capture après le résultat (ADR 005)", () => {
   it("seul le mode « avant le résultat » a un écran de capture", () => {

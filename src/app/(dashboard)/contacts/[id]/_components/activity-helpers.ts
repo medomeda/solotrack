@@ -47,6 +47,8 @@ export type QuizActivityDetails = {
   hasConsent: boolean | null;
   /** Points par profil (ADR 005), dans l'ordre écrit par le serveur ; vide pour une Activité antérieure. */
   profileScores: { profileName: string; points: number }[];
+  /** Score global (mode « par plage de score », ADR 006) ; `null` en mode profils et pour une Activité antérieure. */
+  score: { total: number; max: number } | null;
   /** Champs complémentaires renseignés : libellé et valeur tels qu'affichés à la répondante. */
   extraFields: { label: string; value: string }[];
   /** Moment de la capture, en français (« Avant le résultat »…) ; `null` si inconnu (Activité antérieure). */
@@ -139,6 +141,15 @@ export function readQuizDetails(metadata: ContactActivity["metadata"]): QuizActi
         return profileName && typeof points === "number" && Number.isFinite(points) ? [{ profileName, points }] : [];
       })
     : [];
+  // Sans `scoringMode` (Activité antérieure à l'ADR 006), lecture = mode profils : pas de score
+  const score =
+    metadata.scoringMode === "ranges" &&
+    typeof metadata.totalScore === "number" &&
+    Number.isFinite(metadata.totalScore) &&
+    typeof metadata.maxScore === "number" &&
+    Number.isFinite(metadata.maxScore)
+      ? { total: metadata.totalScore, max: metadata.maxScore }
+      : null;
   const extraFields = Array.isArray(metadata.extraFields)
     ? metadata.extraFields.flatMap((entry) => {
         if (!isRecord(entry)) return [];
@@ -154,6 +165,7 @@ export function readQuizDetails(metadata: ContactActivity["metadata"]): QuizActi
     referrerHost: nonEmpty(metadata.referrerHost),
     hasConsent: consent,
     profileScores,
+    score,
     extraFields,
     captureMoment: captureMomentOf(metadata),
   };
@@ -164,6 +176,7 @@ export function readQuizDetails(metadata: ContactActivity["metadata"]): QuizActi
     !details.referrerHost &&
     consent === null &&
     profileScores.length === 0 &&
+    score === null &&
     extraFields.length === 0 &&
     details.captureMoment === null;
   return isEmpty ? null : details;

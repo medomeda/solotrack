@@ -134,7 +134,7 @@ describe("fin du quiz quand la capture est après le résultat", () => {
     expect(outcome).toEqual({
       ok: true,
       submissionId,
-      result: { title: "Vous êtes Bâtisseuse", text: "Texte A", details: null },
+      result: { title: "Vous êtes Bâtisseuse", text: "Texte A", score: null, details: null },
     });
     expect(JSON.stringify(outcome)).not.toMatch(/Rigueur|example\.com|Planifiez/);
     expect(await submissionOf(submissionId)).toMatchObject({
@@ -198,6 +198,7 @@ describe("capture différée", () => {
       result: {
         title: "Vous êtes Bâtisseuse",
         text: "Texte A",
+        score: null,
         details: {
           strengths: ["Rigueur"],
           improvements: [],
@@ -244,6 +245,10 @@ describe("capture différée", () => {
         { question: "Question 1", answer: "Réponse A1" },
         { question: "Question 2", answer: "Réponse A2" },
       ],
+      // ADR 006 : un quiz en mode points par profil écrit le mode et un score nul
+      scoringMode: "profiles",
+      totalScore: null,
+      maxScore: null,
       profileScores: [
         { profileId: fixture.profileA, profileName: "Bâtisseuse", points: 2 },
         { profileId: fixture.profileB, profileName: "Visionnaire", points: 0 },

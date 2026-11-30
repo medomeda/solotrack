@@ -46,10 +46,18 @@ test.describe
     let lockedQuiz: PublishedQuizSetup;
     // Après le résultat, facultatif : « Non merci »
     let optionalQuiz: PublishedQuizSetup;
+    // Mode « par plage de score » (ADR 006), scores possibles 3 à 10 : score affiché avant le résultat…
+    let scoreQuiz: PublishedQuizSetup;
+    // … affiché aussi quand la capture est obligatoire après le résultat (le score n'est jamais verrouillé)…
+    let scoreLockedQuiz: PublishedQuizSetup;
+    // … et jamais montré quand le coach ne l'a pas choisi
+    let scoreHiddenQuiz: PublishedQuizSetup;
     // Renseignés seulement si la préparation a abouti (rien à supprimer sinon)
     const createdQuizIds: string[] = [];
     const respondentEmail = uniqueE2EEmail("repondante");
     const lockedRespondentEmail = uniqueE2EEmail("repondante-apres");
+    const scoreRespondentEmail = uniqueE2EEmail("repondante-score");
+    const scoreLockedRespondentEmail = uniqueE2EEmail("repondante-score-apres");
 
     test.beforeAll(async () => {
       const { email } = readCredentials();
@@ -80,6 +88,27 @@ test.describe
         mode: "after_result_optional",
       });
       createdQuizIds.push(optionalQuiz.quizId);
+      scoreQuiz = await createPublishedQuizFor(email, `Niveau Impact E2E ${suffix}`, {}, { showScore: true });
+      createdQuizIds.push(scoreQuiz.quizId);
+      scoreLockedQuiz = await createPublishedQuizFor(
+        email,
+        `Niveau Suite E2E ${suffix}`,
+        {
+          mode: "after_result_required",
+          fields: { firstName: "optional", lastName: "hidden", phone: "hidden" },
+          extraFields: [],
+          heardFrom: { enabled: false, options: [], allowOther: false },
+        },
+        { showScore: true },
+      );
+      createdQuizIds.push(scoreLockedQuiz.quizId);
+      scoreHiddenQuiz = await createPublishedQuizFor(
+        email,
+        `Niveau Discret E2E ${suffix}`,
+        { mode: "after_result_optional" },
+        { showScore: false },
+      );
+      createdQuizIds.push(scoreHiddenQuiz.quizId);
       await closeServicesPool();
     });
 
@@ -283,6 +312,85 @@ test.describe
       expect(await quizActivityCountOf(optionalQuiz.quizId)).toBe(0);
     });
 
+    test("mode plages, score affiché : « Votre score 3 / 10 » avec le résultat, à 360 px, après rechargement", async ({
+      page,
+    }) => {
+      await page.goto(`/q/${scoreQuiz.slug}`);
+      await answerAll(page, scoreQuiz, "a", "Continuer");
+
+      // Capture avant le résultat : aucun score avant l'envoi
+      await expect(page.getByText("Votre score")).toHaveCount(0);
+      await page.getByLabel("Adresse e-mail").fill(scoreRespondentEmail);
+      await page.getByRole("combobox", { name: "Comment nous avez-vous connu ?" }).click();
+      await page.getByRole("option", { name: "Instagram" }).click();
+      await page.getByRole("button", { name: "Découvrir mon profil" }).click();
+
+      await expect(page.getByRole("heading", { level: 1, name: "Vous êtes Bâtisseuse" })).toBeVisible({
+        timeout: 15_000,
+      });
+      await expect(page.getByText("Votre score", { exact: true })).toBeVisible();
+      await expect(page.getByText("3 / 10", { exact: true })).toBeVisible();
+      await expect(page.getByText("3 sur 10", { exact: true })).toBeAttached();
+      await expect(page.getByText("Texte A")).toBeVisible();
+      await expectNoHorizontalScroll(page);
+
+      await page.reload();
+      await expect(page.getByRole("heading", { level: 1, name: "Vous êtes Bâtisseuse" })).toBeVisible();
+      await expect(page.getByText("3 / 10", { exact: true })).toBeVisible();
+
+      // Captures pour la revue visuelle (QUIZ_SCREENSHOTS_DIR) : clair puis sombre
+      const dir = process.env.QUIZ_SCREENSHOTS_DIR;
+      if (dir) {
+        for (const mode of ["light", "dark"] as const) {
+          await page.context().addCookies([{ name: "theme_mode", value: mode, url: "http://localhost:3092" }]);
+          await page.reload();
+          await expect(page.getByText("3 / 10", { exact: true })).toBeVisible();
+          await page.screenshot({ path: `${dir}/public-score-${mode}-360.png`, fullPage: true });
+        }
+      }
+    });
+
+    test("mode plages, capture obligatoire après le résultat : le score est visible avant et après l'envoi", async ({
+      page,
+    }) => {
+      await page.goto(`/q/${scoreLockedQuiz.slug}`);
+      await answerAll(page, scoreLockedQuiz, "b", "Voir mon résultat");
+
+      // Résultat partiel (titre, texte) : le score l'accompagne, les listes restent verrouillées
+      await expect(page.getByRole("heading", { level: 1, name: "Vous êtes Visionnaire" })).toBeVisible({
+        timeout: 15_000,
+      });
+      await expect(page.getByText("Votre score", { exact: true })).toBeVisible();
+      await expect(page.getByText("10 / 10", { exact: true })).toBeVisible();
+      await expect(page.getByText("Texte B")).toBeVisible();
+      await expect(page.getByText("Finir ce qui est commencé")).toHaveCount(0);
+      const form = page.getByRole("form", { name: "Découvrez la suite de votre résultat" });
+      await expect(form).toBeVisible();
+      await expectNoHorizontalScroll(page);
+
+      // Après un rechargement, avant la capture : toujours le score
+      await page.reload();
+      await expect(page.getByText("10 / 10", { exact: true })).toBeVisible();
+
+      await form.getByLabel("Adresse e-mail").fill(scoreLockedRespondentEmail);
+      await form.getByRole("button", { name: "Voir la suite" }).click();
+      await expect(page.getByText("Finir ce qui est commencé")).toBeVisible({ timeout: 15_000 });
+      // Le résultat recalculé à la capture porte le même score
+      await expect(page.getByText("10 / 10", { exact: true })).toBeVisible();
+      await expectNoHorizontalScroll(page);
+    });
+
+    test("mode plages, score non affiché : le résultat ne montre aucun score", async ({ page }) => {
+      await page.goto(`/q/${scoreHiddenQuiz.slug}`);
+      await answerAll(page, scoreHiddenQuiz, "a", "Voir mon résultat");
+      await expect(page.getByRole("heading", { level: 1, name: "Vous êtes Bâtisseuse" })).toBeVisible({
+        timeout: 15_000,
+      });
+      await expect(page.getByText("Votre score")).toHaveCount(0);
+      await expect(page.getByText(/\d+ \/ \d+/)).toHaveCount(0);
+      await expectNoHorizontalScroll(page);
+    });
+
     test("route publique en HTTP réel : 405, 415, 403, 413 ; rafale de visites limitée (429)", async ({
       request,
       baseURL,
@@ -373,6 +481,27 @@ test.describe
         await expect(feed.getByText("Changer de métier")).toBeVisible();
         await expect(feed.getByText(/^Après le résultat \(formulaire obligatoire\), /)).toBeVisible();
         await expect(page.getByText("Diallo").first()).toBeVisible();
+      });
+
+      test("mode plages : « Score : 3 / 10 » sur la fiche, à la place des points par profil", async ({ page }) => {
+        const completion = await quizCompletionOf(readCredentials().email, scoreRespondentEmail);
+        expect(completion?.metadata).toMatchObject({ scoringMode: "ranges", totalScore: 3, maxScore: 10 });
+        await page.goto(`/contacts/${completion?.contactId}`);
+        const feed = page.getByRole("list", { name: "Fil d'activité" });
+        await expect(feed.getByText(`Quiz complété : ${scoreQuiz.title} — profil Bâtisseuse`)).toBeVisible();
+        await feed.getByRole("button", { name: "Voir les 2 réponses" }).click();
+        await expect(feed.getByText("Score : 3 / 10")).toBeVisible();
+        await expect(feed.getByText("Points par profil")).toHaveCount(0);
+      });
+
+      test("mode plages, capture obligatoire : « Score : 10 / 10 » sur la fiche", async ({ page }) => {
+        const completion = await quizCompletionOf(readCredentials().email, scoreLockedRespondentEmail);
+        expect(completion?.metadata).toMatchObject({ scoringMode: "ranges", totalScore: 10, maxScore: 10 });
+        await page.goto(`/contacts/${completion?.contactId}`);
+        const feed = page.getByRole("list", { name: "Fil d'activité" });
+        await expect(feed.getByText(`Quiz complété : ${scoreLockedQuiz.title} — profil Visionnaire`)).toBeVisible();
+        await feed.getByRole("button", { name: "Voir les 2 réponses" }).click();
+        await expect(feed.getByText("Score : 10 / 10")).toBeVisible();
       });
 
       test("les statistiques du quiz comptent ce passage", async ({ page }) => {

@@ -21,6 +21,7 @@ export function QuizActivityDetailsPanel({ activityId, details }: QuizActivityDe
   const hasTraffic = details.utm.length > 0 || details.referrerHost !== null;
   const count = details.answers.length;
   const hasScores = details.profileScores.length > 0;
+  const hasScore = details.score !== null;
   const hasExtras = details.extraFields.length > 0;
   const hasContext =
     details.heardFrom !== null || details.captureMoment !== null || hasTraffic || details.hasConsent !== null;
@@ -61,6 +62,12 @@ export function QuizActivityDetailsPanel({ activityId, details }: QuizActivityDe
             </ol>
           ) : null}
 
+          {details.score ? (
+            <p className={cn("font-medium tabular-nums", count > 0 && "border-t pt-2.5")}>
+              {`Score : ${details.score.total} / ${details.score.max}`}
+            </p>
+          ) : null}
+
           {hasScores ? (
             <DetailGroup title="Points par profil" hasDivider={count > 0}>
               {details.profileScores.map((entry, index) => (
@@ -76,7 +83,7 @@ export function QuizActivityDetailsPanel({ activityId, details }: QuizActivityDe
           ) : null}
 
           {hasExtras ? (
-            <DetailGroup title="Champs complémentaires" hasDivider={count > 0 || hasScores}>
+            <DetailGroup title="Champs complémentaires" hasDivider={count > 0 || hasScores || hasScore}>
               {details.extraFields.map((entry, index) => (
                 // biome-ignore lint/suspicious/noArrayIndexKey: instantané figé, deux champs peuvent porter le même libellé
                 <DetailRow key={`${index}-${entry.label}`} term={entry.label} value={entry.value} />
@@ -88,7 +95,7 @@ export function QuizActivityDetailsPanel({ activityId, details }: QuizActivityDe
             <dl
               className={cn(
                 "grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1",
-                (count > 0 || hasScores || hasExtras) && "border-t pt-2.5",
+                (count > 0 || hasScores || hasScore || hasExtras) && "border-t pt-2.5",
               )}
             >
               {details.captureMoment ? <DetailRow term="Coordonnées laissées" value={details.captureMoment} /> : null}

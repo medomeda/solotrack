@@ -3,8 +3,10 @@
 **Statut :** proposée le 28/11/2026 par l'agent `architect`, validée avec l'ADR 004 (migration `0002` appliquée).
 **Révisée le 2026-11-29** (refonte profils, points et capture, ADR 005 **proposée**) : §1, §2, §3, §4, §5, §6, §7, §8,
 §9 bis et §10 ; chaque passage révisé porte la mention « révisé le 2026-11-29 ».
-**Documents liés :** `docs/phases/phase-2-prd.md` (règles et critères, qui font foi), `docs/adr/004-module-quiz.md`
-et `docs/adr/005-quiz-profils-et-capture.md` (décisions et alternatives), `docs/TASKS.md` (backlog Phase 2), `docs/phases/phase-1-spec-technique.md` (conventions)
+**Révisée le 2026-11-30** (second mode de calcul « par plage de score », ADR 006 **proposée**, **aucune migration**) :
+§2 (note), §3, §4, §5, §6, §7, §8 et §10 ; chaque passage porte la mention « révisé le 2026-11-30 ».
+**Documents liés :** `docs/phases/phase-2-prd.md` (règles et critères, qui font foi), `docs/adr/004-module-quiz.md`,
+`docs/adr/005-quiz-profils-et-capture.md` et `docs/adr/006-quiz-mode-plages-de-score.md` (décisions et alternatives), `docs/TASKS.md` (backlog Phase 2), `docs/phases/phase-1-spec-technique.md` (conventions)
 **Schéma Drizzle :** `src/db/schema/quizzes.ts`, `brand-profiles.ts`, `public-rate-limits.ts` ; constantes dans `src/db/constants.ts`
 
 > Conventions de la Phase 1 inchangées : identifiants anglais, interface et URLs en français, `workspace_id` sur toute
@@ -31,7 +33,8 @@ marque. Hors périmètre : `phase-2-prd.md` §2.6.
 | `public_rate_limits` | Technique (pas métier) | PK `key`, `window_started_at`, `hits` | index `window_started_at` (purge) |
 
 Migration `0002` : aucune modification des tables existantes. Migration `0003_quiz_capture` (révisé le 2026-11-29) :
-deux colonnes nullables, deux CHECK et un index sur `quiz_submissions`, rien d'autre (§9 bis). `interactions_type_ck` contient déjà `quiz_completed` et `sources_type_ck`
+deux colonnes nullables, deux CHECK et un index sur `quiz_submissions`, rien d'autre (§9 bis). **Révisé le 2026-11-30 (ADR 006) : aucune migration** pour le mode plages (tout vit dans le jsonb `content`, sans CHECK sur
+son contenu ; aucun fichier de `src/db/` modifié). `interactions_type_ck` contient déjà `quiz_completed` et `sources_type_ck`
 déjà `quiz` : **pas de migration de CHECK** (l'ordre de `INTERACTION_TYPES` ne doit pas changer).
 
 ## 3. Contenu du quiz (`src/server/schemas/quiz-content.ts`) — révisé le 2026-11-29 (ADR 005)
@@ -108,7 +111,33 @@ export const storedQuizContentSchema = z
 Aucune réécriture SQL : les versions v1 restent v1 en base ; un brouillon v1 est réécrit en v2 au prochain
 enregistrement. Équivalence garantie : mêmes réponses → même profil qu'en v1 (test sur un contenu v1 réel).
 
-- **Nouveau brouillon** : v2, `mode: "before_result"`, `firstName: "optional"`, `lastName`/`phone` `"hidden"`.
+**Mode de calcul « par plage de score » — révisé le 2026-11-30 (ADR 006).** `schemaVersion` **reste 2** : trois ajouts,
+tous avec valeur par défaut (un contenu v2 existant, brouillon ou version publiée, se lit en mode `profiles` sans
+réécriture SQL) :
+
+```ts
+export const QUIZ_SCORING_MODES = ["profiles", "ranges"] as const;
+export const QUIZ_MAX_ANSWER_POINTS = 10;                                  // points globaux d'une réponse : entiers 0..10, pas de négatifs
+export const QUIZ_MAX_SCORE = QUIZ_MAX_QUESTIONS * QUIZ_MAX_ANSWER_POINTS; // 300
+export const quizScoringSchema = z.strictObject({ mode: z.enum(QUIZ_SCORING_MODES), showScore: z.boolean().default(false) });
+export const DEFAULT_QUIZ_SCORING = { mode: "profiles", showScore: false } as const;
+export const quizScoreRangeSchema = z.strictObject({                       // bornes incluses
+  min: z.number().int().min(0).max(QUIZ_MAX_SCORE), max: z.number().int().min(0).max(QUIZ_MAX_SCORE) });
+// quizAnswerSchema  : + points: z.number().int().min(0).max(QUIZ_MAX_ANSWER_POINTS).default(0)   // score global (mode "ranges")
+// quizProfileSchema : + scoreRange: quizScoreRangeSchema.nullable().default(null)                // plage du profil (mode "ranges")
+// quizContentSchema : + scoring: quizScoringSchema.default(DEFAULT_QUIZ_SCORING)
+```
+
+- **Coexistence** : `profilePoints`, `answer.points`, `profile.scoreRange` et `showScore` sont **toujours conservés** ;
+  seul `scoring.mode` désigne le jeu lu. Basculer de mode ne supprime ni ne convertit rien ; le moteur, les contrôles,
+  le potentiel, l'aperçu et l'Activité ne lisent que le jeu du mode actif. `showScore` n'a d'effet qu'en mode `ranges`.
+- `min <= max` d'une plage est un **contrôle de publication** (le brouillon est permissif). Aucune ancienne valeur ne
+  change de sens : pas de v3 ; `upgradeQuizContentV1` renseigne les valeurs par défaut.
+- Comparaison brouillon / version : sur les contenus **parsés** (les défauts rendent égal un brouillon sans `scoring` et
+  la version identique : pas de version fantôme).
+- **Dupliquer** copie aussi `scoring`, `points` et `scoreRange` (copie par valeur) ; rien à remapper dans ces champs.
+
+- **Nouveau brouillon** : v2, `scoring: { mode: "profiles", showScore: false }` (révisé le 2026-11-30), `mode: "before_result"`, `firstName: "optional"`, `lastName`/`phone` `"hidden"`.
 - **Ordre de définition** : les profils sont ajoutés en fin de tableau et **ne sont pas réordonnables** ; l'index est
   l'ordre de création. Supprimer un profil retire ses entrées des `profilePoints` (`removeProfile`, `quiz-builder.ts`).
 - **Dupliquer** : nouveaux UUID pour questions, réponses, profils **et** champs complémentaires ; `profilePoints`
@@ -125,17 +154,33 @@ enregistrement. Équivalence garantie : mêmes réponses → même profil qu'en 
   doublon) ; score d'un profil = **somme des points** que lui donnent les réponses choisies (entrées vers un profil
   inconnu ignorées ; un profil sans point a 0).
 - `pickProfile(profiles, scores)` : **plus haut total**, puis **priorité la plus haute**, puis **plus petit index**.
-  Déterministe. Aucun coefficient de question, aucun score global, aucun mode « plages ».
+  Déterministe. Aucun coefficient de question. (Révisé le 2026-11-30 : le mode « plages » existe, voir ci-dessous ; ce
+  chemin n'est utilisé qu'en mode `profiles` et reste inchangé.)
+
+**Mode « par plage de score » — révisé le 2026-11-30 (ADR 006)** :
+- `quizScoreBounds(content)` → `{ min, max }` : somme, par question, du plus petit / plus grand `answer.points` (question
+  sans réponse : 0) ; `max <= 300`.
+- `computeResult` renvoie en plus `totalScore: number | null` et `maxScore: number | null` (**`null` en mode
+  `profiles`** ; en mode `ranges`, somme des `points` des réponses choisies et `scoreBounds.max`). Les `scores` par profil
+  restent calculés. Le profil est choisi selon `content.scoring.mode`.
+- `pickProfileByRange(profiles, totalScore)` : profils dont `scoreRange` est non nul et contient le total ; **priorité la
+  plus haute, puis plus petit index**. Aucun profil → `{ ok: false, error: "NO_PROFILE" }` (fail secure, jamais de profil
+  deviné ; impossible sur une version publiée dont la couverture est contrôlée).
+- `rangeCoverage(content)` → `{ min, max, gaps, overlaps, missing, invalid, unreachable }` (parcours des entiers de
+  `[min, max]`, ≤ 301) : source unique pour l'éditeur de plages et pour `validateForPublish`. `autoDistributeRanges`
+  (interface, `quiz-builder.ts`) répartit `[min, max]` en plages contiguës dans l'ordre de définition.
+- Réponses à **choix unique** seulement (inchangé).
 - `profilePotential(content)` → `[{ profileId, potential, share }]` : pour chaque profil, somme sur les questions du
   maximum de points qu'il peut y recevoir ; `share` = potentiel / plus haut potentiel. Affiché aux étapes Profils et
-  Questions ; **non bloquant** : `share < 0,5` → mention « peu probable » (déséquilibre).
+  Questions **en mode `profiles` seulement** (révisé le 2026-11-30 : en mode `ranges`, rappel « Score possible : de X à Y ») ; **non bloquant** : `share < 0,5` → mention « peu probable » (déséquilibre).
 - `validateForPublish({ title, slug, content, tagIds })` → `PublishIssue[]` (§5) ;
   `QUIZ_BUILDER_STEPS = ["informations", "profils", "questions", "resultats", "capture", "publication"]`.
-- `toPublicContent(version)` : **retire** profils, `profilePoints` et `tagId` ; garde `introduction`, questions
+- `toPublicContent(version)` : **retire** profils, `profilePoints`, `points`, `scoreRange`, `scoring` et `tagId` (révisé le 2026-11-30) ; garde `introduction`, questions
   (`id`, `text`, réponses `id`/`text`) et la capture publique (`mode`, `text`, `consentLabel`, `fields`,
   `extraFields`, `heardFrom`).
-- `buildResultView(profile, { isLocked })` → `{ title, text, details: { strengths, improvements, recommendations,
-  ctaLabel, ctaUrl } | null }` ; `details: null` quand le résultat est verrouillé (capture obligatoire après le résultat,
+- `buildResultView(profile, { isLocked, score })` → `{ title, text, score: { total, max } | null, details: { strengths,
+  improvements, recommendations, ctaLabel, ctaUrl } | null }` (révisé le 2026-11-30 : `score` non nul seulement si
+  `mode === "ranges" && showScore`, **jamais verrouillé** : il accompagne le titre et le texte) ; `details: null` quand le résultat est verrouillé (capture obligatoire après le résultat,
   §7). Éléments de liste vides filtrés par sécurité (déjà bloqués à la publication).
 - `validateCaptureInput(capture, contact)` (partagé navigateur / serveur) : e-mail obligatoire ; champ `hidden` fourni
   → refus ; champ `required` absent ou vide → refus ; téléphone : `phoneSchema` de la Phase 1 et au moins 6 chiffres ;
@@ -143,7 +188,8 @@ enregistrement. Équivalence garantie : mêmes réponses → même profil qu'en 
   liste ∈ ses choix, texte ≤ 300 ; « connu par » comme aujourd'hui. Renvoie les valeurs normalisées et
   `extraFields: [{ id, label, value }]` (libellés tels qu'affichés).
 - `buildAnswerSnapshot(content, answers)` → `[{ question, answer }]` (inchangé) ;
-  `buildScoreSnapshot(content, scores)` → `[{ profileId, profileName, points }]` trié par points décroissants.
+  `buildScoreSnapshot(content, scores)` → `[{ profileId, profileName, points }]` trié par points décroissants (utilisé en
+  mode `profiles` ; en mode `ranges`, `profileScores` vaut `[]`, révisé le 2026-11-30).
 
 ## 5. Contrôles avant publication (bloquants, rattachés à une étape) — révisé le 2026-11-29
 
@@ -155,7 +201,20 @@ enregistrement. Équivalence garantie : mêmes réponses → même profil qu'en 
 | `resultats` | `resultText` renseigné (`PROFILE_RESULT_EMPTY`) ; `tagId` **existant dans le workspace**, relu en base (`PROFILE_TAG_MISSING`) ; `ctaUrl` en `http(s)` s'il est renseigné (`CTA_URL_INVALID`) et `ctaLabel` avec lui (`CTA_LABEL_EMPTY`) ; aucun élément vide dans forces, axes de progrès, recommandations (`RESULT_ITEM_EMPTY`) ; en mode `after_result_required`, chaque profil a quelque chose à débloquer : un élément de liste ou un appel à l'action (`CAPTURE_NOTHING_LOCKED`) |
 | `capture` | `consentLabel` non vide (`CONSENT_LABEL_EMPTY`) ; si `heardFrom.enabled`, ≥ 1 choix (`HEARD_FROM_NO_OPTION`) ; chaque champ complémentaire a un libellé (`EXTRA_FIELD_LABEL_EMPTY`) ; liste de choix : ≥ 2 choix (`EXTRA_FIELD_TOO_FEW_OPTIONS`), non vides et sans doublon (`EXTRA_FIELD_OPTION_INVALID`) |
 
-Non bloquant (affiché, jamais dans `PublishIssue`) : potentiel par profil et mention « peu probable » (§4).
+**Mode `ranges` — révisé le 2026-11-30 (ADR 006).** Ne s'appliquent **pas** : `ANSWER_WITHOUT_POINTS` (0 point est
+légitime), `ANSWER_UNKNOWN_PROFILE` et `PROFILE_UNREACHABLE` (ils portent sur `profilePoints`, jeu inactif). En mode
+`profiles`, aucun contrôle de plage. Les autres contrôles sont communs. Nouveaux codes, **bloquants**, mode `ranges` seulement :
+
+| Étape | Contrôle (code) |
+|---|---|
+| `questions` | score maximum nul : aucune réponse ne rapporte de point (`SCORE_ALL_ZERO`) |
+| `resultats` | profil sans plage (`RANGE_MISSING`, `profileId`) ; plage invalide, `min > max` (`RANGE_INVALID`, `profileId`) ; scores de `[scoreMin, scoreMax]` couverts par aucun profil (`RANGE_GAP`, **un problème par trou contigu**, message avec l'intervalle et les scores possibles) |
+
+Les plages manquantes ou invalides sont ignorées pour le calcul des trous.
+
+Non bloquant (affiché, jamais dans `PublishIssue`) : potentiel par profil et mention « peu probable » (§4) en mode
+`profiles` ; en mode `ranges` (révisé le 2026-11-30), **chevauchement** de plages (départage par priorité, défini) et
+**plage jamais obtenue**, signalés dans l'éditeur de plages et rappelés à l'étape Publication.
 
 ## 6. Services, Server Actions et rôles
 
@@ -168,7 +227,7 @@ Services dans `src/server/services/quizzes.ts`, `quiz-stats.ts`, `brand-profile.
 | `createQuizAction` `{ title }` | `write` (editor, admin) | Brouillon, contenu par défaut, slug proposé (`slugify` + suffixe si pris) |
 | `updateQuizDraftAction` `{ quizId, title?, slug?, content }` | `write` | Enregistrement automatique (dernier écrit gagne ; `content` validé en **v2 seulement**, révisé le 2026-11-29) ; `has_unpublished_changes = true` si une version existe ; slug refusé si une version existe ; archivé : `FORBIDDEN` |
 | `checkSlugAction` `{ slug, quizId? }` | `write` | Disponibilité (unique global), réponse booléenne seulement |
-| `duplicateQuizAction` | `write` | Nouveau brouillon : contenu copié avec **nouveaux UUID** (profils remappés ; révisé le 2026-11-29 : `profilePoints` remappés, champs complémentaires renumérotés), titre « (copie) », nouveau slug, sans version ni participation ni Origine |
+| `duplicateQuizAction` | `write` | Nouveau brouillon : contenu copié avec **nouveaux UUID** (profils remappés ; révisé le 2026-11-29 : `profilePoints` remappés, champs complémentaires renumérotés ; révisé le 2026-11-30 : `scoring`, `points` et `scoreRange` copiés par valeur), titre « (copie) », nouveau slug, sans version ni participation ni Origine |
 | `publishQuizAction` | `write` | Transaction : contrôles §5 ; nouvelle version si aucune ou si titre/contenu diffèrent de la dernière (comparaison sur le contenu **converti en v2** : une v1 inchangée ne crée pas de version, révisé le 2026-11-29) ; `consent_version` +1 si le libellé change ; Origine créée à la 1re publication ; `status = published`, `has_unpublished_changes = false`, `first_published_at ??= now` |
 | `unpublishQuizAction`, `archiveQuizAction`, `restoreQuizAction` | `delete` (admin) | `published → draft` ; `→ archived` ; `archived → draft` |
 | `getQuizDeletionImpactAction`, `deleteQuizAction` | `delete` (admin) | Impact : participations terminées (dont capturées, révisé le 2026-11-29), démarrages et visites perdus ; suppression (cascade versions, visites, participations ; contacts, Étiquettes, Origine, Activités conservés) ; journal `quiz.deleted` |
@@ -185,7 +244,7 @@ URL suffixée par `?v=<logo_updated_at>`.
 
 **Lecture** : `src/app/q/[slug]/page.tsx` (hors groupe `(dashboard)`) appelle `getPublicQuiz(slug)` : quiz
 `published` + dernière version + profil de marque, en une lecture, avec `select` explicite. Renvoie seulement
-`{ versionId, title, introduction, questions (sans profileId ni profilePoints), capture (mode, champs, champs complémentaires), brand: { displayName, color, logoUrl } }`.
+`{ versionId, title, introduction, questions (sans profileId, profilePoints ni points), capture (mode, champs, champs complémentaires), brand: { displayName, color, logoUrl } }`.
 Slug inconnu, brouillon, dépublié, archivé : **même** page « Ce quiz n'est pas disponible » (statut 404), aucune donnée.
 
 **Écriture** : `POST /api/public/q/[slug]` (`src/app/api/public/q/[slug]/route.ts`), autres méthodes 405.
@@ -235,8 +294,11 @@ exprimable dans le schéma de route : elle est vérifiée par `validateCaptureIn
 4. Participation → `completed`, `profile_id`, `answer_ids` (ordre des questions), `completed_at = now()`.
 5. Mode `before_result` seulement : `validateCaptureInput` puis **écriture de la capture** (étapes C1 à C5 ci-dessous)
    dans la même transaction, avec `captured_at = completed_at`.
-6. Réponse : `buildResultView(profile, { isLocked: mode === "after_result_required" })` ; plus `submissionId` dans
-   les modes après le résultat.
+6. Réponse : `buildResultView(profile, { isLocked: mode === "after_result_required", score })` ; plus `submissionId` dans
+   les modes après le résultat. **Révisé le 2026-11-30** : à l'étape 3, le profil est choisi selon le mode de calcul **de
+   cette version** (points par profil ou plage) ; `score = { total, max }` seulement si `ranges` et `showScore`, sinon
+   `null`. Le corps des requêtes (`visit`, `start`, `complete`, `capture`) est **inchangé** : le navigateur n'envoie jamais
+   de score, et aucune route ni schéma de route ne change.
 
 **Capture différée (`captureQuizSubmission`)**, une seule `db.transaction` :
 1. Participation lue `FOR UPDATE` par (`workspace_id` du quiz, `quiz_id`, `session_id`, `id = submissionId`),
@@ -257,7 +319,8 @@ exprimable dans le schéma de route : elle est vérifiée par `validateCaptureIn
      navigateur), scores recalculés par `computeResult` sur ces mêmes identifiants.
    - C5. `update quiz_submissions set captured_at = now(), heard_from = … where id = … and captured_at is null`
      (aucune ligne → rollback, 409) : **une seule capture par participation**.
-5. Réponse : résultat complet.
+5. Réponse : résultat complet (révisé le 2026-11-30 : `score` recalculé depuis `answer_ids` et la version, identique à celui
+   du résultat initial).
 
 Une participation terminée sans capture (répondante qui ne laisse rien) reste comptée comme terminée ; aucun contact,
 aucune Activité. Côté navigateur, `sessionStorage` garde `submissionId`, le résultat affiché et `isCaptured` (aucune
@@ -291,7 +354,8 @@ Requêtes (`quiz-stats.ts`), toutes `where workspace_id = ctx.workspaceId and qu
 - **Contacts capturés** (nouveau) : `count(*) where captured_at is not null` sur la période de `captured_at` (index
   partiel dédié) ; **taux de capture** = capturés / terminés (0 si aucun terminé). Un même e-mail capturé deux fois
   compte deux captures (comme « plusieurs passages »).
-- Par profil : `group by profile_id` des terminés ; nom pris dans la plus récente version qui contient ce profil.
+- Par profil : `group by profile_id` des terminés (inchangé en mode `ranges` : `profile_id` est renseigné dans les deux
+  modes ; pas de score moyen, révisé le 2026-11-30) ; nom pris dans la plus récente version qui contient ce profil.
 - Origine du trafic : `group by coalesce(utm_source, referrer_host, 'Lien direct')`, sur visites, terminés **et
   capturés** (nouvelle colonne).
 - Liste des quiz : le compteur reste « terminés » ; impact de suppression : terminés dont capturés.
@@ -302,9 +366,11 @@ après : à l'envoi du formulaire ; jamais sans capture), `metadata` :
 profileScores: [{ profileId, profileName, points }], extraFields: [{ id, label, value }], captureMode, completedAt,
 capturedAt, heardFrom, utm: { source, medium, campaign, term, content } | null, referrerHost,
 consent: { given, at, textVersion, text } }` (nouveaux champs : `profileScores`, `extraFields`, `captureMode`,
-`completedAt`, `capturedAt`). Prénom, nom et téléphone vont sur la fiche (champs vides seulement), pas dans le metadata.
+`completedAt`, `capturedAt`). **Révisé le 2026-11-30 (ADR 006)** : + `scoringMode` (`"profiles"` | `"ranges"`), `totalScore`
+et `maxScore` (nombres en mode `ranges`, `null` en mode `profiles`) ; `profileScores` vaut `[]` en mode `ranges`. Les
+Activités déjà écrites ne changent pas : sans `scoringMode`, lecture défensive = `profiles`. Prénom, nom et téléphone vont sur la fiche (champs vides seulement), pas dans le metadata.
 Rendu (`activity-helpers.ts`) : « Quiz complété : <quizTitle> — profil <profileName> », dépliable (questions et
-réponses, points par profil, champs complémentaires, « connu par », UTM) ; `contact_created` avec `origin: "quiz"` →
+réponses, points par profil **ou, en mode `ranges`, « Score : X / max »**, champs complémentaires, « connu par », UTM) ; `contact_created` avec `origin: "quiz"` →
 libellé « Quiz ». Lecture défensive (metadata absent ou partiel = libellé seul ; Activités du 28/11 sans les nouveaux
 champs affichées comme avant).
 
@@ -399,3 +465,9 @@ ne les lit plus (ADR 005, Conséquences).
    plus chacune (pas de description de profil, pas de couleur de profil).
 9. **Réponses figées sur la participation** (`answer_ids`, révise ADR 004 §4) plutôt que renvoyées par le navigateur à la
    capture ; capture différée acceptée pendant 24 h.
+
+**Points à arbitrer ajoutés le 2026-11-30 (ADR 006)** :
+10. **Chevauchement des plages** : avertissement non bloquant (proposé) ; les trous, eux, bloquent.
+11. **Bornes** : points de réponse 0 à 10 sans négatifs, couverture exigée sur le score atteignable `[min, max]` (proposé),
+    plutôt que −100..100 et `[0, max]` comme Leadora.
+12. **Affichage du score** réservé au mode plages (proposé) ; second jeu de points en mode profils écarté.

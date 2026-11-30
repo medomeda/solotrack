@@ -105,6 +105,8 @@ const savedSchema = z.object({
     .object({
       title: z.string(),
       text: z.string(),
+      // ADR 006 : score affiché (mode plages), absent d'une progression enregistrée avant → nul
+      score: z.object({ total: z.number(), max: z.number() }).nullable().default(null),
       // Contrat v2 (ADR 005) : listes et appel à l'action, nuls tant que la capture obligatoire manque
       details: z
         .object({
