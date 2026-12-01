@@ -264,6 +264,10 @@ describe("capture différée", () => {
       heardFrom: "Instagram",
       utm: { source: "instagram", medium: null, campaign: null, term: null, content: null },
       referrerHost: null,
+      // ADR 007 : canal du passage (utm_source prioritaire sur « connu par »), non déclaré, sans campagne
+      channel: "instagram",
+      channelDeclared: false,
+      campaign: null,
       consent: {
         given: true,
         at: submission?.capturedAt?.toISOString(),

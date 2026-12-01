@@ -21,6 +21,7 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
     "db:seed": "node --env-file-if-exists=.env --import tsx src/scripts/seed.ts",
+    "db:backfill-channel": "node --env-file-if-exists=.env --import tsx scripts/backfill-acquisition-channel.ts",
     "prepare": "husky",
     "generate:presets": "ts-node -P tsconfig.scripts.json src/scripts/generate-theme-presets.ts"
   },

@@ -9,6 +9,8 @@ import type { Metadata } from "next";
 import { KpiStrip } from "@/components/kpi-strip";
 import { PageHeader } from "@/components/page-header";
 import { Panel } from "@/components/panel";
+import { PeriodContent, PeriodNavigationProvider } from "@/components/period/period-context";
+import { PeriodSelector } from "@/components/period/period-selector";
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { CONTACT_TAG_NONE } from "@/server/schemas/contact-filters";
@@ -32,8 +34,6 @@ import {
 } from "./_components/dashboard-helpers";
 import { DistributionList } from "./_components/distribution-list";
 import { NewContactsChart } from "./_components/new-contacts-chart";
-import { PeriodContent, PeriodNavigationProvider } from "./_components/period-context";
-import { PeriodSelector } from "./_components/period-selector";
 import { RecentContacts } from "./_components/recent-contacts";
 
 export const metadata: Metadata = {

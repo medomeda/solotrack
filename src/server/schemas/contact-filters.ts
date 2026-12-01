@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { CONTACT_TYPES } from "@/db/constants";
+import { ACQUISITION_CHANNELS, CONTACT_TYPES } from "@/db/constants";
 
 /** Longueur maximale de la recherche texte. */
 export const CONTACT_SEARCH_MAX_LENGTH = 100;
@@ -8,6 +8,8 @@ export const CONTACT_SEARCH_MAX_LENGTH = 100;
 export const CONTACT_FACET_MAX_VALUES = 50;
 /** Valeur spéciale de `tag` dans l'URL : contacts sans aucune étiquette. */
 export const CONTACT_TAG_NONE = "none";
+/** Valeur spéciale de `channel` dans l'URL et de la facette `channels` : contacts « Non attribué » (canal NULL). */
+export const CONTACT_CHANNEL_NONE = "none";
 const MAX_PAGE = 1_000_000;
 /** Durée glissante maximale du filtre « créé depuis moins de N jours ». */
 export const CONTACT_WITHIN_DAYS_MAX = 3650;
@@ -43,6 +45,8 @@ export const contactFiltersSchema = z.object({
   types: facet(z.enum(CONTACT_TYPES)),
   stageIds: facet(uuidSchema),
   sourceIds: facet(uuidSchema),
+  /** Premier canal (ADR 007) : codes de `ACQUISITION_CHANNELS` et/ou `none` (« Non attribué »), OU entre valeurs. */
+  channels: facet(z.enum([...ACQUISITION_CHANNELS, CONTACT_CHANNEL_NONE])),
   /** Au moins une de ces étiquettes (combinable avec `noTag` : OU). */
   tagIds: facet(uuidSchema),
   /** Contacts sans aucune étiquette. */
@@ -113,7 +117,7 @@ function cleanSearch(raw: string | undefined): string {
 
 /**
  * Lit les paramètres d'URL de la Liste. Tolérant : une valeur invalide est ignorée (jamais d'exception).
- * Paramètres : q, type, stage, source, tag (répétables ; `tag=none` = sans étiquette), from, to (AAAA-MM-JJ), within (jours, ignoré si `from` est présent),
+ * Paramètres : q, type, stage, source, channel (répétable ; `channel=none` = Non attribué), tag (répétables ; `tag=none` = sans étiquette), from, to (AAAA-MM-JJ), within (jours, ignoré si `from` est présent),
  * sort (created|name), dir (asc|desc), page.
  */
 export function parseContactListQuery(input: SearchParamsInput): ContactListQuery {
@@ -129,6 +133,7 @@ export function parseContactListQuery(input: SearchParamsInput): ContactListQuer
     types: validValues(valuesOf(input, "type"), z.enum(CONTACT_TYPES)),
     stageIds: validValues(valuesOf(input, "stage"), uuidSchema),
     sourceIds: validValues(valuesOf(input, "source"), uuidSchema),
+    channels: validValues(valuesOf(input, "channel"), z.enum([...ACQUISITION_CHANNELS, CONTACT_CHANNEL_NONE])),
     tagIds: validValues(rawTags, uuidSchema),
     noTag: rawTags.includes(CONTACT_TAG_NONE),
     createdFrom,
@@ -147,6 +152,7 @@ export function serializeContactListQuery(query: ContactListQuery): URLSearchPar
   for (const type of query.types) params.append("type", type);
   for (const id of query.stageIds) params.append("stage", id);
   for (const id of query.sourceIds) params.append("source", id);
+  for (const channel of query.channels) params.append("channel", channel);
   for (const id of query.tagIds) params.append("tag", id);
   if (query.noTag) params.append("tag", CONTACT_TAG_NONE);
   if (query.createdFrom) params.set("from", query.createdFrom);
@@ -165,6 +171,7 @@ export function hasActiveContactFilters(filters: ContactFilters): boolean {
     filters.types.length > 0 ||
     filters.stageIds.length > 0 ||
     filters.sourceIds.length > 0 ||
+    filters.channels.length > 0 ||
     filters.tagIds.length > 0 ||
     filters.noTag ||
     filters.createdFrom !== null ||

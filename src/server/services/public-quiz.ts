@@ -7,6 +7,7 @@
 import { and, desc, eq, isNull, sql } from "drizzle-orm";
 
 import { contactTags, interactions, quizSubmissions, quizVersions, quizVisits, quizzes, tags } from "@/db/schema";
+import { normalizeCampaign, resolveChannel } from "@/lib/channel";
 import { db } from "@/lib/db";
 import { log } from "@/lib/logger";
 import {
@@ -35,6 +36,7 @@ import {
 import { parseStoredQuizContent, type QuizContent, type QuizProfile } from "@/server/schemas/quiz-content";
 import { type BrandProfileView, loadBrandProfile } from "@/server/services/brand-profile";
 import { type ContactWriteContext, type DbTransaction, upsertContactInTx } from "@/server/services/contacts";
+import { getOwnHosts } from "@/server/services/own-hosts";
 
 /** Quiz publié résolu depuis son adresse : version servie = la plus récente. */
 export type PublishedQuiz = {
@@ -314,6 +316,28 @@ async function writeCaptureInTx(
   // Mode de calcul de CETTE version : en mode « ranges », le score remplace les points par profil (jeu inactif, ADR 006 §7)
   const isRanges = version.content.scoring.mode === "ranges";
 
+  // Trafic du passage : colonnes figées de la participation, à défaut événement de secours (`complete`)
+  const utm = {
+    source: submission.utmSource ?? fallbackTraffic?.utm?.source ?? null,
+    medium: submission.utmMedium ?? fallbackTraffic?.utm?.medium ?? null,
+    campaign: submission.utmCampaign ?? fallbackTraffic?.utm?.campaign ?? null,
+    term: submission.utmTerm ?? fallbackTraffic?.utm?.term ?? null,
+    content: submission.utmContent ?? fallbackTraffic?.utm?.content ?? null,
+  };
+  const hasUtm = Object.values(utm).some((value) => value !== null);
+  const referrerHost = submission.referrerHost ?? referrerHostOf(fallbackTraffic?.referrer);
+
+  // Canal du passage (ADR 007 §3) : calculé UNE fois, avant l'upsert. Il n'est écrit sur le contact qu'à sa création ;
+  // pour un contact existant il ne sert qu'à l'Activité (le nouveau passage reste lisible dans le fil).
+  const resolution = resolveChannel({
+    utmSource: utm.source,
+    utmMedium: utm.medium,
+    referrerHost,
+    heardFrom: data.heardFrom,
+    ownHosts: getOwnHosts(),
+  });
+  const campaign = normalizeCampaign(utm.campaign);
+
   // C1. Contact : nouveau -> Prospect, première Étape, Origine du quiz ; existant -> champs vides complétés seulement
   const upsert = await upsertContactInTx(
     tx,
@@ -328,6 +352,7 @@ async function writeCaptureInTx(
       consentSource: data.consent ? consentSource : null,
     },
     { origin: "quiz", quizId: quiz.quizId },
+    { channel: resolution.channel, campaign, isDeclared: resolution.isDeclared },
   );
   if (!upsert.success) {
     log("error", "public_quiz.upsert_refused", {
@@ -367,16 +392,6 @@ async function writeCaptureInTx(
   }
 
   // C3 + C4. Activité : preuve du consentement, réponses et points reconstruits côté serveur
-  const utm = {
-    source: submission.utmSource ?? fallbackTraffic?.utm?.source ?? null,
-    medium: submission.utmMedium ?? fallbackTraffic?.utm?.medium ?? null,
-    campaign: submission.utmCampaign ?? fallbackTraffic?.utm?.campaign ?? null,
-    term: submission.utmTerm ?? fallbackTraffic?.utm?.term ?? null,
-    content: submission.utmContent ?? fallbackTraffic?.utm?.content ?? null,
-  };
-  const hasUtm = Object.values(utm).some((value) => value !== null);
-  const referrerHost = submission.referrerHost ?? referrerHostOf(fallbackTraffic?.referrer);
-
   await tx.insert(interactions).values({
     workspaceId: ctx.workspaceId,
     contactId,
@@ -402,6 +417,9 @@ async function writeCaptureInTx(
       heardFrom: data.heardFrom,
       utm: hasUtm ? utm : null,
       referrerHost,
+      channel: resolution.channel,
+      channelDeclared: resolution.isDeclared,
+      campaign,
       consent: {
         given: data.consent,
         at: data.consent ? capturedAt.toISOString() : null,

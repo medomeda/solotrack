@@ -1,5 +1,5 @@
-import { CONTACT_TYPE_LABELS } from "@/lib/labels";
-import type { ContactFilters } from "@/server/schemas/contact-filters";
+import { CONTACT_TYPE_LABELS, channelLabel } from "@/lib/labels";
+import { CONTACT_CHANNEL_NONE, type ContactFilters } from "@/server/schemas/contact-filters";
 import type { SourceOption, StageOption, TagOption } from "@/server/services/contact-types";
 
 export type SegmentCatalog = { stages: StageOption[]; tags: TagOption[]; sources: SourceOption[] };
@@ -22,6 +22,10 @@ export function describeSegmentFilters(filters: ContactFilters, catalog: Segment
     chips.push(`Type : ${filters.types.map((type) => CONTACT_TYPE_LABELS[type]).join(", ")}`);
   if (filters.stageIds.length > 0) chips.push(`Étape : ${namesOf(filters.stageIds, catalog.stages)}`);
   if (filters.sourceIds.length > 0) chips.push(`Origine : ${namesOf(filters.sourceIds, catalog.sources)}`);
+  if (filters.channels.length > 0)
+    chips.push(
+      `Canal : ${filters.channels.map((channel) => channelLabel(channel === CONTACT_CHANNEL_NONE ? null : channel)).join(", ")}`,
+    );
   if (filters.tagIds.length > 0 || filters.noTag) {
     const names = filters.tagIds.length > 0 ? [namesOf(filters.tagIds, catalog.tags)] : [];
     if (filters.noTag) names.push("Sans étiquette");

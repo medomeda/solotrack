@@ -70,6 +70,24 @@ export const PUBLIC_SESSION_ID_REGEX = "^[A-Za-z0-9_-]{16,64}$";
 // Paramètres UTM et hôte du référent : longueur bornée (filet de sécurité derrière Zod)
 export const TRAFFIC_FIELD_MAX_LENGTH = 100;
 
+// Canaux d'arrivée (ADR 007) : liste fermée, calculée par `resolveChannel` (`src/lib/channel.ts`), jamais saisie.
+// Valeurs stockées dans `contacts.acquisition_channel` (CHECK) ; « Non attribué » = NULL, jamais stocké.
+export const ACQUISITION_CHANNELS = [
+  "facebook",
+  "instagram",
+  "whatsapp",
+  "email",
+  "linkedin",
+  "youtube",
+  "tiktok",
+  "search",
+  "referral",
+  "website",
+  "other",
+  "direct",
+] as const;
+export type AcquisitionChannel = (typeof ACQUISITION_CHANNELS)[number];
+
 // Profil de marque : couleur principale parmi les 8 teintes de la palette (clés des jetons `--tag-<clé>-dot`,
 // voir src/lib/tag-palette.ts ; PRD Phase 2 §2.8 point 2)
 export const BRAND_COLORS = ["brique", "orange", "ocre", "olive", "menthe", "ardoise", "bleu", "prune"] as const;

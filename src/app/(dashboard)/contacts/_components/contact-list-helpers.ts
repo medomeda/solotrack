@@ -55,6 +55,7 @@ export function pickFilters(query: ContactListQuery): ContactFilters {
     types: query.types,
     stageIds: query.stageIds,
     sourceIds: query.sourceIds,
+    channels: query.channels,
     tagIds: query.tagIds,
     noTag: query.noTag,
     createdFrom: query.createdFrom,

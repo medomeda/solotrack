@@ -140,7 +140,25 @@ describe("Activité quiz_completed (épic 2.1)", () => {
       score: null,
       extraFields: [],
       captureMoment: null,
+      // Activité antérieure à 2.5 : canal relu depuis utm.source, sans « déclaré »
+      channel: { channel: "facebook", isDeclared: false, campaign: null },
     });
+  });
+
+  it("canal du passage : stocké en priorité, relu sinon, « déclaré » et campagne conservés", () => {
+    expect(readQuizDetails({ ...metadata, channel: "instagram", channelDeclared: true })?.channel).toEqual({
+      channel: "instagram",
+      isDeclared: true,
+      campaign: null,
+    });
+    expect(readQuizDetails({ ...metadata, channel: "whatsapp", utm: { campaign: "Lancement Juin" } })?.channel).toEqual(
+      {
+        channel: "whatsapp",
+        isDeclared: false,
+        campaign: "lancement-juin",
+      },
+    );
+    expect(readQuizDetails({ answers: metadata.answers })?.channel.channel).toBe("direct");
   });
 
   it("Activité enrichie (ADR 005) : points par profil, champs complémentaires, moment de la capture", () => {
@@ -224,6 +242,7 @@ describe("Activité quiz_completed (épic 2.1)", () => {
       score: null,
       extraFields: [],
       captureMoment: null,
+      channel: { channel: "direct", isDeclared: false, campaign: null },
     });
     expect(
       readQuizDetails({

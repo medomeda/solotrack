@@ -139,7 +139,19 @@ export async function insertTestContact(
     stageId?: string | null;
     createdAt?: Date;
     /** Champs supplémentaires (nom, type, origine…). */
-    values?: Partial<Pick<typeof contacts.$inferInsert, "firstName" | "lastName" | "phone" | "type" | "sourceId">>;
+    values?: Partial<
+      Pick<
+        typeof contacts.$inferInsert,
+        | "firstName"
+        | "lastName"
+        | "phone"
+        | "type"
+        | "sourceId"
+        | "acquisitionChannel"
+        | "acquisitionCampaign"
+        | "isAcquisitionDeclared"
+      >
+    >;
   } = {},
 ): Promise<{ id: string; email: string }> {
   const email = opts.email ?? `c-${uniqueSuffix()}@test.invalid`;

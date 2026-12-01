@@ -6,9 +6,14 @@ import { RotateCcw, Search, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { CONTACT_TYPES } from "@/db/constants";
-import { CONTACT_TYPE_LABELS } from "@/lib/labels";
-import { CONTACT_TAG_NONE, type ContactListQuery, hasActiveContactFilters } from "@/server/schemas/contact-filters";
+import { ACQUISITION_CHANNELS, CONTACT_TYPES } from "@/db/constants";
+import { CHANNEL_LABELS, CONTACT_TYPE_LABELS, UNATTRIBUTED_CHANNEL_LABEL } from "@/lib/labels";
+import {
+  CONTACT_CHANNEL_NONE,
+  CONTACT_TAG_NONE,
+  type ContactListQuery,
+  hasActiveContactFilters,
+} from "@/server/schemas/contact-filters";
 import type { SegmentSummary } from "@/server/schemas/segments";
 import type { SourceOption, StageOption, TagOption } from "@/server/services/contact-types";
 
@@ -77,6 +82,14 @@ export function ContactsToolbar({
   const sourceOptions = useMemo<FacetOption[]>(
     () => sources.map((source) => ({ value: source.id, label: source.name })),
     [sources],
+  );
+  // « Non attribué » en tête : contacts sans canal (importés, saisis à la main, ou antérieurs à l'attribution)
+  const channelOptions = useMemo<FacetOption[]>(
+    () => [
+      { value: CONTACT_CHANNEL_NONE, label: UNATTRIBUTED_CHANNEL_LABEL },
+      ...ACQUISITION_CHANNELS.map((channel) => ({ value: channel, label: CHANNEL_LABELS[channel] })),
+    ],
+    [],
   );
   const tagOptions = useMemo<FacetOption[]>(
     () => [
@@ -147,6 +160,13 @@ export function ContactsToolbar({
         selected={query.sourceIds}
         emptyMessage="Aucune origine pour le moment."
         onChange={(values) => apply({ sourceIds: values })}
+      />
+      <FacetFilter
+        label="Canal"
+        options={channelOptions}
+        selected={query.channels}
+        emptyMessage="Aucun canal."
+        onChange={(values) => apply({ channels: values as ContactListQuery["channels"] })}
       />
       <FacetFilter
         label="Étiquette"

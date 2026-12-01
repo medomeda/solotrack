@@ -1,8 +1,8 @@
-import { and, asc, desc, eq, exists, inArray, notExists, or, type SQL, sql } from "drizzle-orm";
+import { and, asc, desc, eq, exists, inArray, isNull, notExists, or, type SQL, sql } from "drizzle-orm";
 
 import { contacts, contactTags } from "@/db/schema";
 import { db } from "@/lib/db";
-import type { ContactFilters, ContactListQuery } from "@/server/schemas/contact-filters";
+import { CONTACT_CHANNEL_NONE, type ContactFilters, type ContactListQuery } from "@/server/schemas/contact-filters";
 import type { WorkspaceContext } from "@/server/services/workspace-context";
 
 /** Nombre maximal de mots pris en compte dans une recherche. */
@@ -74,6 +74,17 @@ export function buildContactFilterCondition(ctx: WorkspaceContext, filters: Cont
   if (filters.types.length > 0) conditions.push(inArray(contacts.type, filters.types));
   if (filters.stageIds.length > 0) conditions.push(inArray(contacts.pipelineStageId, filters.stageIds));
   if (filters.sourceIds.length > 0) conditions.push(inArray(contacts.sourceId, filters.sourceIds));
+
+  // Canal : OU entre valeurs ; « none » = canal NULL (Non attribué). Index (workspace_id, acquisition_channel, created_at).
+  if (filters.channels.length > 0) {
+    const codes = filters.channels.filter((channel) => channel !== CONTACT_CHANNEL_NONE);
+    conditions.push(
+      or(
+        codes.length > 0 ? inArray(contacts.acquisitionChannel, codes) : undefined,
+        filters.channels.includes(CONTACT_CHANNEL_NONE) ? isNull(contacts.acquisitionChannel) : undefined,
+      ),
+    );
+  }
 
   const linkedTo = (tagIds: string[]) =>
     db

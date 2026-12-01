@@ -29,6 +29,13 @@
       "when": 1795973145141,
       "tag": "0003_quiz_capture",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796050873171,
+      "tag": "0004_attribution_canaux",
+      "breakpoints": true
     }
   ]
 }

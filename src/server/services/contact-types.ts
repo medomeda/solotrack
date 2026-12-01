@@ -1,4 +1,4 @@
-import type { ContactType } from "@/db/constants";
+import type { AcquisitionChannel, ContactType } from "@/db/constants";
 
 /**
  * Formes de données échangées entre les services, les Server Actions et les écrans du domaine « contacts ».
@@ -78,6 +78,8 @@ export type ContactDetail = {
   tags: TagOption[];
   createdAt: Date;
   updatedAt: Date;
+  /** Premier canal (ADR 007), lecture seule, figé à la création par une capture ; null = « Non attribué ». */
+  acquisition: { channel: AcquisitionChannel; campaign: string | null; isDeclared: boolean } | null;
 };
 
 /** Activité du fil d'un contact. `type` reste un texte : un type inconnu (futur module) doit dégrader proprement à l'affichage. */

@@ -4,6 +4,7 @@ import { type ReactNode, useState } from "react";
 
 import { ChevronDown } from "lucide-react";
 
+import { describeAcquisition } from "@/lib/labels";
 import { cn } from "@/lib/utils";
 
 import type { QuizActivityDetails } from "./activity-helpers";
@@ -18,13 +19,10 @@ type QuizActivityDetailsPanelProps = { activityId: string; details: QuizActivity
 export function QuizActivityDetailsPanel({ activityId, details }: QuizActivityDetailsPanelProps) {
   const [isExpanded, setIsExpanded] = useState(false);
   const panelId = `quiz-details-${activityId}`;
-  const hasTraffic = details.utm.length > 0 || details.referrerHost !== null;
   const count = details.answers.length;
   const hasScores = details.profileScores.length > 0;
   const hasScore = details.score !== null;
   const hasExtras = details.extraFields.length > 0;
-  const hasContext =
-    details.heardFrom !== null || details.captureMoment !== null || hasTraffic || details.hasConsent !== null;
 
   return (
     <div className="mt-1.5">
@@ -91,24 +89,23 @@ export function QuizActivityDetailsPanel({ activityId, details }: QuizActivityDe
             </DetailGroup>
           ) : null}
 
-          {hasContext ? (
-            <dl
-              className={cn(
-                "grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1",
-                (count > 0 || hasScores || hasScore || hasExtras) && "border-t pt-2.5",
-              )}
-            >
-              {details.captureMoment ? <DetailRow term="Coordonnées laissées" value={details.captureMoment} /> : null}
-              {details.heardFrom ? <DetailRow term="Connu par" value={details.heardFrom} /> : null}
-              {details.utm.map((entry) => (
-                <DetailRow key={entry.label} term={`UTM ${entry.label.toLowerCase()}`} value={entry.value} />
-              ))}
-              {details.referrerHost ? <DetailRow term="Site référent" value={details.referrerHost} /> : null}
-              {details.hasConsent !== null ? (
-                <DetailRow term="Consentement marketing" value={details.hasConsent ? "Donné" : "Non donné"} />
-              ) : null}
-            </dl>
-          ) : null}
+          <dl
+            className={cn(
+              "grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1",
+              (count > 0 || hasScores || hasScore || hasExtras) && "border-t pt-2.5",
+            )}
+          >
+            {details.captureMoment ? <DetailRow term="Coordonnées laissées" value={details.captureMoment} /> : null}
+            <DetailRow term="Canal" value={describeAcquisition(details.channel)} />
+            {details.heardFrom ? <DetailRow term="Connu par" value={details.heardFrom} /> : null}
+            {details.utm.map((entry) => (
+              <DetailRow key={entry.label} term={`UTM ${entry.label.toLowerCase()}`} value={entry.value} />
+            ))}
+            {details.referrerHost ? <DetailRow term="Site référent" value={details.referrerHost} /> : null}
+            {details.hasConsent !== null ? (
+              <DetailRow term="Consentement marketing" value={details.hasConsent ? "Donné" : "Non donné"} />
+            ) : null}
+          </dl>
         </div>
       ) : null}
     </div>

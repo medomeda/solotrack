@@ -453,7 +453,9 @@ test.describe
         await expect(feed.getByText(quiz.questions[1]?.answers.a ?? "")).toBeVisible();
         await expect(feed.getByText("Connu par")).toBeVisible();
         await expect(feed.getByText("Instagram")).toBeVisible();
-        await expect(feed.getByText("facebook")).toBeVisible();
+        await expect(feed.getByText("facebook", { exact: true })).toBeVisible();
+        // Épic 2.5 : canal de ce passage dans le détail
+        await expect(feed.getByText("Facebook · campagne rentree")).toBeVisible();
         // Refonte du 2026-11-29 : points par profil, champs complémentaires, moment de la capture
         await expect(feed.getByText("Points par profil")).toBeVisible();
         await expect(feed.getByText("2 points")).toBeVisible();

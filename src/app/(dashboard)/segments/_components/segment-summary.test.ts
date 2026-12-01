@@ -33,6 +33,11 @@ describe("describeSegmentFilters", () => {
     ]);
   });
 
+  it("décrit les canaux, « Non attribué » compris", () => {
+    const filters = contactFiltersSchema.parse({ channels: ["instagram", "none", "email"] });
+    expect(describeSegmentFilters(filters, catalog)).toEqual(["Canal : Instagram, Non attribué, E-mail"]);
+  });
+
   it("dates fixes et élément supprimé", () => {
     const filters = contactFiltersSchema.parse({ createdFrom: "2026-01-05", sourceIds: [ID_1] });
     expect(describeSegmentFilters(filters, catalog)).toEqual([

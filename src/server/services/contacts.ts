@@ -1,7 +1,8 @@
 import { and, asc, count, desc, eq, inArray, ne } from "drizzle-orm";
 
-import { CONTACT_TYPES, type ContactType } from "@/db/constants";
+import { type AcquisitionChannel, CONTACT_TYPES, type ContactType } from "@/db/constants";
 import { contacts, contactTags, interactions, pipelineStages, sources, tags } from "@/db/schema";
+import { normalizeCampaign, toAcquisitionChannel } from "@/lib/channel";
 import { db } from "@/lib/db";
 import { isUniqueViolation } from "@/lib/db-errors";
 import { log } from "@/lib/logger";
@@ -200,6 +201,9 @@ export async function getContact(ctx: WorkspaceContext, id: string): Promise<Con
       stageName: pipelineStages.name,
       createdAt: contacts.createdAt,
       updatedAt: contacts.updatedAt,
+      acquisitionChannel: contacts.acquisitionChannel,
+      acquisitionCampaign: contacts.acquisitionCampaign,
+      isAcquisitionDeclared: contacts.isAcquisitionDeclared,
     })
     .from(contacts)
     .leftJoin(
@@ -211,7 +215,14 @@ export async function getContact(ctx: WorkspaceContext, id: string): Promise<Con
     .limit(1);
   if (!row) return null;
 
-  return { ...row, type: toContactType(row.type), tags: await listContactTags(ctx, id) };
+  const { acquisitionChannel, acquisitionCampaign, isAcquisitionDeclared, ...detail } = row;
+  const channel = toAcquisitionChannel(acquisitionChannel);
+  return {
+    ...detail,
+    type: toContactType(row.type),
+    acquisition: channel ? { channel, campaign: acquisitionCampaign, isDeclared: isAcquisitionDeclared } : null,
+    tags: await listContactTags(ctx, id),
+  };
 }
 
 /* -------------------------------------------------------------------------- */
@@ -526,6 +537,12 @@ export type ContactWriteContext = { workspaceId: string; userId: string | null }
 /** Origine tracée dans `contact_created.metadata` à la création. */
 export type ContactCreatedOrigin = { origin: "api" } | { origin: "quiz"; quizId: string };
 
+/**
+ * Premier contact (ADR 007) : canal du passage qui CRÉE le contact. Réservé aux modules de capture côté serveur
+ * (jamais dans `ContactApiData` : `POST /api/contacts` et l'import ne peuvent pas le fournir). Lu seulement à la création.
+ */
+export type ContactAcquisition = { channel: AcquisitionChannel; campaign: string | null; isDeclared: boolean };
+
 /** Transaction Drizzle (argument du rappel de `db.transaction`). */
 export type DbTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -599,6 +616,7 @@ export async function upsertContactInTx(
   ctx: ContactWriteContext,
   data: ContactApiData,
   origin: ContactCreatedOrigin = { origin: "api" },
+  acquisition?: ContactAcquisition,
 ): Promise<UpsertResult> {
   if (data.sourceId) {
     const [source] = await tx
@@ -647,6 +665,10 @@ export async function upsertContactInTx(
       pipelineStageId: stageId,
       consentAt: data.consentAt ?? null,
       consentSource: data.consentSource,
+      // Canal figé à la création seulement : `enrichContactInTx` ne le touche jamais, le premier gagne
+      acquisitionChannel: acquisition?.channel ?? null,
+      acquisitionCampaign: acquisition ? normalizeCampaign(acquisition.campaign) : null,
+      isAcquisitionDeclared: acquisition?.isDeclared ?? false,
     })
     .onConflictDoNothing({ target: [contacts.workspaceId, contacts.email] })
     .returning({ id: contacts.id });

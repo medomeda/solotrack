@@ -24,6 +24,10 @@ export type SeedContact = {
   tags?: string[];
   /** Nombre de jours avant maintenant. */
   daysAgo?: number;
+  /** Premier canal figé (ADR 007) ; absent = « Non attribué ». */
+  channel?: string;
+  campaign?: string;
+  isDeclared?: boolean;
 };
 
 export async function withPool<T>(run: (pool: Pool) => Promise<T>): Promise<T> {
@@ -80,12 +84,14 @@ export async function seedContacts(email: string, contacts: SeedContact[]): Prom
     const ids: string[] = [];
     for (const contact of contacts) {
       const { rows } = await pool.query<{ id: string }>(
-        `INSERT INTO contacts (workspace_id, email, first_name, last_name, type, source_id, pipeline_stage_id, created_at)
+        `INSERT INTO contacts (workspace_id, email, first_name, last_name, type, source_id, pipeline_stage_id, created_at,
+                               acquisition_channel, acquisition_campaign, is_acquisition_declared)
          VALUES (
            $1, $2, $3, $4, $5,
            (SELECT id FROM sources WHERE workspace_id = $1 AND name = $6),
            (SELECT id FROM pipeline_stages WHERE workspace_id = $1 AND name = $7),
-           now() - ($8::int * interval '1 day')
+           now() - ($8::int * interval '1 day'),
+           $9, $10, $11
          ) RETURNING id`,
         [
           ws,
@@ -96,6 +102,9 @@ export async function seedContacts(email: string, contacts: SeedContact[]): Prom
           contact.source ?? "Saisie manuelle",
           contact.stage ?? null,
           contact.daysAgo ?? 0,
+          contact.channel ?? null,
+          contact.campaign ?? null,
+          contact.isDeclared ?? false,
         ],
       );
       const id = rows[0]?.id;

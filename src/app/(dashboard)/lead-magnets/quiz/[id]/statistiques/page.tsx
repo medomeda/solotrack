@@ -114,7 +114,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
             </Panel>
             <Panel
               title="Origine du trafic"
-              description="Source UTM du lien, à défaut site d'origine, à défaut « Lien direct »"
+              description="Canal d'arrivée : lien tracké (UTM), à défaut site d'origine, à défaut « Lien direct »"
             >
               {stats.traffic.length === 0 ? (
                 <p className="text-muted-foreground text-sm">Aucune visite pour le moment.</p>
@@ -122,7 +122,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
                 <ShareBars
                   label="Visites par origine"
                   rows={stats.traffic.map((row) => ({
-                    key: row.label,
+                    key: row.channel,
                     label: row.label,
                     value: row.visits,
                     detail: describeTrafficRow(row),

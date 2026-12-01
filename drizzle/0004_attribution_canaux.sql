@@ -1,0 +1,6 @@
+ALTER TABLE "contacts" ADD COLUMN "acquisition_channel" text;--> statement-breakpoint
+ALTER TABLE "contacts" ADD COLUMN "acquisition_campaign" text;--> statement-breakpoint
+ALTER TABLE "contacts" ADD COLUMN "is_acquisition_declared" boolean DEFAULT false NOT NULL;--> statement-breakpoint
+CREATE INDEX "contacts_workspace_channel_created_at_idx" ON "contacts" USING btree ("workspace_id","acquisition_channel","created_at");--> statement-breakpoint
+ALTER TABLE "contacts" ADD CONSTRAINT "contacts_acquisition_channel_ck" CHECK ("contacts"."acquisition_channel" is null or "contacts"."acquisition_channel" in ('facebook', 'instagram', 'whatsapp', 'email', 'linkedin', 'youtube', 'tiktok', 'search', 'referral', 'website', 'other', 'direct'));--> statement-breakpoint
+ALTER TABLE "contacts" ADD CONSTRAINT "contacts_acquisition_detail_ck" CHECK (("contacts"."acquisition_channel" is not null or ("contacts"."acquisition_campaign" is null and not "contacts"."is_acquisition_declared")) and ("contacts"."acquisition_campaign" is null or char_length("contacts"."acquisition_campaign") between 1 and 100));

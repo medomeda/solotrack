@@ -1,16 +1,16 @@
-import { and, count, desc, eq, gte, isNotNull, lte, type SQL, sql } from "drizzle-orm";
+import { and, count, desc, eq, gte, isNotNull, lte, type SQL } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 
+import type { AcquisitionChannel } from "@/db/constants";
 import { quizSubmissions, quizVersions, quizVisits, quizzes } from "@/db/schema";
 import { db } from "@/lib/db";
+import { CHANNEL_LABELS } from "@/lib/labels";
 import { log } from "@/lib/logger";
 import { fail, ok, type Result } from "@/lib/result";
 import { parseStoredQuizContent } from "@/server/schemas/quiz-content";
 import type { QuizStatsQuery } from "@/server/schemas/quizzes";
+import { countTrafficByChannel } from "@/server/services/traffic-channels";
 import type { WorkspaceContext } from "@/server/services/workspace-context";
-
-/** Libellé d'une origine de trafic sans UTM ni référent. */
-export const DIRECT_TRAFFIC_LABEL = "Lien direct";
 
 export type QuizStats = {
   /** Période effective ; `from` nul = depuis toujours (quiz jamais publié). */
@@ -27,8 +27,8 @@ export type QuizStats = {
   captureRate: number;
   /** Répartition des terminés par profil. */
   byProfile: { profileId: string; name: string; count: number; share: number }[];
-  /** Source UTM, à défaut hôte du référent, à défaut « Lien direct » ; trié par visites, terminés puis capturés. */
-  traffic: { label: string; visits: number; completions: number; captures: number }[];
+  /** Origine du trafic par canal observé (ADR 007, mêmes canaux que la page Attribution) ; trié par visites, terminés, capturés puis libellé. */
+  traffic: { channel: AcquisitionChannel; label: string; visits: number; completions: number; captures: number }[];
 };
 
 /** `to` absent : aucune borne haute (l'horloge de la base peut devancer celle du serveur de quelques ms). */
@@ -69,23 +69,7 @@ export async function getQuizStats(ctx: WorkspaceContext, query: QuizStatsQuery)
       isNotNull(quizSubmissions.capturedAt),
       between(quizSubmissions.capturedAt, from, to),
     );
-    // Libellé constant en littéral : une expression paramétrée ($1 dans le select, $2 dans le group by) ne serait
-    // pas reconnue comme identique par PostgreSQL
-    const direct = sql.raw(`'${DIRECT_TRAFFIC_LABEL}'`);
-    const visitOrigin = sql<string>`coalesce(${quizVisits.utmSource}, ${quizVisits.referrerHost}, ${direct})`;
-    const submissionOrigin = sql<string>`coalesce(${quizSubmissions.utmSource}, ${quizSubmissions.referrerHost}, ${direct})`;
-
-    const [
-      [visits],
-      [starts],
-      [completions],
-      [captures],
-      profileRows,
-      visitTraffic,
-      completionTraffic,
-      captureTraffic,
-      versions,
-    ] = await Promise.all([
+    const [[visits], [starts], [completions], [captures], profileRows, trafficByChannel, versions] = await Promise.all([
       db.select({ total: count() }).from(quizVisits).where(visitScope),
       db
         .select({ total: count() })
@@ -104,17 +88,11 @@ export async function getQuizStats(ctx: WorkspaceContext, query: QuizStatsQuery)
         .from(quizSubmissions)
         .where(completedScope)
         .groupBy(quizSubmissions.profileId),
-      db.select({ label: visitOrigin, total: count() }).from(quizVisits).where(visitScope).groupBy(visitOrigin),
-      db
-        .select({ label: submissionOrigin, total: count() })
-        .from(quizSubmissions)
-        .where(completedScope)
-        .groupBy(submissionOrigin),
-      db
-        .select({ label: submissionOrigin, total: count() })
-        .from(quizSubmissions)
-        .where(capturedScope)
-        .groupBy(submissionOrigin),
+      countTrafficByChannel({
+        workspaceId: ctx.workspaceId,
+        quizId: quiz.id,
+        range: (column) => between(column, from, to),
+      }),
       db
         .select({ content: quizVersions.content })
         .from(quizVersions)
@@ -143,17 +121,6 @@ export async function getQuizStats(ctx: WorkspaceContext, query: QuizStatsQuery)
       }))
       .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, "fr"));
 
-    type TrafficRow = QuizStats["traffic"][number];
-    const traffic = new Map<string, TrafficRow>();
-    const entryOf = (label: string): TrafficRow => {
-      const entry = traffic.get(label) ?? { label, visits: 0, completions: 0, captures: 0 };
-      traffic.set(label, entry);
-      return entry;
-    };
-    for (const row of visitTraffic) entryOf(row.label).visits = row.total;
-    for (const row of completionTraffic) entryOf(row.label).completions = row.total;
-    for (const row of captureTraffic) entryOf(row.label).captures = row.total;
-
     return ok({
       period: { from, to: to ?? new Date() },
       visits: visits?.total ?? 0,
@@ -163,13 +130,21 @@ export async function getQuizStats(ctx: WorkspaceContext, query: QuizStatsQuery)
       captures: captureCount,
       captureRate: completionCount > 0 ? captureCount / completionCount : 0,
       byProfile,
-      traffic: [...traffic.values()].sort(
-        (a, b) =>
-          b.visits - a.visits ||
-          b.completions - a.completions ||
-          b.captures - a.captures ||
-          a.label.localeCompare(b.label, "fr"),
-      ),
+      traffic: [...trafficByChannel]
+        .map(([channel, funnel]) => ({
+          channel,
+          label: CHANNEL_LABELS[channel],
+          visits: funnel.visits,
+          completions: funnel.completions,
+          captures: funnel.captures,
+        }))
+        .sort(
+          (a, b) =>
+            b.visits - a.visits ||
+            b.completions - a.completions ||
+            b.captures - a.captures ||
+            a.label.localeCompare(b.label, "fr"),
+        ),
     });
   } catch (e) {
     log("error", "quiz.stats_failed", {

@@ -13,7 +13,7 @@ import {
   resolvePublishedQuiz,
   startQuizSubmission,
 } from "@/server/services/public-quiz";
-import { DIRECT_TRAFFIC_LABEL, getQuizStats } from "@/server/services/quiz-stats";
+import { getQuizStats } from "@/server/services/quiz-stats";
 import { createQuiz, publishQuiz, updateQuizDraft } from "@/server/services/quizzes";
 import { cleanup, createTestWorkspace, type TestWorkspace, uniqueSuffix } from "@/test/helpers";
 import {
@@ -132,9 +132,9 @@ describe("getQuizStats", () => {
       ]),
     );
     expect(result.data.traffic).toEqual([
-      { label: DIRECT_TRAFFIC_LABEL, visits: 2, completions: 0, captures: 0 },
-      { label: "facebook", visits: 1, completions: 1, captures: 1 },
-      { label: "www.instagram.com", visits: 1, completions: 1, captures: 1 },
+      { channel: "direct", label: "Lien direct", visits: 2, completions: 0, captures: 0 },
+      { channel: "facebook", label: "Facebook", visits: 1, completions: 1, captures: 1 },
+      { channel: "instagram", label: "Instagram", visits: 1, completions: 1, captures: 1 },
     ]);
   });
 
@@ -169,8 +169,8 @@ describe("getQuizStats", () => {
     expect(result.data.captureRate).toBeCloseTo(2 / 3);
     expect(result.data.byProfile).toEqual([{ profileId: fixture.profileA, name: "Bâtisseuse", count: 3, share: 1 }]);
     expect(result.data.traffic).toEqual([
-      { label: "facebook", visits: 2, completions: 2, captures: 1 },
-      { label: DIRECT_TRAFFIC_LABEL, visits: 1, completions: 1, captures: 1 },
+      { channel: "facebook", label: "Facebook", visits: 2, completions: 2, captures: 1 },
+      { channel: "direct", label: "Lien direct", visits: 1, completions: 1, captures: 1 },
     ]);
 
     // Période des capturés sur `captured_at` : une borne haute avant les captures les exclut, pas les terminés

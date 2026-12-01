@@ -3,6 +3,7 @@
 **Statut :** rédigé le 28/11/2026 (démarrage anticipé de la Phase 2, voir `docs/JOURNAL.md` du 28/11/2026). Seul l'épic 2.1 est détaillé.
 **Révisé le 29/11/2026** : refonte de l'épic 2.1 demandée par l'utilisateur (profils avant les questions, points par profil, contenu du résultat, moment de la capture, champs de capture ; Journal du 29/11/2026, `docs/adr/005-quiz-profils-et-capture.md`). Les passages modifiés portent la mention **(révisé le 29/11/2026)** ; l'ancien texte est rappelé quand une règle change.
 **Révisé le 30/11/2026** : second mode de calcul « par plage de score », au choix du coach par quiz (demande de l'utilisateur, Journal du 30/11/2026, `docs/adr/006-quiz-mode-plages-de-score.md` ; revient sur l'exclusion du mode « plages » du 29/11/2026). Passages modifiés : mention **(révisé le 30/11/2026)**.
+**Révisé le 30/11/2026** (ordre des épics) : l'épic 2.2 est mis de côté, l'épic 2.5 Attribution est détaillé au §3 (Journal du 30/11/2026). Les recommandations du §3 sont **à valider par l'utilisateur** (§3.9).
 **Documents liés :** `docs/PRD.md` (§3 contact colonne vertébrale, §4 principe 70/30, §6 contrats, §7 vocabulaire), `docs/ROADMAP.md`, backlog dans `docs/TASKS.md`. Spécification technique à produire par l'agent `architect` : `docs/phases/phase-2-spec-technique.md`.
 **Références (non normatives) :** l'aperçu à données fictives `src/app/apercu/lead-magnets/quiz/` (constructeur : Questions, Résultats, Capture, Publication, puis Statistiques) et **Leadora**, SaaS de quiz abouti de l'utilisateur (projet séparé, consulté en lecture seule), dont on reprend la publication versionnée, les contrôles avant publication, le calcul du résultat, l'expérience de la répondante, les statistiques et la gestion des quiz. En cas d'écart, **ce document fait foi** (voir §2.7).
 
@@ -15,10 +16,12 @@ Faire entrer de nouveaux contacts qualifiés dans le CRM sans outil tiers : chaq
 | Épic | Objectif | Détail |
 |---|---|---|
 | 2.1 Quiz | Recréer le quiz « Talent Impact » de Medo dans un constructeur, le publier par lien public, et faire arriver chaque répondante dans le CRM avec son profil en Étiquette | **Détaillé ci-dessous** |
-| 2.2 Formulaire d'opt-in | Capture rapide (quelques champs, sans profil), même contrat d'écriture et même page publique que le quiz | Plus tard |
-| 2.3 Challenge multi-jours | Inscription à une séquence de contenus sur plusieurs jours avant l'offre | Plus tard (dépend de l'envoi d'e-mails, Phase 3) |
+| 2.5 Attribution (UTM) | Tableau qui relie chaque contact à son canal d'arrivée, à partir des UTM, du référent et de la réponse « Comment nous avez-vous connu ? » collectés dès 2.1 | **Détaillé au §3** (prochain épic, décision du 30/11/2026) |
 | 2.4 Webinaire | Inscription, rappels et suivi de présence, en remplacement partiel de Systeme.io | Plus tard |
-| 2.5 Attribution (UTM) | Tableau qui relie chaque contact à son canal d'arrivée, à partir des UTM, du référent et de la réponse « Comment nous avez-vous connu ? » collectés dès 2.1 | Plus tard |
+| 2.3 Challenge multi-jours | Inscription à une séquence de contenus sur plusieurs jours avant l'offre | Plus tard (dépend de l'envoi d'e-mails, Phase 3) |
+| 2.2 Formulaire d'opt-in | Capture rapide (quelques champs, sans profil), même contrat d'écriture et même page publique que le quiz | **Mis de côté le 30/11/2026** (reporté, non annulé : à reprendre plus tard) |
+
+**Ordre d'exécution (révisé le 30/11/2026, Journal) :** 2.1 (livré, recette Medo en attente) → **2.5** → 2.4 → 2.3, avec **2.2 en attente**. L'ancien ordre était 2.1 → 2.2 → 2.5 → 2.4 → 2.3.
 
 **Objectif MVP de l'utilisateur :** un second module opérationnel (le quiz) branché sur le CRM livré en Phase 1. La Phase 2 démarre avant la validation formelle de la Phase 1 ; un défaut révélé par l'import réel des 5 000 contacts passe avant la suite (Journal du 28/11/2026).
 
@@ -196,6 +199,152 @@ Visites et démarrages sont **anonymes** : ni e-mail, ni nom, ni adresse IP en c
 3. **Écriture depuis la page publique** : aucun utilisateur connecté (recommandé : le service d'upsert reçoit, côté serveur, un contexte de workspace déduit du quiz publié, plutôt qu'un appel HTTP à `POST /api/contacts` avec clé d'API ; point ouvert du Journal du 22/10).
 4. **Texte du consentement** (recommandé : libellé par défaut qui ne promet pas l'envoi du résultat par e-mail, aucun envoi avant la Phase 3 ; modifiable par quiz, chaque modification crée une nouvelle version du texte).
 5. **Étape des nouveaux contacts** (recommandé : première Étape du workspace au MVP, plutôt qu'une Étape choisie par quiz).
+
+---
+
+## 3. Épic 2.5 — Attribution (UTM)
+
+**Statut : cadrage rédigé le 30/11/2026 par l'agent `product`, recommandations à valider par l'utilisateur (§3.9).** Taille estimée : **M** (le plus gros du travail est la page et la règle de canal ; la collecte existe déjà).
+
+### 3.1 Problème et objectif
+
+Medo partage son quiz sur Facebook, WhatsApp, par e-mail, mais ne sait pas quel canal lui amène des contacts, ni lesquels deviennent clients. Depuis 2.1, la plateforme **collecte déjà** tout ce qu'il faut (UTM, site référent, « Comment nous avez-vous connu ? ») mais ne l'affiche que par quiz et en valeurs brutes (`fb`, `Facebook`, `l.facebook.com` comptés séparément).
+
+**Objectif :** relier chaque contact à un **canal d'arrivée lisible** (Facebook, WhatsApp…), le garder sur sa fiche, et répondre en une page à « d'où viennent mes contacts, et lesquels deviennent clients ? ».
+
+**Vocabulaire (PRD §7 : aucun terme concurrent).** *Origine* reste ce qui existe (le module qui a créé le contact : « Quiz : Talent Impact », « Import manuel », « Saisie manuelle »). **Canal** est un terme **nouveau**, complémentaire : le chemin par lequel la personne est arrivée (Facebook, WhatsApp…). L'interface dit « Canal », « Campagne » (= `utm_campaign`), « Support » (= `utm_medium`, libellé de la maquette), « Lien tracké ». « Attribution » est le nom de la page (déjà dans la navigation). À ajouter au PRD §7 seulement sur demande explicite de l'utilisateur.
+
+### 3.2 Utilisateurs et parcours
+
+| Qui | Accès |
+|---|---|
+| Admin, éditeur | Lire la page Attribution, la fiche, le filtre ; générer des liens trackés |
+| Lecture seule | Tout lire (page, fiche, filtre) ; générer un lien (aucune écriture en base) |
+| Répondante | Aucun changement pour elle ; **aucun cookie ni identifiant persistant ajouté** |
+
+**A. Partager.** Le coach ouvre « Créer un lien tracké » (page Attribution), choisit un quiz publié, un canal et un nom de campagne, copie le lien. (Les liens par canal de l'étape Publication du quiz existent déjà ; ce générateur ajoute le nom de campagne libre.)
+**B. Arriver.** La répondante passe le quiz ; rien ne change pour elle.
+**C. Lire.** Le coach ouvre Attribution : un tableau « Du canal au client » pour la période choisie, puis le détail par campagne. Depuis une ligne, « Voir les contacts » ouvre la Liste filtrée sur ce canal.
+**D. Retrouver.** Sur la fiche, une ligne « Canal » (lecture seule) à côté de l'Origine ; dans le fil, le détail de « Quiz complété » montre le canal de **ce** passage.
+
+### 3.3 Règles métier
+
+**(a) Définition d'un canal — liste fermée, calculée, jamais saisie à la main**
+
+Canaux : **Facebook, Instagram, WhatsApp, E-mail, LinkedIn, YouTube, TikTok, Recherche** (Google, Bing…), **Recommandation** (bouche-à-oreille, parrainage), **Site web** (un autre site qui renvoie vers le lien), **Autre**, **Lien direct**, et **Non attribué** (contact créé hors capture : import, saisie manuelle).
+
+Règle de décision, **dans cet ordre, le premier qui s'applique gagne** (comme l'existant « UTM > référent > lien direct », complété par « connu par ») :
+
+| # | Donnée | Résultat |
+|---|---|---|
+| 1 | `utm_source` reconnu après normalisation | le canal correspondant |
+| 2 | `utm_source` présent mais inconnu | si `utm_medium` est reconnu (ex. `email`) : ce canal ; sinon **Autre** (la valeur brute reste visible en détail) |
+| 3 | Pas d'UTM : site référent reconnu (ex. `l.facebook.com`, `instagram.com`, `google.*`) | le canal correspondant ; hôte inconnu : **Site web** (hôte en détail) ; l'hôte de la plateforme elle-même est ignoré |
+| 4 | Ni UTM ni référent : réponse « Comment nous avez-vous connu ? » reconnue | le canal correspondant, **marqué « déclaré »** (c'est une déclaration, pas une mesure) |
+| 5 | Rien de tout cela | **Lien direct** |
+
+**Normalisation :** minuscules, sans accents ni espaces superflus ; alias courants (`fb`, `face`, `ig`, `insta`, `wa`, `whatsapp.com`, `mail`, `newsletter`, `google`, `linkedin.com`, `youtu.be`, `bouche à oreille`, `parrainage`…). Les choix de « connu par » sont libres (le coach les écrit) : ils sont reconnus par les **mêmes alias** ; non reconnu ou « Autre » = règle 5. La liste des alias est dans le code (modifiable par une évolution, pas par l'utilisateur au MVP). Le canal est **calculé** depuis les valeurs brutes déjà stockées : changer un alias corrige l'historique des passages.
+
+**(b) Unité d'attribution : les deux, avec un rôle chacune**
+
+| Unité | Rôle | Stockage |
+|---|---|---|
+| **Par passage** (visite, démarrage, participation) | Entonnoir « visites → démarrages → terminés → capturés » par canal et par campagne | Aucun : calculé à la lecture depuis `quiz_visits` et `quiz_submissions` |
+| **Par contact, premier contact** | « Nouveaux contacts » et « Clients » par canal ; filtre de la Liste ; ligne « Canal » de la fiche | Le **canal et la campagne du passage qui a créé le contact**, figés sur le contact (stockage : `architect`) |
+
+Le **dernier contact** (last touch) n'est pas stocké : chaque Activité `quiz_completed` porte le canal de son passage (§3.3 c), donc il se lira plus tard sans rien recalculer. Pas de multi-touch.
+
+**(c) Quand le canal est figé, et un contact qui repasse par un autre canal**
+
+- Le canal d'un contact est figé **à sa création** par une capture (même moment que son Origine). Un contact créé hors capture (import, saisie manuelle) n'a pas de canal : « Non attribué ».
+- Un contact **existant** qui repasse (même e-mail, autre canal) : son canal **n'est jamais modifié**, y compris s'il était « Non attribué » (un contact importé il y a deux ans n'est pas « arrivé par Facebook » : fausser la date de son premier contact serait un écrasement silencieux). Le nouveau passage est tracé par l'Activité `quiz_completed` existante, dont le `metadata` gagne le champ `channel` (et `campaign`) : **pas de nouveau type d'Activité**, le changement est visible et daté dans le fil.
+- Il compte dans l'entonnoir (terminés, capturés) du canal **du passage**, mais pas dans « Nouveaux contacts » (il n'est pas nouveau).
+- Aucune modification manuelle du canal au MVP.
+- **Contacts déjà capturés avant 2.5** : canal recalculé une fois, depuis le `metadata` de leur **plus ancienne** Activité `quiz_completed` (les valeurs y sont). Import et saisie manuelle : Non attribué. *(Précisé le 30/11/2026, ADR 007 : la reprise ne vise que les contacts **créés** par un quiz ; un contact importé qui a repassé par un quiz reste « Non attribué ».)*
+
+**(d) Ce que montre la page « Attribution »**
+
+- **Période** : le **sélecteur du tableau de bord réutilisé tel quel** (mêmes choix, même valeur par défaut, même fuseau Paris). Toute la page suit la période.
+- **Tableau « Du canal au client »** (une ligne par canal ayant au moins une donnée, trié par nouveaux contacts décroissants, barres comme la maquette) :
+
+| Colonne | Définition | Unité |
+|---|---|---|
+| Visites | Ouvertures de la page publique du quiz (une par session) | passage |
+| Démarrages | Participations ayant répondu à la première question | passage |
+| Terminés | Participations arrivées au résultat | passage |
+| Capturés | Participations ayant laissé un e-mail valide | passage |
+| Nouveaux contacts (barre) | Contacts **créés** dans la période dont le premier canal est celui-ci | contact |
+| Clients | Parmi ces nouveaux contacts, ceux dont le Type est aujourd'hui **Client ou Élève** | contact |
+| Conversion | Clients / Nouveaux contacts | contact |
+
+  *(Précisé le 30/11/2026, ADR 007 : les colonnes « passage » utilisent le canal **observé** (UTM, référent, lien direct), car « Comment nous avez-vous connu ? » n'existe que sur les participations capturées ; le canal « déclaré » ne porte que « Nouveaux contacts », le filtre et la fiche. Un `utm_medium` reconnu sans `utm_source` donne aussi son canal. « Élève » = Type `student`.)*
+  Les colonnes « passage » couvrent les quiz seulement (seul module de capture existant) ; « Nouveaux contacts » couvrira chaque futur module qui écrit via le contrat unique. Ligne « Total » en pied ; ligne « Non attribué » pour les contacts hors capture. Une infobulle explique la différence passage / contact (un même contact peut avoir plusieurs passages).
+- **Détail par campagne** : second tableau, mêmes colonnes, une ligne par couple (canal, campagne `utm_campaign`) ; les passages sans campagne sont regroupés en « Sans campagne ».
+- **Retirés de la maquette** : colonnes « Rendez-vous » et « rdv vers client » (Phase 4), bloc « Publications qui amènent le plus de contacts » (Phase 5), toutes données fictives. Remplacés par « Capture vers client » = Conversion ci-dessus.
+- **Filtre de la Liste des contacts** : « Canal » (choix multiple, y compris Non attribué), combinable avec Type, Origine, Étiquette, Étape ; enregistrable dans un Segment ; lien « Voir les contacts » depuis une ligne du tableau.
+- **Statistiques d'un quiz** : le bloc « Origine du trafic » utilise désormais les mêmes canaux (cohérence), au lieu de la source UTM brute.
+
+**(e) Liens trackés**
+
+- **Génération** : choix d'un quiz **publié**, d'un canal (préremplit source et support : facebook/social, instagram/social, whatsapp/messagerie, e-mail/email, linkedin/social, youtube/video, autre : saisie libre) et d'un nom de campagne ; l'URL est `…/q/<adresse>?utm_source=…&utm_medium=…&utm_campaign=…`. L'aperçu affiche « Canal reconnu : Facebook » avant copie. Aucun enregistrement en base, aucun raccourcisseur d'adresse.
+- **Nommage des campagnes** : saisie libre transformée en minuscules, sans accents, tirets à la place des espaces (« Reconversion octobre » → `reconversion-octobre`), 100 caractères au plus (limite déjà appliquée à la collecte). Par défaut, la campagne d'un lien de l'étape Publication reste l'adresse du quiz (existant).
+- Réutilise `quiz-builder.ts` (liens par canal) et la maquette `tracked-link-builder.tsx`.
+
+**Sécurité et vie privée.** Lecture seule : aucun nouveau chemin d'écriture ; `POST /api/contacts` et le service d'upsert gardent leur contrat (le canal est déduit côté serveur des données déjà reçues de la page publique, jamais envoyé par le navigateur sous forme de canal). Toute requête filtrée par `workspaceId`. Aucune donnée personnelle dans les agrégats. Pas de cookie, pas de suivi inter-sessions : un visiteur qui revient par un autre lien est un nouveau passage.
+
+### 3.4 Écrans
+
+1. **Attribution** (`/attribution`, remplace `/apercu/attribution` ; badge « aperçu » retiré de la navigation) : en-tête + sélecteur de période, tableau « Du canal au client », détail par campagne, « Créer un lien tracké ». Direction visuelle : la maquette validée. États : vide (« Aucune donnée sur cette période » avec renvoi vers la publication d'un quiz), chargement, erreur.
+2. **Fiche contact** : ligne « Canal » (avec « déclaré » le cas échéant et la campagne) ; fil : canal du passage dans le détail de « Quiz complété ».
+3. **Liste** : filtre « Canal ».
+
+### 3.5 Cas limites
+
+- `utm_source=Facebook `, `FB`, `fb.com` → tous Facebook ; `utm_source=n'importe-quoi` → Autre (valeur brute en détail), jamais une ligne par valeur inventée ; valeur trop longue ou contenant du HTML : déjà bornée et affichée comme texte.
+- WhatsApp et applications mobiles n'envoient souvent aucun référent : sans UTM, le passage tombe en « Lien direct » (c'est pourquoi les liens trackés et « connu par » existent). Dit dans l'infobulle.
+- Passage sans capture (« après le résultat, facultatif », rien laissé) : compté dans visites, démarrages, terminés ; pas de contact, pas dans Nouveaux contacts.
+- Quiz supprimé : ses visites et participations disparaissent des colonnes « passage » ; les contacts, leur canal et les Activités sont conservés (cohérent avec la règle de suppression de 2.1). Le total « passage » peut donc être inférieur à l'historique réel ; mentionné dans l'infobulle.
+- Période sans donnée ; contact dont le canal figé n'existe plus dans la liste de canaux (alias retiré) : affiché « Autre ».
+- Le canal figé d'un contact ne bouge pas si un alias change ; le canal de ses passages, calculé, oui. Écart accepté, signalé ici.
+- Taux au dénominateur nul : « — », jamais 0 % ni division par zéro.
+- Contacts d'un autre workspace : jamais visibles (tableau, filtre, comptes).
+
+### 3.6 Critères d'acceptation (épic 2.5)
+
+- [ ] `fb`, `Facebook`, ` FACEBOOK ` et le référent `l.facebook.com` donnent le canal Facebook ; une source inconnue donne Autre ; sans UTM ni référent, « connu par » reconnu donne le canal déclaré, sinon Lien direct ; la priorité UTM > référent > « connu par » > lien direct est testée
+- [ ] Un contact créé par un quiz porte, sur sa fiche, le canal et la campagne de ce passage ; un contact importé ou saisi à la main affiche « Non attribué »
+- [ ] Un contact existant qui repasse par un autre canal garde son canal d'origine ; le nouveau passage apparaît dans son fil avec son canal ; aucun doublon, aucun champ écrasé
+- [ ] Les contacts déjà capturés par un quiz avant 2.5 reçoivent leur canal depuis leur plus ancien passage ; aucun contact importé ne reçoit de canal
+- [ ] La page Attribution, pour la période choisie (sélecteur du tableau de bord), affiche par canal : visites, démarrages, terminés, capturés, nouveaux contacts, clients, conversion ; les totaux sont **cohérents avec les statistiques des quiz** sur la même période (testé sur un parcours connu)
+- [ ] Le détail par campagne regroupe les passages par (canal, campagne) et « Sans campagne » ; un taux à dénominateur nul affiche « — »
+- [ ] Le filtre « Canal » de la Liste est combinable avec les filtres existants et les Segments, et « Voir les contacts » ouvre la Liste filtrée sur le canal de la ligne
+- [ ] Le générateur de lien produit une URL valide avec UTM normalisés et affiche le canal reconnu ; le quiz doit être publié ; la campagne est normalisée (minuscules, sans accents, tirets, 100 caractères)
+- [ ] Le bloc « Origine du trafic » d'un quiz utilise les mêmes canaux que la page Attribution
+- [ ] Aucune donnée fictive, aucune colonne Rendez-vous, aucun bloc Publications ; la navigation ne porte plus le badge « aperçu » pour Attribution
+- [ ] Isolation : un membre du workspace A ne voit ni agrégat, ni contact, ni canal du workspace B ; viewer, éditeur et admin lisent la page
+- [ ] Aucun cookie ni identifiant persistant ajouté ; aucun nouveau chemin d'écriture dans le CRM ; interface entièrement en français, 360 px sans défilement horizontal de la page (le tableau défile dans son cadre)
+
+### 3.7 Hors périmètre du MVP (« plus tard »)
+
+- **Dernier contact / multi-touch**, parcours multi-passages d'un même contact (la donnée sera lisible dans les Activités)
+- Colonne **Rendez-vous** et taux capture → rendez-vous (Phase 4) ; bloc **Publications** et liens trackés de publications (Phase 5)
+- Revenus, coût par canal, retour sur investissement
+- Canaux ou alias **personnalisés** par le coach ; registre ou archivage de campagnes ; correction manuelle du canal d'un contact ; recalcul des canaux figés après changement d'alias
+- Raccourcisseur d'adresses, QR codes, export du tableau, graphique d'évolution dans le temps
+- Pixel, cookie ou suivi inter-sessions (RGPD)
+- Autres sources que le quiz dans les colonnes « passage » : formulaire d'opt-in (2.2, mis de côté), webinaire, challenge s'y brancheront par le même contrat
+
+### 3.8 Plus petit lot utile (MVP rapide)
+
+**Lot 1, indispensable :** règle de canal + canal figé à la création + reprise des contacts existants + fiche + page Attribution (tableau par canal, période) + filtre « Canal » de la Liste. **Lot 2, coupable sans regret, livré en dernier :** détail par campagne et générateur de lien (les liens par canal de l'étape Publication couvrent déjà le besoin de base). Les critères sur campagne et générateur sont cochés seulement si le lot 2 est livré.
+
+### 3.9 Points à faire valider par l'utilisateur
+
+1. **Canal = liste fermée calculée** (§3.3 a), avec « connu par » en dernier recours seulement et marqué « déclaré ».
+2. **Premier contact figé sur le contact**, passages calculés ; dernier contact et multi-touch plus tard (§3.3 b, c). Un contact existant n'est jamais rattaché à un nouveau canal, même « Non attribué ».
+3. **Contacts existants** : reprise des quiz déjà capturés depuis leurs Activités ; import et saisie manuelle restent « Non attribué ».
+4. **Colonnes** : sans Rendez-vous ni Publications ; « Clients » = Type Client ou Élève ; nouveau terme **Canal** (§3.1).
+5. **Périmètre** : lot 1 seul d'abord, ou lot 1 + lot 2 (campagnes et générateur) dans l'épic (§3.8).
 
 ---
 

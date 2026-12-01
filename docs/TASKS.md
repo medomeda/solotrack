@@ -156,7 +156,7 @@
 # Phase 2 — Lead Magnet Manager
 
 **Documents liés :** `docs/phases/phase-2-prd.md` (vision, épic 2.1 détaillé : règles, critères d'acceptation, hors périmètre), `docs/phases/phase-2-spec-technique.md` (spécification technique), `docs/adr/004-module-quiz.md`
-**Ordre des épics :** 2.1 Quiz (M/L, livré, recette en attente) → 2.2 Formulaire d'opt-in (S, réutilise la page publique et l'écriture de 2.1) → 2.5 Attribution (S, s'appuie sur les UTM collectés dès 2.1) → 2.4 Webinaire (M) → 2.3 Challenge (L, dépend de l'envoi d'e-mails de la Phase 3). Seul 2.1 est découpé ; les autres le seront à leur démarrage.
+**Ordre des épics (révisé le 2026-11-30, voir Journal) :** 2.1 Quiz (M/L, livré, recette en attente) → **2.5 Attribution (S/M, s'appuie sur les UTM collectés dès 2.1)** → 2.4 Webinaire (M) → 2.3 Challenge (L, dépend de l'envoi d'e-mails de la Phase 3). **2.2 Formulaire d'opt-in (S) est mis de côté** (reporté, à reprendre plus tard ; réutilisera la page publique et l'écriture de 2.1). Les épics 2.1 et 2.5 sont découpés ; les autres le seront à leur démarrage.
 
 ## Épic 2.1 — Quiz
 *(Ordre des lignes = ordre d'exécution. Agent responsable entre crochets.)*
@@ -207,14 +207,37 @@
 
 ---
 
+## Épic 2.5 — Attribution (UTM)
+*(Démarré le 2026-11-30 après mise de côté de 2.2. Spécification : `docs/phases/phase-2-prd.md` §3. Lot 1 = MVP rapide ; **lot 2 (coupable) = « détail par campagne » et « lien tracké »**, repérés « (lot 2) » ci-dessous, livrés en dernier et seulement si l'utilisateur les retient (PRD §3.8, §3.9 point 5) ; tout le reste est en « plus tard » du PRD §3.7. Ordre des lignes = ordre d'exécution.)*
+
+| User story | Tâches | Statut |
+|---|---|---|
+| Préalable : cadrage | [architect] Faire valider par l'utilisateur les 5 points du PRD §3.9 (consignés au Journal) | ✅ |
+| | [architect] ADR + spec (`phase-2-spec-technique.md`, nouvelle section) : fonction pure `resolveChannel` (UTM > référent > « connu par » > lien direct, alias, liste fermée de canaux) partagée entre statistiques, tableau, fil et filtre ; stockage du canal figé du contact (colonne ou table, `workspaceId` obligatoire, index pour le filtre et le décompte) ; reprise des contacts déjà capturés par un quiz (à partir du `metadata` de leur Activité `quiz_completed`) ; requêtes du tableau (période, fuseau de Paris) ; contrat de lecture sans nouveau chemin d'écriture (`POST /api/contacts` et upsert inchangés) ; migration à planifier via `/migrate-db` *(ADR 007 `docs/adr/007-attribution-canaux.md` et spec §9 ter et §11 rédigés le 2026-11-30, statut Proposée ; schéma Drizzle `contacts` modifié sans migration ; reste à faire valider les 3 points de l'ADR 007)* | ✅ |
+| | [backend] Migration via `/migrate-db` (plan, confirmation, rollback dans `drizzle/rollbacks/`) selon la spec : `0004_attribution_canaux` (3 colonnes sur `contacts`, 2 CHECK, 1 index ; rollback `drizzle/rollbacks/attribution_canaux.sql`) | ✅ |
+| En tant que coach, je veux que chaque contact arrivé par un lead magnet porte son canal d'arrivée | [backend] `resolveChannel` (pur, testé) ; normalisation (minuscules, sans accents, alias `fb`, `ig`, `wa`, `newsletter`, hôtes de réseaux) ; canal figé à la création du contact par le service d'upsert commun (jamais écrasé ensuite) ; `channel` ajouté au `metadata` de l'Activité `quiz_completed` (passage par un autre canal visible dans le fil, sans nouveau type d'Activité) | ✅ |
+| | [backend] Reprise des contacts déjà capturés (migration de données) : canal calculé depuis le `metadata` de leur plus ancienne Activité `quiz_completed` ; contacts importés ou saisis à la main : aucun canal (« Non attribué ») ; script `npm run db:backfill-channel` écrit et testé (simulation `--dry-run` d'abord) ; **reste à le lancer sur `blm_dev`** | 🟨 |
+| | [frontend] Fiche contact : ligne « Canal » en lecture seule à côté de l'Origine ; fil d'activité : canal du passage dans le détail « Quiz complété » | ✅ |
+| En tant que coach, je veux voir d'où viennent mes contacts et lesquels deviennent clients | [backend] Statistiques d'attribution scopées au workspace, période (même sélecteur que le tableau de bord) : par canal, visites, démarrages, terminés, contacts capturés (par passage) ; nouveaux contacts et clients (par premier canal du contact) ; (lot 2, non livré) détail par campagne (`utm_campaign`) ; « Origine du trafic » des statistiques d'un quiz alignée sur les canaux | ✅ |
+| | [frontend] Page `/attribution` réelle (remplace la maquette `/apercu/attribution` ; l'entrée de navigation perd son badge « aperçu ») : tableau « Du canal au client » (barres comme la maquette), sélecteur de période du tableau de bord, détail par campagne, états vide et chargement ; **colonnes Rendez-vous, bloc « Publications » et données fictives retirés** | ✅ |
+| En tant que coach, je veux filtrer mes contacts par canal | [backend] + [frontend] Filtre « Canal » dans la Liste (et segments enregistrés), combinable avec les filtres existants ; lien « Voir les contacts » depuis une ligne du tableau | ✅ |
+| (lot 2) En tant que coach, je veux créer un lien tracké pour mon quiz | [frontend] Générateur de lien (canal, campagne, quiz publié à choisir) à partir de `tracked-link-builder.tsx` : UTM normalisés, aperçu du canal reconnu, copie ; nommage de campagne contrôlé (minuscules, tirets) ; réutilisation de `quiz-builder.ts` (`utm_campaign` par défaut = adresse du quiz) | ⬜ |
+| Qualité et sécurité | [qa] Vitest : `resolveChannel` (priorité, alias, casse et accents, valeur inconnue → Autre, référent interne ignoré, UTM absents), canal figé non écrasé par un second passage, contact existant sans canal, reprise des contacts existants, requêtes de période et bornes, cohérence des totaux du tableau avec les statistiques d'un quiz | ✅ |
+| | [qa] Isolation : tableau, filtre et fiche ne franchissent jamais la frontière du workspace ; rôles viewer / editor / admin (lecture pour tous) | ✅ |
+| | [qa] Playwright : passer un quiz par un lien `utm_source=facebook`, retrouver le contact avec le canal Facebook, le tableau, le filtre de la Liste, un second passage par un autre canal (canal du contact inchangé, Activité à jour) ; 360 px ; checklist de `security.md` | ✅ |
+
+**Critère de fin d'épic :** un quiz partagé par un lien tracké Facebook puis par un lien WhatsApp est passé par deux personnes ; la page Attribution affiche pour chaque canal les visites, démarrages, terminés, contacts capturés, nouveaux contacts et clients de la période choisie, cohérents avec les statistiques du quiz ; chaque contact porte son premier canal sur sa fiche et dans le filtre de la Liste ; un contact qui repasse par un autre canal garde son premier canal et son passage est lisible dans son fil ; tous les critères d'acceptation de `phase-2-prd.md` §3.6 sont vérifiés par exécution.
+
+---
+
 ## Suivi global de la Phase 2
 
 | Épic | Statut global |
 |---|---|
 | 2.1 Quiz | 🟨 (livré et validé par QA ; refonte profils, points et capture livrée (ADR 005) ; mode de calcul par plages de score demandé le 2026-11-30, ADR 006 acceptée, livré et validé par QA ; reste la recette « Talent Impact » avec Medo sur téléphone) |
-| 2.2 Formulaire d'opt-in | ⬜ (à détailler) |
-| 2.3 Challenge multi-jours | ⬜ (à détailler) |
+| 2.5 Attribution (UTM) | 🟨 (lot 1 livré et validé par QA ; reste la reprise des contacts existants sur `blm_dev` et le lot 2 : détail par campagne et lien tracké, si retenu) |
 | 2.4 Webinaire | ⬜ (à détailler) |
-| 2.5 Attribution (UTM) | ⬜ (à détailler) |
+| 2.3 Challenge multi-jours | ⬜ (à détailler) |
+| 2.2 Formulaire d'opt-in | ⏸ mis de côté le 2026-11-30 (reporté, à reprendre plus tard ; rien de supprimé) |
 
-**Phase 2 terminée quand :** tous les épics ci-dessus sont ✅ et leurs critères d'acceptation (`docs/phases/phase-2-prd.md`) validés par Medo en conditions réelles.
+**Phase 2 terminée quand :** tous les épics ci-dessus sont ✅ (2.2 comprise : mise de côté n'est pas annulation, la phase ne se clôt qu'après sa reprise ou une décision explicite de l'utilisateur de la retirer du périmètre) et leurs critères d'acceptation (`docs/phases/phase-2-prd.md`) validés par Medo en conditions réelles.

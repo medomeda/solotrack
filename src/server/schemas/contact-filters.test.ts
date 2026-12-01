@@ -22,7 +22,7 @@ describe("parseContactListQuery", () => {
 
   it("lit tous les paramètres, y compris les facettes répétées", () => {
     const params = new URLSearchParams(
-      `q=marie dupont&type=client&type=prospect&stage=${ID_1}&source=${ID_2}&tag=${ID_1}&tag=${ID_2}` +
+      `q=marie dupont&type=client&type=prospect&stage=${ID_1}&source=${ID_2}&channel=whatsapp&channel=none&tag=${ID_1}&tag=${ID_2}` +
         "&from=2026-01-05&to=2026-02-10&sort=name&dir=asc&page=3",
     );
     expect(parseContactListQuery(params)).toEqual({
@@ -30,6 +30,7 @@ describe("parseContactListQuery", () => {
       types: ["client", "prospect"],
       stageIds: [ID_1],
       sourceIds: [ID_2],
+      channels: ["whatsapp", "none"],
       tagIds: [ID_1, ID_2],
       noTag: false,
       createdFrom: "2026-01-05",
@@ -129,6 +130,7 @@ describe("serializeContactListQuery", () => {
       sourceIds: [ID_2],
       tagIds: [ID_1],
       noTag: true,
+      channels: ["facebook", "none"],
       createdFrom: "2026-03-01",
       createdWithinDays: null,
       createdTo: "2026-03-31",

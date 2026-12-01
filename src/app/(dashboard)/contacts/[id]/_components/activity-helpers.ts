@@ -1,3 +1,4 @@
+import { type ActivityChannel, channelOfQuizActivity } from "@/lib/channel";
 import type { ContactActivity } from "@/server/services/contact-types";
 
 /** Fuseau fixe : même découpage des jours côté serveur et côté navigateur. */
@@ -53,6 +54,8 @@ export type QuizActivityDetails = {
   extraFields: { label: string; value: string }[];
   /** Moment de la capture, en français (« Avant le résultat »…) ; `null` si inconnu (Activité antérieure). */
   captureMoment: string | null;
+  /** Canal de ce passage (ADR 007) ; relu pour une Activité antérieure à l'attribution. Un référent de l'application elle-même y compte comme « Site web ». */
+  channel: ActivityChannel;
 };
 
 const CAPTURE_MOMENTS: Record<string, string> = {
@@ -168,6 +171,7 @@ export function readQuizDetails(metadata: ContactActivity["metadata"]): QuizActi
     score,
     extraFields,
     captureMoment: captureMomentOf(metadata),
+    channel: channelOfQuizActivity(metadata),
   };
   const isEmpty =
     answers.length === 0 &&

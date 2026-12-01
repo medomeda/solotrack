@@ -14,13 +14,20 @@ type PeriodNavigation = {
 const PeriodNavigationContext = createContext<PeriodNavigation | null>(null);
 
 /** Partage le changement de période entre le sélecteur et le contenu (atténué pendant le chargement). */
-export function PeriodNavigationProvider({ children }: { children: ReactNode }) {
+export function PeriodNavigationProvider({
+  children,
+  basePath = "/tableau-de-bord",
+}: {
+  children: ReactNode;
+  /** Page qui porte la période dans son adresse (tableau de bord par défaut). */
+  basePath?: string;
+}) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
 
   function navigate(next: { kind: DashboardPeriodKind; from: string; to: string }) {
     const query = serializeDashboardPeriod(next).toString();
-    startTransition(() => router.push(query ? `/tableau-de-bord?${query}` : "/tableau-de-bord", { scroll: false }));
+    startTransition(() => router.push(query ? `${basePath}?${query}` : basePath, { scroll: false }));
   }
 
   return <PeriodNavigationContext value={{ isPending, navigate }}>{children}</PeriodNavigationContext>;

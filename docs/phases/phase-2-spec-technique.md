@@ -5,8 +5,10 @@
 §9 bis et §10 ; chaque passage révisé porte la mention « révisé le 2026-11-29 ».
 **Révisée le 2026-11-30** (second mode de calcul « par plage de score », ADR 006 **proposée**, **aucune migration**) :
 §2 (note), §3, §4, §5, §6, §7, §8 et §10 ; chaque passage porte la mention « révisé le 2026-11-30 ».
+**Révisée le 2026-11-30** (épic 2.5 Attribution, ADR 007 **proposée**, **une migration `0004_attribution_canaux`**, non générée) :
+§9 ter, §10 (points 13 à 15) et §11 ; chaque passage porte la mention « révisé le 2026-11-30 ».
 **Documents liés :** `docs/phases/phase-2-prd.md` (règles et critères, qui font foi), `docs/adr/004-module-quiz.md`,
-`docs/adr/005-quiz-profils-et-capture.md` et `docs/adr/006-quiz-mode-plages-de-score.md` (décisions et alternatives), `docs/TASKS.md` (backlog Phase 2), `docs/phases/phase-1-spec-technique.md` (conventions)
+`docs/adr/005-quiz-profils-et-capture.md`, `docs/adr/006-quiz-mode-plages-de-score.md` et `docs/adr/007-attribution-canaux.md` (décisions et alternatives), `docs/TASKS.md` (backlog Phase 2), `docs/phases/phase-1-spec-technique.md` (conventions)
 **Schéma Drizzle :** `src/db/schema/quizzes.ts`, `brand-profiles.ts`, `public-rate-limits.ts` ; constantes dans `src/db/constants.ts`
 
 > Conventions de la Phase 1 inchangées : identifiants anglais, interface et URLs en français, `workspace_id` sur toute
@@ -446,6 +448,45 @@ ne les lit plus (ADR 005, Conséquences).
   `answer_ids = '{}'` refusé ; `answer_ids` sur une `started` refusé
 - `npx tsc --noEmit`, `npm run test`, `npm run test:e2e`
 
+## 9 ter. Plan de migration `0004_attribution_canaux` (ajouté le 2026-11-30, ADR 007, via `/migrate-db`, une transaction)
+
+**Une migration est nécessaire. Ne la générer et l'appliquer qu'après validation de l'ADR 007 par l'utilisateur.** Le schéma
+Drizzle est déjà modifié (`src/db/schema/contacts.ts`, `src/db/constants.ts`, additif, `npx tsc --noEmit` vert) ;
+`drizzle-kit generate` produira les opérations 1 à 3, à relire contre cette liste. Jamais de commande « push » de drizzle-kit.
+
+**Opérations SQL, dans l'ordre :**
+1. `ALTER TABLE contacts ADD COLUMN acquisition_channel text` ; `ADD COLUMN acquisition_campaign text` ; `ADD COLUMN is_acquisition_declared boolean DEFAULT false NOT NULL` (défaut constant : modification du catalogue seulement, PostgreSQL 11 et plus ; la base locale est en 16.4)
+2. `ADD CONSTRAINT contacts_acquisition_channel_ck CHECK (acquisition_channel IS NULL OR acquisition_channel IN ('facebook','instagram','whatsapp','email','linkedin','youtube','tiktok','search','referral','website','other','direct'))` ; `ADD CONSTRAINT contacts_acquisition_detail_ck CHECK ((acquisition_channel IS NOT NULL OR (acquisition_campaign IS NULL AND NOT is_acquisition_declared)) AND (acquisition_campaign IS NULL OR char_length(acquisition_campaign) BETWEEN 1 AND 100))` (vrais pour toutes les lignes existantes : colonnes à NULL / false)
+3. `CREATE INDEX contacts_workspace_channel_created_at_idx ON contacts (workspace_id, acquisition_channel, created_at)`
+
+À vérifier dans le SQL généré : **aucune** instruction sur une autre table, ni sur `contacts_type_ck`, `contacts_email_*`,
+`interactions_type_ck` ; aucun paramètre lié vide dans les CHECK (piège déjà rencontré en `0000`).
+
+**Étape de données (après la migration, hors fichier SQL) :** `scripts/backfill-acquisition-channel.ts` (ADR 007 §4), d'abord en
+`--dry-run` (rapport : candidats, canaux obtenus, laissés « Non attribué », par workspace), puis exécution réelle sur `blm_dev`,
+`blm_test`, puis production.
+
+**Risques** : faibles. Colonnes nullables / défaut constant : instantané (verrou `ACCESS EXCLUSIVE` bref) ; validation des deux CHECK
+et création de l'index : un parcours de `contacts` (quelques milliers de lignes au plus), index créé en transaction (pas
+`CONCURRENTLY`), acceptable à ce volume. Aucune donnée existante modifiée ni supprimée par la migration ; le script ne modifie
+que des contacts à `acquisition_channel IS NULL` créés par un quiz, sans Activité ni changement de `updated_at`. Ordre
+impératif : migration avant le code qui lit ou écrit les colonnes ; script après le code qui écrit le canal à la création.
+
+**Retour arrière** (`drizzle/rollbacks/attribution_canaux.sql`, ordre inverse) :
+`DROP INDEX IF EXISTS contacts_workspace_channel_created_at_idx;`
+`ALTER TABLE contacts DROP CONSTRAINT IF EXISTS contacts_acquisition_detail_ck, DROP CONSTRAINT IF EXISTS contacts_acquisition_channel_ck, DROP COLUMN IF EXISTS is_acquisition_declared, DROP COLUMN IF EXISTS acquisition_campaign, DROP COLUMN IF EXISTS acquisition_channel;`
+puis retirer l'entrée `0004` de `drizzle/meta/_journal.json` et son snapshot. Effet : perte des canaux figés, **entièrement
+recalculables** pour les contacts créés par un quiz (script de reprise, depuis les Activités, qui ne sont pas touchées) ;
+contacts et Activités intacts. Retour arrière de la seule étape de données : remettre à NULL `acquisition_channel` et
+`acquisition_campaign` et à `false` `is_acquisition_declared` des contacts où `acquisition_channel IS NOT NULL` (rejouable). Le retour
+arrière du **code** est distinct : l'ancien code ignore simplement les colonnes.
+
+**Vérifications après migration** :
+- `\d contacts` : 3 colonnes, 2 CHECK, l'index ; aucun contact à canal non nul avant le script ; `count(*)` de `contacts` et `interactions` inchangés
+- En transaction annulée : canal `rouge` refusé ; campagne sans canal refusée ; `is_acquisition_declared = true` sans canal refusé ; campagne de 101 caractères refusée ; canal valide + campagne acceptés
+- Après le script : les contacts à canal non nul sont exactement ceux dont `contact_created.metadata->>'origin' = 'quiz'` et qui ont une Activité `quiz_completed` ; aucun contact `api`, `manual` ou importé n'a de canal ; un second passage du script : 0 mise à jour
+- `npx tsc --noEmit`, `npm run test`, `npm run test:e2e`
+
 ## 10. Points à arbitrer par l'utilisateur
 
 1. **Étiquette créée sur place par un éditeur** (PRD parcours B.3) alors que créer une Étiquette est réservé à l'admin
@@ -471,3 +512,53 @@ ne les lit plus (ADR 005, Conséquences).
 11. **Bornes** : points de réponse 0 à 10 sans négatifs, couverture exigée sur le score atteignable `[min, max]` (proposé),
     plutôt que −100..100 et `[0, max]` comme Leadora.
 12. **Affichage du score** réservé au mode plages (proposé) ; second jeu de points en mode profils écarté.
+
+**Points à arbitrer ajoutés le 2026-11-30 (ADR 007, épic 2.5)** :
+13. **Entonnoir en canal observé**, canal déclaré (« connu par ») réservé au premier canal du contact (recommandé).
+14. **Reprise par script TypeScript** limitée aux contacts créés par un quiz, hors fichier SQL (recommandé).
+15. **CHECK sur la liste fermée des canaux**, et `utm_medium` reconnu même sans `utm_source` (recommandé).
+
+## 11. Épic 2.5 — Attribution (révisé le 2026-11-30, ADR 007, cadrage : `phase-2-prd.md` §3)
+
+### 11.1 Fichiers à créer ou modifier (conception, aucun code applicatif écrit)
+
+| Fichier | Rôle |
+|---|---|
+| `src/db/constants.ts`, `src/db/schema/contacts.ts` | **Déjà faits** : `ACQUISITION_CHANNELS`, 3 colonnes, 2 CHECK, 1 index |
+| `src/lib/channel.ts` (+ test) | `resolveChannel`, `resolveObservedChannel`, `normalizeToken`, `normalizeCampaign`, table d'alias (ADR 007 §1) |
+| `src/lib/labels.ts` | `CHANNEL_LABELS` (libellés français), « Non attribué » |
+| `src/server/services/contacts.ts` | `upsertContactInTx(…, acquisition?)` : écrit les 3 colonnes à la création seulement ; `getContact` renvoie `acquisition: { channel, campaign, isDeclared } \| null` |
+| `src/server/services/public-quiz.ts` | calcule le canal avant l'upsert ; `metadata` de `quiz_completed` : `channel`, `channelDeclared`, `campaign` |
+| `src/server/services/attribution.ts` (+ tests) | `getAttributionStats(ctx, period)` ; agrégation en deux temps partagée avec `quiz-stats.ts` |
+| `src/server/services/quiz-stats.ts` | « Origine du trafic » par canal (`traffic[].channel`) |
+| `src/server/schemas/contact-filters.ts`, `services/contact-filters.ts` | facette `channels` (`none` = Non attribué), paramètre d'URL `channel`, `hasActiveContactFilters` |
+| `src/server/schemas/dashboard-period.ts` | **réutilisé tel quel** |
+| `scripts/backfill-acquisition-channel.ts` | reprise (ADR 007 §4) |
+| page `/attribution` (groupe dashboard) | remplace `src/app/apercu/attribution/` et `src/mocks/attribution.ts` ; fiche : ligne « Canal » ; `activity-helpers.ts` : canal du passage |
+
+### 11.2 Contrat de lecture (`getAttributionStats`)
+
+Entrée : `WorkspaceContext` (droit `read`) + `DashboardPeriod` déjà validée (jours civils de Paris, bornes incluses). Sortie :
+`{ rows: { channel: AcquisitionChannel | null; visits; starts; completions; captures; newContacts; clients }[]; total }` ;
+`channel: null` = « Non attribué » (passages toujours à 0). Lignes triées par `newContacts` décroissant, puis visites, puis libellé ;
+seules les lignes ayant au moins une valeur non nulle sont renvoyées. La conversion (`clients / newContacts`) et le « — » sont
+calculés à l'affichage (jamais de division par zéro). Lot 2 : `getAttributionCampaigns(ctx, period)` regroupe par (canal, campagne
+normalisée) ; passages sans `utm_campaign` = « Sans campagne » ; contacts via `acquisition_campaign`.
+
+### 11.3 Requêtes (toutes `workspace_id = ctx.workspaceId`)
+
+- Passages : quatre `GROUP BY lower(btrim(utm_source)), lower(btrim(utm_medium)), lower(btrim(referrer_host))` en parallèle (`Promise.all`, comme `quiz-stats.ts`) sur `quiz_visits.created_at`, `quiz_submissions.started_at`, `quiz_submissions.completed_at` (`status = 'completed'`) et `quiz_submissions.captured_at` ; bornes `>= début Paris` et `< début du jour suivant Paris` ; groupes passés à `resolveObservedChannel` puis additionnés.
+- Contacts : `GROUP BY acquisition_channel` sur `contacts.created_at` (mêmes bornes), `count(*)` et `count(*) FILTER (WHERE type IN ('client','student'))` ; index `contacts_workspace_channel_created_at_idx`.
+- Cohérence : sur une période explicite, la somme des lignes égale la somme de `getQuizStats` de chaque quiz pour visites, démarrages, terminés et capturés (test Vitest sur un parcours connu).
+- Quiz supprimé : ses passages disparaissent (cascade) ; contacts, canaux et Activités restent (PRD §3.5).
+
+### 11.4 Tests exigés (agent `qa`)
+
+Vitest : `resolveChannel` (priorité 1 à 6, `fb` / `Facebook` / ` FACEBOOK ` / `l.facebook.com`, source inconnue donne `other`, medium sans source, référent interne ignoré, hôte inconnu donne `website`, `google.fr`, « Sur Facebook » déclaré, plusieurs canaux dans le texte donnent `direct`, entrées nulles ou très longues) ; `normalizeCampaign` ; canal figé non écrasé (contact existant avec ou sans canal, second passage, course d'insertion) ; `POST /api/contacts` et import : canal NULL ; reprise (candidats, idempotence, contact importé jamais touché, `updated_at` inchangé) ; bornes de période et fuseau de Paris ; filtre `channel` combiné aux autres facettes ; Segment ancien sans `channels` rechargé sans critère invalide ; cohérence tableau / statistiques ; isolation (ADR 007 §7) ; rôles. Playwright : parcours `utm_source=facebook`, fiche, tableau, filtre, second passage par un autre canal, 360 px.
+
+### 11.5 Précisions apportées au PRD §3 (aucune ne contredit une décision validée)
+
+- `utm_medium` reconnu **sans** `utm_source` donne aussi le canal ; un medium seul non reconnu est ignoré.
+- Colonnes « passage » en canal **observé** ; le canal déclaré ne porte que « Nouveaux contacts », le filtre et la fiche (ADR 007 §5).
+- La reprise ne vise que les contacts **créés par un quiz** (Activité `contact_created` d'origine `quiz`), pour ne jamais attribuer un contact importé qui aurait repassé ensuite par un quiz.
+- « Élève » est le Type `student` (`CONTACT_TYPES`) : « Clients » = types `client` et `student`.

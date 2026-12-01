@@ -1,7 +1,18 @@
 import { sql } from "drizzle-orm";
-import { check, foreignKey, index, integer, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
+import {
+  boolean,
+  check,
+  foreignKey,
+  index,
+  integer,
+  pgTable,
+  text,
+  timestamp,
+  unique,
+  uuid,
+} from "drizzle-orm/pg-core";
 
-import { CONTACT_TYPES } from "@/db/constants";
+import { ACQUISITION_CHANNELS, CONTACT_TYPES, TRAFFIC_FIELD_MAX_LENGTH } from "@/db/constants";
 
 import { organization } from "./auth";
 import { pipelineStages } from "./pipeline-stages";
@@ -34,6 +45,13 @@ export const contacts = pgTable(
     consentAt: timestamp("consent_at", { withTimezone: true }),
     consentSource: text("consent_source"),
     notes: text("notes"),
+    // Premier contact (ADR 007) : canal et campagne du passage qui a CRÉÉ le contact par une capture. Figés à la création
+    // (jamais écrasés, même pour un contact existant qui repasse). NULL = « Non attribué » (import, saisie manuelle, API).
+    acquisitionChannel: text("acquisition_channel"),
+    // utm_campaign normalisé (minuscules, sans accents, tirets), au plus 100 caractères
+    acquisitionCampaign: text("acquisition_campaign"),
+    // Vrai si le canal vient de « Comment nous avez-vous connu ? » (déclaré) plutôt que d'une mesure (UTM, référent)
+    isAcquisitionDeclared: boolean("is_acquisition_declared").notNull().default(false),
   },
   (t) => [
     unique("contacts_workspace_email_uq").on(t.workspaceId, t.email),
@@ -43,6 +61,15 @@ export const contacts = pgTable(
     check("contacts_email_not_empty_ck", sql`length(${t.email}) > 0`),
     check("contacts_type_ck", sql`${t.type} in (${sql.raw(CONTACT_TYPES.map((v) => `'${v}'`).join(", "))})`),
     check("contacts_lead_score_ck", sql`${t.leadScore} >= 0`),
+    check(
+      "contacts_acquisition_channel_ck",
+      sql`${t.acquisitionChannel} is null or ${t.acquisitionChannel} in (${sql.raw(ACQUISITION_CHANNELS.map((v) => `'${v}'`).join(", "))})`,
+    ),
+    // Campagne et drapeau « déclaré » n'ont de sens qu'avec un canal
+    check(
+      "contacts_acquisition_detail_ck",
+      sql`(${t.acquisitionChannel} is not null or (${t.acquisitionCampaign} is null and not ${t.isAcquisitionDeclared})) and (${t.acquisitionCampaign} is null or char_length(${t.acquisitionCampaign}) between 1 and ${sql.raw(String(TRAFFIC_FIELD_MAX_LENGTH))})`,
+    ),
     // MATCH SIMPLE : non évaluée si source_id / pipeline_stage_id est null
     foreignKey({
       name: "contacts_source_fk",
@@ -58,6 +85,8 @@ export const contacts = pgTable(
     index("contacts_workspace_created_at_idx").on(t.workspaceId, t.createdAt.desc()),
     index("contacts_workspace_type_idx").on(t.workspaceId, t.type),
     index("contacts_workspace_source_idx").on(t.workspaceId, t.sourceId),
+    // Filtre « Canal » de la Liste et décompte « nouveaux contacts par canal » sur une période (ADR 007)
+    index("contacts_workspace_channel_created_at_idx").on(t.workspaceId, t.acquisitionChannel, t.createdAt),
     index("contacts_workspace_name_idx").on(t.workspaceId, t.lastName, t.firstName),
   ],
 );

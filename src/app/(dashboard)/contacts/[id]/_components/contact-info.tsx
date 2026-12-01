@@ -7,7 +7,7 @@ import { toast } from "sonner";
 import { Panel } from "@/components/panel";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { CONTACT_TYPES, type ContactType } from "@/db/constants";
-import { CONTACT_TYPE_LABELS } from "@/lib/labels";
+import { CONTACT_TYPE_LABELS, describeAcquisition } from "@/lib/labels";
 import { changeContactStageAction, updateContactAction } from "@/server/actions/contacts";
 import type { ContactPatchInput } from "@/server/schemas/contacts";
 import type { ContactDetail, StageOption } from "@/server/services/contact-types";
@@ -171,6 +171,18 @@ export function ContactInfo({ initialContact, stages, isReadOnly, children }: Co
 
           <FieldRow label="Origine">
             <span className="flex h-8 items-center text-sm">{contact.sourceName ?? "Non renseignée"}</span>
+          </FieldRow>
+
+          {/* Canal d'arrivée : calculé à la capture, figé, jamais modifiable ici */}
+          <FieldRow label="Canal">
+            <span className="block min-h-8 py-1.5 text-sm">
+              <span>{describeAcquisition(contact.acquisition)}</span>
+              {contact.acquisition ? null : (
+                <span className="block text-muted-foreground text-xs">
+                  Contact importé, saisi à la main ou arrivé avant le suivi des canaux.
+                </span>
+              )}
+            </span>
           </FieldRow>
         </div>
       </Panel>
