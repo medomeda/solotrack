@@ -17,7 +17,7 @@ Faire entrer de nouveaux contacts qualifiés dans le CRM sans outil tiers : chaq
 |---|---|---|
 | 2.1 Quiz | Recréer le quiz « Talent Impact » de Medo dans un constructeur, le publier par lien public, et faire arriver chaque répondante dans le CRM avec son profil en Étiquette | **Détaillé ci-dessous** |
 | 2.5 Attribution (UTM) | Tableau qui relie chaque contact à son canal d'arrivée, à partir des UTM, du référent et de la réponse « Comment nous avez-vous connu ? » collectés dès 2.1 | **Détaillé au §3** (prochain épic, décision du 30/11/2026) |
-| 2.4 Webinaire | Inscription, rappels et suivi de présence, en remplacement partiel de Systeme.io | Plus tard |
+| 2.4 Webinaire | Inscription, rappels et suivi de présence, en remplacement partiel de Systeme.io | **Mis de côté le 01/12/2026** (reporté, non annulé) |
 | 2.3 Challenge multi-jours | Inscription à une séquence de contenus sur plusieurs jours avant l'offre | Plus tard (dépend de l'envoi d'e-mails, Phase 3) |
 | 2.2 Formulaire d'opt-in | Capture rapide (quelques champs, sans profil), même contrat d'écriture et même page publique que le quiz | **Mis de côté le 30/11/2026** (reporté, non annulé : à reprendre plus tard) |
 
