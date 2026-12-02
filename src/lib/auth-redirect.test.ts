@@ -78,4 +78,41 @@ describe("resolveProxyDecision", () => {
       },
     );
   });
+
+  describe("envoi d'e-mails (Phase 3, ADR 008) : chemins exacts exemptés", () => {
+    const unauthorized = { type: "unauthorized" };
+
+    it.each(["/api/webhooks/resend", "/api/cron/email-dispatch", "/api/public/email/unsubscribe/abc"])(
+      "laisse passer %s sans cookie (la route fait son propre contrôle)",
+      (pathname) => {
+        expect(resolveProxyDecision({ pathname, hasSessionCookie: false })).toEqual(NEXT);
+      },
+    );
+
+    it.each([
+      "/api/webhooks/resend/",
+      "/api/webhooks/resend/extra",
+      "/api/webhooks/resendx",
+      "/api/webhooks/stripe",
+      "/api/webhooks",
+      "/api/cron/autre",
+      "/api/cron/email-dispatch/x",
+      "/api/cron",
+      "/api/cron/email-dispatchx",
+    ])("répond toujours 401 sans cookie pour le chemin voisin %s", (pathname) => {
+      expect(resolveProxyDecision({ pathname, hasSessionCookie: false })).toEqual(unauthorized);
+    });
+
+    it("laisse passer la page de désinscription sans cookie, avec ou sans session", () => {
+      expect(resolveProxyDecision({ pathname: "/desinscription/v1.abc.def", hasSessionCookie: false })).toEqual(NEXT);
+      expect(resolveProxyDecision({ pathname: "/desinscription/v1.abc.def", hasSessionCookie: true })).toEqual(NEXT);
+    });
+
+    it.each(["/desinscription", "/desinscriptions/abc", "/desinscription-x/abc", "/parametres/expediteur"])(
+      "protège toujours la page voisine %s",
+      (pathname) => {
+        expect(resolveProxyDecision({ pathname, hasSessionCookie: false })).toEqual(toLogin);
+      },
+    );
+  });
 });

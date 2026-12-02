@@ -45,4 +45,18 @@ describe("describeSegmentFilters", () => {
       "Créé depuis le 05/01/2026",
     ]);
   });
+
+  it("décrit la facette « Consentement » (états, ordre stable, valeurs inconnues ignorées par le schéma)", () => {
+    const filters = contactFiltersSchema.parse({ marketing: ["unsubscribed", "unknown"] });
+    expect(describeSegmentFilters(filters, catalog)).toEqual(["Consentement : Désinscrit, Consentement inconnu"]);
+    const seul = contactFiltersSchema.parse({ marketing: ["valid"], noTag: true });
+    expect(describeSegmentFilters(seul, catalog)).toEqual([
+      "Consentement : Consentement valide",
+      "Étiquette : Sans étiquette",
+    ]);
+    // Aucun critère de consentement : aucune puce « Consentement »
+    expect(describeSegmentFilters(contactFiltersSchema.parse({ noTag: true }), catalog).join("|")).not.toContain(
+      "Consentement",
+    );
+  });
 });

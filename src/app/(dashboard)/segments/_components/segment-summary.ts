@@ -1,3 +1,4 @@
+import { MARKETING_STATE_LABELS } from "@/lib/email-labels";
 import { CONTACT_TYPE_LABELS, channelLabel } from "@/lib/labels";
 import { CONTACT_CHANNEL_NONE, type ContactFilters } from "@/server/schemas/contact-filters";
 import type { SourceOption, StageOption, TagOption } from "@/server/services/contact-types";
@@ -26,6 +27,8 @@ export function describeSegmentFilters(filters: ContactFilters, catalog: Segment
     chips.push(
       `Canal : ${filters.channels.map((channel) => channelLabel(channel === CONTACT_CHANNEL_NONE ? null : channel)).join(", ")}`,
     );
+  if (filters.marketing.length > 0)
+    chips.push(`Consentement : ${filters.marketing.map((state) => MARKETING_STATE_LABELS[state]).join(", ")}`);
   if (filters.tagIds.length > 0 || filters.noTag) {
     const names = filters.tagIds.length > 0 ? [namesOf(filters.tagIds, catalog.tags)] : [];
     if (filters.noTag) names.push("Sans étiquette");

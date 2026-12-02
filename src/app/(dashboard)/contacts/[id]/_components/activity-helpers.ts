@@ -1,4 +1,5 @@
 import { type ActivityChannel, channelOfQuizActivity } from "@/lib/channel";
+import { EMAIL_ACTIVITY_LABELS } from "@/lib/email-labels";
 import type { ContactActivity } from "@/server/services/contact-types";
 
 /** Fuseau fixe : même découpage des jours côté serveur et côté navigateur. */
@@ -240,6 +241,14 @@ export function describeActivity(activity: ContactActivity): ActivityView {
         prefix: "E-mail envoyé",
         detail: readString(metadata, "subject"),
       };
+    case "email_clicked":
+    case "email_bounced":
+    case "email_unsubscribed":
+    case "email_resubscribed":
+    case "consent_recorded": {
+      const label = EMAIL_ACTIVITY_LABELS[activity.type] ?? "E-mail";
+      return { ...base, family: "email", label, prefix: label, detail: readString(metadata, "subject") };
+    }
     case "appointment_booked":
       return { ...base, family: "appointment", label: "Rendez-vous pris", prefix: "Rendez-vous pris" };
     case "purchase":

@@ -6,7 +6,16 @@
  */
 import { and, desc, eq, isNull, sql } from "drizzle-orm";
 
-import { contactTags, interactions, quizSubmissions, quizVersions, quizVisits, quizzes, tags } from "@/db/schema";
+import {
+  contactTags,
+  emailSettings,
+  interactions,
+  quizSubmissions,
+  quizVersions,
+  quizVisits,
+  quizzes,
+  tags,
+} from "@/db/schema";
 import { normalizeCampaign, resolveChannel } from "@/lib/channel";
 import { db } from "@/lib/db";
 import { log } from "@/lib/logger";
@@ -44,7 +53,15 @@ export type PublishedQuiz = {
   workspaceId: string;
   slug: string;
   sourceId: string | null;
-  version: { id: string; number: number; title: string; consentVersion: number; content: QuizContent };
+  version: {
+    id: string;
+    number: number;
+    title: string;
+    consentVersion: number;
+    content: QuizContent;
+    /** Date de création (= publication) de la version : sert la porte du texte de consentement (ADR 008 §3). */
+    createdAt: Date;
+  };
 };
 
 /** Données lisibles par la page publique : version publiée (sans profils) et profil de marque. Rien d'autre. */
@@ -81,6 +98,7 @@ export async function resolvePublishedQuiz(slug: string): Promise<PublishedQuiz 
       title: quizVersions.title,
       consentVersion: quizVersions.consentVersion,
       content: quizVersions.content,
+      createdAt: quizVersions.createdAt,
     })
     .from(quizVersions)
     .where(and(eq(quizVersions.workspaceId, quiz.workspaceId), eq(quizVersions.quizId, quiz.id)))
@@ -202,6 +220,7 @@ async function loadVersion(
       title: quizVersions.title,
       consentVersion: quizVersions.consentVersion,
       content: quizVersions.content,
+      createdAt: quizVersions.createdAt,
     })
     .from(quizVersions)
     .where(
@@ -338,6 +357,17 @@ async function writeCaptureInTx(
   });
   const campaign = normalizeCampaign(utm.campaign);
 
+  // Porte du texte de consentement (ADR 008 §3) : une case cochée n'accorde un consentement valide que si la version
+  // du quiz a été publiée APRÈS la date où l'admin a confirmé avoir revu le texte ; sinon la preuve est écrite mais le
+  // statut reste « inconnu » (le texte par défaut ne promet pas d'e-mail marketing).
+  const [settings] = await tx
+    .select({ quizConsentReviewedAt: emailSettings.quizConsentReviewedAt })
+    .from(emailSettings)
+    .where(eq(emailSettings.workspaceId, ctx.workspaceId))
+    .limit(1);
+  const reviewedAt = settings?.quizConsentReviewedAt ?? null;
+  const isConsentGated = !(reviewedAt && version.createdAt.getTime() > reviewedAt.getTime());
+
   // C1. Contact : nouveau -> Prospect, première Étape, Origine du quiz ; existant -> champs vides complétés seulement
   const upsert = await upsertContactInTx(
     tx,
@@ -353,6 +383,7 @@ async function writeCaptureInTx(
     },
     { origin: "quiz", quizId: quiz.quizId },
     { channel: resolution.channel, campaign, isDeclared: resolution.isDeclared },
+    { method: "quiz", textVersion: version.consentVersion, gated: isConsentGated },
   );
   if (!upsert.success) {
     log("error", "public_quiz.upsert_refused", {

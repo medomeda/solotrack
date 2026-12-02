@@ -1,0 +1,37 @@
+# Traitement de la file d'envoi d'e-mails (ADR 008 §10). Plan Vercel Hobby : pas de cron fréquent, donc ce workflow appelle
+# GET /api/cron/email-dispatch toutes les 15 minutes (filet de sécurité : reprise après interruption, étalement du
+# lendemain). Le premier lot d'une Campagne part de toute façon juste après « Envoyer » (after()).
+# Secrets du dépôt à créer : CRON_SECRET (identique à la variable Vercel) et APP_BASE_URL (ex. https://app.mondomaine.fr).
+# Les secrets sont masqués par GitHub ; aucune commande n'active `set -x`. GitHub ne garantit pas la ponctualité des
+# déclenchements planifiés (retards de plusieurs minutes possibles).
+name: email-dispatch
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: email-dispatch
+  cancel-in-progress: false
+
+jobs:
+  dispatch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Appeler la route de traitement
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          APP_BASE_URL: ${{ secrets.APP_BASE_URL }}
+        run: |
+          if [ -z "$CRON_SECRET" ] || [ -z "$APP_BASE_URL" ]; then
+            echo "Secrets CRON_SECRET ou APP_BASE_URL manquants"; exit 1
+          fi
+          status=$(curl --silent --show-error --max-time 120 --output /dev/null --write-out '%{http_code}' \
+            --header "Authorization: Bearer ${CRON_SECRET}" \
+            "${APP_BASE_URL%/}/api/cron/email-dispatch")
+          echo "Réponse HTTP : ${status}"
+          [ "$status" = "200" ]

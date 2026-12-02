@@ -23,7 +23,22 @@ export const RATE_LIMITS = {
   quizComplete: 30,
   /** Captures différées (événement `capture`, ADR 005 §4), par IP et par quiz. */
   quizCapture: 30,
+  /** Boutons « Me désinscrire » et « Se réabonner » de la page, par IP (ADR 008 §11). */
+  unsubscribe: 30,
+  /** Affichage de la page de désinscription, par IP : séparé des boutons (les scanners de liens la chargent en masse). */
+  unsubscribeView: 300,
+  /**
+   * POST « un clic » RFC 8058, par IP : les serveurs des messageries partagent leurs adresses et le jeton HMAC authentifie déjà
+   * la demande ; une limite basse bloquerait de vraies désinscriptions (« à tout moment », RGPD). Garde-fou anti-abus seulement.
+   */
+  unsubscribeOneClick: 3000,
+  /** Échecs de signature du webhook Resend, par IP (ADR 008 §8). */
+  webhookInvalid: 30,
+  /** E-mails de test, par utilisateur, fenêtre d'UNE heure (`EMAIL_TEST_WINDOW_MS`). */
+  emailTest: 10,
 } as const;
+
+export const EMAIL_TEST_WINDOW_MS = 60 * 60 * 1000;
 
 const PURGE_PROBABILITY = 0.01;
 
@@ -48,6 +63,11 @@ export const rateLimitKeys = {
   quizEvent: (quizId: string, ipHash: string) => `quiz-event:${quizId}:${ipHash}`,
   quizComplete: (quizId: string, ipHash: string) => `quiz-complete:${quizId}:${ipHash}`,
   quizCapture: (quizId: string, ipHash: string) => `quiz-capture:${quizId}:${ipHash}`,
+  unsubscribe: (ipHash: string) => `unsubscribe:${ipHash}`,
+  unsubscribeView: (ipHash: string) => `unsubscribe-view:${ipHash}`,
+  unsubscribeOneClick: (ipHash: string) => `unsubscribe-one-click:${ipHash}`,
+  webhookInvalid: (ipHash: string) => `webhook-invalid:${ipHash}`,
+  emailTest: (userId: string) => `email-test:${userId}`,
 };
 
 /**

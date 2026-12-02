@@ -14,8 +14,10 @@ import { listStageOptions, listTagOptions } from "@/server/services/workspace-ca
 import { getWorkspaceContext } from "@/server/services/workspace-context";
 
 import { ActivityFeed } from "./_components/activity-feed";
+import { ContactConsentPanel } from "./_components/contact-consent-panel";
 import { ContactHeader } from "./_components/contact-header";
 import { ContactInfo } from "./_components/contact-info";
+import { ContactMoreActions } from "./_components/contact-more-actions";
 import { ContactNotes } from "./_components/contact-notes";
 import { ContactTags } from "./_components/contact-tags";
 import { DeleteContactButton } from "./_components/delete-contact-button";
@@ -58,7 +60,10 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
         contact={contact}
         stageColor={stageColor}
         actions={
-          can(ctx.role, "delete") ? <DeleteContactButton contactId={contact.id} contactName={displayName} /> : null
+          <>
+            {canWrite ? <ContactMoreActions contactId={contact.id} /> : null}
+            {can(ctx.role, "delete") ? <DeleteContactButton contactId={contact.id} contactName={displayName} /> : null}
+          </>
         }
       />
 
@@ -83,6 +88,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
                 isReadOnly={!canWrite}
               />
             </Panel>
+            <ContactConsentPanel consent={contact.consent} />
             <Panel title="Mémo" description="Ce qu'il faut toujours savoir sur ce contact">
               <ContactNotes contactId={contact.id} initialNotes={contact.notes} isReadOnly={!canWrite} />
             </Panel>

@@ -15,10 +15,16 @@ function matchesPath(pathname: string, paths: readonly string[]): boolean {
 
 const API_PREFIX = "/api/";
 // Pages publiques des lead magnets (Phase 2, spec §7) : jamais redirigées, avec ou sans cookie.
-const PUBLIC_PAGE_PREFIXES = ["/q/"] as const;
+// `/desinscription/<jeton>` (Phase 3, ADR 008 §11) : page de désinscription du destinataire, sans session.
+const PUBLIC_PAGE_PREFIXES = ["/q/", "/desinscription/"] as const;
 // Routes API publiques (Phase 2) : jamais 401 ; elles font leurs propres contrôles (Origin, taille, débit, Zod).
 // Les webhooks Stripe (Phase 6) n'ont pas de cookie : leur exception devra être ajoutée avec son test.
 const PUBLIC_API_PREFIXES = ["/api/public/"] as const;
+// Routes API sans cookie mais protégées par leur PROPRE contrôle (ADR 008 §8 et §10) : CHEMINS EXACTS, jamais un préfixe
+// (`/api/webhooks/stripe` et `/api/cron/autre` restent en 401 tant qu'ils n'ont pas leur exception et leur test).
+// - webhook Resend : signature Svix vérifiée par la route avant tout traitement ;
+// - traitement de la file d'e-mails : `Authorization: Bearer CRON_SECRET`.
+const EXACT_PUBLIC_API_PATHS = ["/api/webhooks/resend", "/api/cron/email-dispatch"] as const;
 
 function matchesPrefix(pathname: string, prefixes: readonly string[]): boolean {
   return prefixes.some((prefix) => pathname.startsWith(prefix));
@@ -44,6 +50,7 @@ export function resolveProxyDecision({
   hasSessionCookie: boolean;
 }): ProxyDecision {
   if (matchesPrefix(pathname, PUBLIC_API_PREFIXES) || matchesPrefix(pathname, PUBLIC_PAGE_PREFIXES)) return NEXT;
+  if ((EXACT_PUBLIC_API_PATHS as readonly string[]).includes(pathname)) return NEXT;
   if (pathname.startsWith(API_PREFIX) || pathname === "/api") {
     return hasSessionCookie ? NEXT : { type: "unauthorized" };
   }

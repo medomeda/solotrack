@@ -1,4 +1,4 @@
-import type { AcquisitionChannel, ContactType } from "@/db/constants";
+import type { AcquisitionChannel, ConsentWithdrawnReason, ContactType, MarketingState } from "@/db/constants";
 
 /**
  * Formes de données échangées entre les services, les Server Actions et les écrans du domaine « contacts ».
@@ -80,6 +80,22 @@ export type ContactDetail = {
   updatedAt: Date;
   /** Premier canal (ADR 007), lecture seule, figé à la création par une capture ; null = « Non attribué ». */
   acquisition: { channel: AcquisitionChannel; campaign: string | null; isDeclared: boolean } | null;
+  /** Consentement marketing (ADR 008) : état calculé et preuve ; l'historique est le fil d'Activités. */
+  consent: ContactConsent;
+};
+
+/** Bloc « Consentement » de la fiche. `state` = `resolveMarketingState` ; seule l'attestation ou le contact le modifie. */
+export type ContactConsent = {
+  state: MarketingState;
+  /** Date et source de la preuve (peuvent exister sans que l'état soit « valide » : ancien texte de quiz). */
+  consentAt: Date | null;
+  source: string | null;
+  textVersion: number | null;
+  /** Désinscription : date et origine (`link`, `one_click`, `complaint`). */
+  withdrawnAt: Date | null;
+  withdrawnReason: ConsentWithdrawnReason | null;
+  /** Rebond définitif. */
+  unreachableAt: Date | null;
 };
 
 /** Activité du fil d'un contact. `type` reste un texte : un type inconnu (futur module) doit dégrader proprement à l'affichage. */

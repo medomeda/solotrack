@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { ACQUISITION_CHANNELS, CONTACT_TYPES } from "@/db/constants";
+import { ACQUISITION_CHANNELS, CONTACT_TYPES, MARKETING_STATES } from "@/db/constants";
 
 /** Longueur maximale de la recherche texte. */
 export const CONTACT_SEARCH_MAX_LENGTH = 100;
@@ -47,6 +47,11 @@ export const contactFiltersSchema = z.object({
   sourceIds: facet(uuidSchema),
   /** Premier canal (ADR 007) : codes de `ACQUISITION_CHANNELS` et/ou `none` (« Non attribué »), OU entre valeurs. */
   channels: facet(z.enum([...ACQUISITION_CHANNELS, CONTACT_CHANNEL_NONE])),
+  /**
+   * Consentement (ADR 008) : états calculés `valid`, `unknown`, `unsubscribed`, `unreachable`, OU entre valeurs.
+   * Clé absente d'un Segment enregistré avant la Phase 3 = `[]` (aucun filtre), sans migration de données.
+   */
+  marketing: facet(z.enum(MARKETING_STATES)),
   /** Au moins une de ces étiquettes (combinable avec `noTag` : OU). */
   tagIds: facet(uuidSchema),
   /** Contacts sans aucune étiquette. */
@@ -118,7 +123,7 @@ function cleanSearch(raw: string | undefined): string {
 /**
  * Lit les paramètres d'URL de la Liste. Tolérant : une valeur invalide est ignorée (jamais d'exception).
  * Paramètres : q, type, stage, source, channel (répétable ; `channel=none` = Non attribué), tag (répétables ; `tag=none` = sans étiquette), from, to (AAAA-MM-JJ), within (jours, ignoré si `from` est présent),
- * sort (created|name), dir (asc|desc), page.
+ * consent (répétable : valid|unknown|unsubscribed|unreachable), sort (created|name), dir (asc|desc), page.
  */
 export function parseContactListQuery(input: SearchParamsInput): ContactListQuery {
   const rawTags = valuesOf(input, "tag");
@@ -134,6 +139,7 @@ export function parseContactListQuery(input: SearchParamsInput): ContactListQuer
     stageIds: validValues(valuesOf(input, "stage"), uuidSchema),
     sourceIds: validValues(valuesOf(input, "source"), uuidSchema),
     channels: validValues(valuesOf(input, "channel"), z.enum([...ACQUISITION_CHANNELS, CONTACT_CHANNEL_NONE])),
+    marketing: validValues(valuesOf(input, "consent"), z.enum(MARKETING_STATES)),
     tagIds: validValues(rawTags, uuidSchema),
     noTag: rawTags.includes(CONTACT_TAG_NONE),
     createdFrom,
@@ -153,6 +159,7 @@ export function serializeContactListQuery(query: ContactListQuery): URLSearchPar
   for (const id of query.stageIds) params.append("stage", id);
   for (const id of query.sourceIds) params.append("source", id);
   for (const channel of query.channels) params.append("channel", channel);
+  for (const state of query.marketing) params.append("consent", state);
   for (const id of query.tagIds) params.append("tag", id);
   if (query.noTag) params.append("tag", CONTACT_TAG_NONE);
   if (query.createdFrom) params.set("from", query.createdFrom);
@@ -172,6 +179,7 @@ export function hasActiveContactFilters(filters: ContactFilters): boolean {
     filters.stageIds.length > 0 ||
     filters.sourceIds.length > 0 ||
     filters.channels.length > 0 ||
+    filters.marketing.length > 0 ||
     filters.tagIds.length > 0 ||
     filters.noTag ||
     filters.createdFrom !== null ||

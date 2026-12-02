@@ -1,16 +1,18 @@
 import { and, asc, count, desc, eq, inArray, ne } from "drizzle-orm";
 
-import { type AcquisitionChannel, CONTACT_TYPES, type ContactType } from "@/db/constants";
+import { type AcquisitionChannel, CONSENT_WITHDRAWN_REASONS, CONTACT_TYPES, type ContactType } from "@/db/constants";
 import { contacts, contactTags, interactions, pipelineStages, sources, tags } from "@/db/schema";
 import { normalizeCampaign, toAcquisitionChannel } from "@/lib/channel";
 import { db } from "@/lib/db";
 import { isUniqueViolation } from "@/lib/db-errors";
 import { log } from "@/lib/logger";
+import { resolveMarketingState } from "@/lib/marketing-eligibility";
 import { fail, ok, type Result } from "@/lib/result";
 import type { ContactListQuery } from "@/server/schemas/contact-filters";
 import { CONTACTS_PAGE_SIZE, type ContactPatchData, type CreateContactData } from "@/server/schemas/contacts";
 import type { ContactApiData } from "@/server/schemas/contacts-api";
 import { KANBAN_COLUMN_LIMIT } from "@/server/schemas/pipeline-stages";
+import { recordConsentInTx } from "@/server/services/consent";
 import { buildContactFilterCondition, buildContactOrderBy } from "@/server/services/contact-filters";
 import type {
   ContactDetail,
@@ -204,6 +206,13 @@ export async function getContact(ctx: WorkspaceContext, id: string): Promise<Con
       acquisitionChannel: contacts.acquisitionChannel,
       acquisitionCampaign: contacts.acquisitionCampaign,
       isAcquisitionDeclared: contacts.isAcquisitionDeclared,
+      consentStatus: contacts.consentStatus,
+      consentAt: contacts.consentAt,
+      consentSource: contacts.consentSource,
+      consentTextVersion: contacts.consentTextVersion,
+      consentWithdrawnAt: contacts.consentWithdrawnAt,
+      consentWithdrawnReason: contacts.consentWithdrawnReason,
+      unreachableAt: contacts.unreachableAt,
     })
     .from(contacts)
     .leftJoin(
@@ -215,10 +224,31 @@ export async function getContact(ctx: WorkspaceContext, id: string): Promise<Con
     .limit(1);
   if (!row) return null;
 
-  const { acquisitionChannel, acquisitionCampaign, isAcquisitionDeclared, ...detail } = row;
+  const {
+    acquisitionChannel,
+    acquisitionCampaign,
+    isAcquisitionDeclared,
+    consentStatus,
+    consentAt,
+    consentSource,
+    consentTextVersion,
+    consentWithdrawnAt,
+    consentWithdrawnReason,
+    unreachableAt,
+    ...detail
+  } = row;
   const channel = toAcquisitionChannel(acquisitionChannel);
   return {
     ...detail,
+    consent: {
+      state: resolveMarketingState({ consentStatus, unreachableAt }),
+      consentAt,
+      source: consentSource,
+      textVersion: consentTextVersion,
+      withdrawnAt: consentWithdrawnAt,
+      withdrawnReason: CONSENT_WITHDRAWN_REASONS.find((reason) => reason === consentWithdrawnReason) ?? null,
+      unreachableAt,
+    },
     type: toContactType(row.type),
     acquisition: channel ? { channel, campaign: acquisitionCampaign, isDeclared: isAcquisitionDeclared } : null,
     tags: await listContactTags(ctx, id),
@@ -292,7 +322,7 @@ export async function updateContact(
 ): Promise<Result<ContactDetail>> {
   try {
     const [existing] = await db
-      .select({ id: contacts.id })
+      .select({ id: contacts.id, email: contacts.email })
       .from(contacts)
       .where(and(eq(contacts.workspaceId, ctx.workspaceId), eq(contacts.id, id)))
       .limit(1);
@@ -305,7 +335,11 @@ export async function updateContact(
 
     // Uniquement les champs présents du patch (l'origine n'est jamais modifiable)
     const changes: Partial<typeof contacts.$inferInsert> = {};
-    if (patch.email !== undefined) changes.email = patch.email;
+    if (patch.email !== undefined) {
+      changes.email = patch.email;
+      // Nouvelle adresse = nouvelle chance de joignabilité (ADR 008 §3) ; le consentement n'est pas touché
+      if (patch.email !== existing.email) changes.unreachableAt = null;
+    }
     if (patch.firstName !== undefined) changes.firstName = patch.firstName;
     if (patch.lastName !== undefined) changes.lastName = patch.lastName;
     if (patch.phone !== undefined) changes.phone = patch.phone;
@@ -561,21 +595,50 @@ async function findContactIdByEmailIn(
   return row?.id;
 }
 
-/** Complète uniquement les champs actuellement `null` du contact (ligne verrouillée) ; ne crée aucune Activité. */
+/**
+ * Consentement explicite accompagnant un upsert (ADR 008 §3) : `method` et version du texte tracées ; `gated` = porte du
+ * texte d'un quiz fermée (preuve écrite, statut inchangé). Sans `consentAt` ET `consentSource`, aucun consentement.
+ */
+export type ConsentOptions = { method: "quiz" | "api"; textVersion?: number | null; gated?: boolean };
+
+const DEFAULT_CONSENT_OPTIONS: ConsentOptions = { method: "api" };
+
+/** Consentement explicite de l'upsert, par le seul chemin d'écriture (`recordConsentInTx`) ; jamais sans date NI source. */
+async function recordUpsertConsent(
+  tx: DbTransaction,
+  ctx: ContactWriteContext,
+  contactId: string,
+  data: ContactApiData,
+  options: ConsentOptions,
+): Promise<void> {
+  if (!data.consentAt || !data.consentSource) return;
+  const outcome = await recordConsentInTx(tx, ctx, contactId, {
+    method: options.method,
+    at: data.consentAt,
+    source: data.consentSource,
+    textVersion: options.textVersion ?? null,
+    gated: options.gated ?? false,
+  });
+  if (outcome.startsWith("refused")) {
+    // Date future ou antérieure à un retrait : le consentement n'est pas enregistré, la capture aboutit quand même
+    log("warn", "consent.record_refused", { workspaceId: ctx.workspaceId, outcome });
+  }
+}
+
+/** Complète uniquement les champs actuellement `null` du contact (ligne verrouillée) ; ne crée aucune Activité de contact. */
 async function enrichContactInTx(
   tx: DbTransaction,
   ctx: ContactWriteContext,
   contactId: string,
   data: ContactApiData,
   stageId: string | null,
+  consent: ConsentOptions,
 ): Promise<UpsertResult> {
   const [current] = await tx
     .select({
       firstName: contacts.firstName,
       lastName: contacts.lastName,
       phone: contacts.phone,
-      consentAt: contacts.consentAt,
-      consentSource: contacts.consentSource,
       sourceId: contacts.sourceId,
       pipelineStageId: contacts.pipelineStageId,
     })
@@ -589,8 +652,6 @@ async function enrichContactInTx(
   if (current.firstName === null && data.firstName !== null) patch.firstName = data.firstName;
   if (current.lastName === null && data.lastName !== null) patch.lastName = data.lastName;
   if (current.phone === null && data.phone !== null) patch.phone = data.phone;
-  if (current.consentAt === null && data.consentAt) patch.consentAt = data.consentAt;
-  if (current.consentSource === null && data.consentSource !== null) patch.consentSource = data.consentSource;
   if (current.sourceId === null && data.sourceId) patch.sourceId = data.sourceId;
   if (current.pipelineStageId === null && stageId) patch.pipelineStageId = stageId;
 
@@ -600,6 +661,7 @@ async function enrichContactInTx(
       .set(patch)
       .where(and(eq(contacts.workspaceId, ctx.workspaceId), eq(contacts.id, contactId)));
   }
+  await recordUpsertConsent(tx, ctx, contactId, data, consent);
   return ok({ id: contactId, created: false });
 }
 
@@ -609,6 +671,7 @@ async function enrichContactInTx(
  * - e-mail inconnu : `INSERT … ON CONFLICT (workspace_id, email) DO NOTHING RETURNING` + Activité `contact_created`
  *   (`metadata` = `origin`) ; étape absente = première étape (`position`), `NO_STAGE` s'il n'y en a aucune ;
  * - e-mail existant (ou créé en parallèle) : aucun écrasement, seuls les champs `null` sont complétés, aucune Activité.
+ * - consentement : jamais écrit directement ; `consentAt` ET `consentSource` passent par `recordConsentInTx` (ADR 008 §3).
  * Les erreurs techniques sont levées (l'appelant annule sa transaction).
  */
 export async function upsertContactInTx(
@@ -617,6 +680,7 @@ export async function upsertContactInTx(
   data: ContactApiData,
   origin: ContactCreatedOrigin = { origin: "api" },
   acquisition?: ContactAcquisition,
+  consent: ConsentOptions = DEFAULT_CONSENT_OPTIONS,
 ): Promise<UpsertResult> {
   if (data.sourceId) {
     const [source] = await tx
@@ -649,7 +713,7 @@ export async function upsertContactInTx(
   if (!stageId) {
     // Sans étape, on ne peut pas créer ; l'enrichissement d'un contact existant reste possible
     const existingId = await findContactIdByEmailIn(tx, ctx, data.email);
-    return existingId ? enrichContactInTx(tx, ctx, existingId, data, null) : fail("NO_STAGE");
+    return existingId ? enrichContactInTx(tx, ctx, existingId, data, null, consent) : fail("NO_STAGE");
   }
 
   const [created] = await tx
@@ -663,8 +727,6 @@ export async function upsertContactInTx(
       type: data.type ?? "prospect",
       sourceId: data.sourceId ?? null,
       pipelineStageId: stageId,
-      consentAt: data.consentAt ?? null,
-      consentSource: data.consentSource,
       // Canal figé à la création seulement : `enrichContactInTx` ne le touche jamais, le premier gagne
       acquisitionChannel: acquisition?.channel ?? null,
       acquisitionCampaign: acquisition ? normalizeCampaign(acquisition.campaign) : null,
@@ -681,13 +743,14 @@ export async function upsertContactInTx(
       metadata: { ...origin },
       createdBy: ctx.userId,
     });
+    await recordUpsertConsent(tx, ctx, created.id, data, consent);
     return ok({ id: created.id, created: true });
   }
 
   // Contact existant, ou créé par un appel concurrent (visible : nouvelle instruction en READ COMMITTED)
   const existingId = await findContactIdByEmailIn(tx, ctx, data.email);
   if (!existingId) throw new Error("upsert_conflict_unresolved");
-  return enrichContactInTx(tx, ctx, existingId, data, stageId);
+  return enrichContactInTx(tx, ctx, existingId, data, stageId, consent);
 }
 
 /**

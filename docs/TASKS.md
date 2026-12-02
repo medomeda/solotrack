@@ -241,3 +241,114 @@
 | 2.2 Formulaire d'opt-in | ⏸ mis de côté le 2026-11-30 (reporté, à reprendre plus tard ; rien de supprimé) |
 
 **Phase 2 terminée quand :** tous les épics ci-dessus sont ✅ (2.2 et 2.4 comprises : mise de côté n'est pas annulation, la phase ne se clôt qu'après sa reprise ou une décision explicite de l'utilisateur de la retirer du périmètre) et leurs critères d'acceptation (`docs/phases/phase-2-prd.md`) validés par Medo en conditions réelles.
+
+---
+
+# Phase 3 — Email Marketing Automation
+
+**Démarrée le 2026-12-01 avant la clôture de la Phase 2 (écart assumé, voir Journal).** **Documents liés :** `docs/phases/phase-3-prd.md` (règles, critères d'acceptation, hors périmètre), `docs/phases/phase-3-spec-technique.md` (à produire par `architect`).
+**Ordre des épics :** 3.6 Fondations d'envoi (M) → 3.5 Conformité RGPD (M) → 3.2 Campagnes avec 3.3 minimal (L) = **lot 1** → 3.4 Statistiques (S/M) + 3.3 Modèles (S) = lot 2 → 3.1 Séquences (L) = lot 3.
+**Lot 1 = plus petit lot utile :** envoyer une première newsletter à un groupe de contacts consentants, désinscription fonctionnelle. Les tâches repérées « (coupable) » peuvent être livrées après sans bloquer le lot.
+*(Ordre des lignes = ordre d'exécution. Les statuts de tâche sont tous à ⬜ : rien n'est codé.)*
+
+## Épic 3.6 — Fondations d'envoi
+
+| User story | Tâches | Statut |
+|---|---|---|
+| Préalable : cadrage | [architect] Faire valider par l'utilisateur les 5 points du PRD de phase §9 (consignés au Journal) | ✅ |
+| | [architect] ADR (envoi d'e-mails) et `phase-3-spec-technique.md` : vérifier la documentation Resend en vigueur (limites du plan, envoi groupé, clé d'idempotence, signature Svix des webhooks, adresses de test) ; transports simulé / réel limité / réel ; file d'envoi (lots ≤ 100, réessais, unicité par destinataire et message, plafonds jour et mois, étalement) ; exécution planifiée (fréquence selon le plan Vercel) ; tables (Expéditeur, Campagnes, messages, événements de webhook, consentements, désinscriptions), toutes avec `workspaceId` ; nouveaux types d'Activité (désinscription, consentement enregistré, adresse injoignable, clic) | 🟨 ADR 008 (Proposée) et spec rédigées le 2026-12-01 ; schéma Drizzle écrit, migration `0005` non générée ; 3 points à valider |
+| | [backend] Migration via `/migrate-db` (plan, confirmation, rollback dans `drizzle/rollbacks/`) selon la spec | ✅ |
+| | [devops] Prérequis de déploiement : compte et plan Resend, sous-domaine d'envoi vérifié (SPF, DKIM, DMARC), variables (clé, secret de webhook, mode, liste d'autorisation, secret de la tâche planifiée) dans `.env.example` et Vercel, URL du webhook déclarée, tâche planifiée, ajout à `/deploy-checklist` ; **fait le 2026-12-02** : clé Resend valide (accès complet), domaine `impulsiondigitale.net` vérifié (eu-west-1), expéditeur `contact@impulsiondigitale.net`, message de test reçu en boîte de réception ; **reste** : clé « accès à l'envoi » seule pour la production, webhook (vrai secret) avec URL publique, SPF/DKIM/DMARC à contrôler, variables Vercel | 🟨 |
+| En tant qu'admin, je renseigne mon Expéditeur | [backend] Lecture et mise à jour (nom affiché, adresse de réponse, raison sociale, adresse postale), réservées à l'admin, validées par Zod | ✅ |
+| | [frontend] Paramètres > Expéditeur ; état « incomplet » qui bloque l'envoi avec renvoi vers cet écran | ✅ |
+| En tant que coach, je veux que l'envoi soit sûr et reprenable | [backend] Service d'envoi avec transports simulé (message rendu conservé) / réel limité / réel, repli simulé sans clé | ✅ |
+| | [backend] File d'envoi et exécuteur protégé par secret : lots, cadence, réessais, échec définitif visible, aucun double envoi, plafond et étalement | ✅ |
+| | [backend] Route `/api/webhooks/resend` : corps brut, signature vérifiée avant tout traitement (400 sinon), horodatage borné, idempotence, limitation de débit ; événements délivré, rebond, plainte, échec | ✅ |
+| Qualité et sécurité | [qa] Vitest : mode simulé sans réseau, liste d'autorisation, lots et unicité en cas de relance, réessais, plafond, webhook (signature absente / invalide, rejeu, message inconnu) ; isolation ; aucune donnée personnelle dans les journaux ; checklist de `security.md` | ✅ |
+
+**Critère de fin d'épic :** tous les critères du PRD de phase §3.3 vérifiés par exécution ; un envoi de test réel à une adresse Resend de test est reçu en préproduction et son événement de webhook est appliqué une seule fois.
+
+## Épic 3.5 — Conformité RGPD
+
+| User story | Tâches | Statut |
+|---|---|---|
+| En tant que coach, je veux savoir qui a consenti | [backend] Règle d'éligibilité unique (consentement valide, non désinscrit, non injoignable) appliquée par le service d'envoi ; état de consentement calculé et preuve conservée (date, source, version du texte) ; historique des changements | ✅ |
+| | [frontend] Fiche contact : bloc Consentement et Activités associées ; filtre « Consentement » dans la Liste et les Segments | ✅ |
+| En tant que destinataire, je veux me désinscrire en un clic | [backend] Lien signé par contact et workspace ; page publique sans connexion (confirmation, « Se réabonner ») ; en-têtes `List-Unsubscribe` et `List-Unsubscribe-Post` ; effets : Désinscrit, Activité, arrêt des envois en attente et des Séquences, idempotent, réponse identique pour un lien invalide, limitation de débit | ✅ |
+| | [frontend] Pages publiques de désinscription et de réabonnement, mobile d'abord, en français | ✅ |
+| | [backend] Rebond définitif → Injoignable, plainte → Désinscrit (via webhook), Activités tracées | ✅ |
+| | [backend] Pied de page légal automatique (identité de l'Expéditeur, raison de la réception, lien de désinscription), non supprimable | ✅ |
+| En tant qu'admin, je veux utiliser ma base importée | [backend] + [frontend] Action groupée admin « Enregistrer un consentement attesté » (sur sélection ou tous les résultats du filtre) : texte d'attestation, source « Import attesté », une Activité par contact ; refus pour éditeur et lecture seule ; un Désinscrit ne peut pas être remis « valide » | ✅ |
+| | [backend] Revue du texte de consentement par défaut du quiz (promesse d'e-mails marketing, identité, désinscription) en nouvelle version ; décision de l'utilisateur sur les contacts déjà capturés | ⬜ |
+| | [frontend] Emails > Vue d'ensemble : panneau « Consentement et désinscription » réel | ✅ |
+| Qualité et sécurité | [qa] Vitest : chaque état exclu, désinscription (idempotence, lien falsifié, autre workspace), rebond, plainte, réabonnement par nouveau consentement, case décochée sans effet, attestation (rôles) ; isolation ; Playwright : désinscription depuis un message simulé | ✅ |
+
+**Critère de fin d'épic :** tous les critères du PRD de phase §4.5 vérifiés par exécution ; aucun chemin ne permet d'envoyer à un contact non éligible.
+
+## Épic 3.2 — Campagnes ponctuelles (avec 3.3 minimal)
+
+| User story | Tâches | Statut |
+|---|---|---|
+| En tant qu'éditeur, je veux rédiger une newsletter | [frontend] Liste des Campagnes réelle (statuts, états vide / chargement / erreur) et éditeur par blocs (titre, texte, bouton, séparateur, logo du Profil de marque), objet et texte d'aperçu, mise en page de marque unique, aperçu ordinateur et mobile | ✅ |
+| | [backend] Campagne en brouillon (contenu validé par Zod, liens `http(s)`, rendu React Email sans HTML exécutable), variable prénom avec valeur de remplacement | ✅ |
+| | [backend] + [frontend] E-mail de test à soi-même (« [TEST] », pied de page inclus, sans Activité ni statistique ; simulé : affiché à l'écran) | ✅ |
+| En tant qu'admin, je veux choisir à qui j'écris | [backend] Ciblage : Segment, Étiquette(s) (« l'une au moins »), sélection fixe de contacts, tous les éligibles ; résolution des destinataires et des exclus par motif (éligibilité de 3.5) | ✅ |
+| | [frontend] Étape Destinataires de l'éditeur : choix du mode, récapitulatif « N destinataires, M exclus et pourquoi », liste des exclus ; contact seul non éligible refusé avec son motif | ✅ |
+| | [frontend] Liste des contacts : action groupée « Envoyer une campagne » (sélection ou tous les résultats du filtre, crée un brouillon à liste fixe) ; fiche contact : « Ajouter à une campagne » (brouillon) dans « Plus d'actions », **aucun bouton d'envoi direct** (coupable pour ce dernier) | ✅ |
+| En tant qu'admin, je veux envoyer et suivre | [backend] Lancement : contrôles bloquants (objet, contenu, liens, Expéditeur), figement du contenu et des destinataires, mise en file, refus d'un second lancement, annulation du reste, « Renvoyer les échecs », Activité `email_sent` par message (par lots) | ✅ |
+| | [frontend] Écran de confirmation (décompte), page d'une Campagne (avancement, étalement par plafond, échecs, exclus), statut « simulé » | ✅ |
+| En tant que coach, je veux rééditer une newsletter | [backend] + [frontend] Dupliquer une Campagne (contenu repris, destinataires figés non repris) | ✅ |
+| | [backend] + [frontend] (coupable) Programmer l'envoi à une date et une heure de Paris | ⬜ |
+| Qualité et sécurité | [qa] Vitest : ciblages, décompte égal aux messages créés, aucun exclu servi, figement, annulation, reprise sans doublon, variable prénom, rôles (l'éditeur ne lance pas d'envoi) ; isolation ; Playwright : rédiger, tester, envoyer en mode simulé à un Segment puis à une sélection de 1, retrouver l'Activité sur la fiche, se désinscrire ; checklist de `security.md` | ✅ |
+
+**Critère de fin d'épic (lot 1) :** une newsletter est rédigée, testée, envoyée à un Segment de contacts consentants, puis à un seul contact par la Liste ; les exclus sont expliqués, la désinscription fonctionne, chaque envoi apparaît sur la fiche ; tous les critères du PRD de phase §5.5 (hors Modèles) vérifiés par exécution.
+
+## Épic 3.4 — Statistiques d'engagement
+
+| User story | Tâches | Statut |
+|---|---|---|
+| En tant que coach, je veux savoir ce qui est lu et cliqué | [backend] Événement clic du webhook, comptage par destinataire unique, Activité `email_clicked` (une fois par contact et Campagne), liens les plus cliqués ; réglage « Mesurer les ouvertures » (désactivé par défaut, « indicatif ») | ⬜ |
+| | [backend] Agrégats scopés au workspace par Campagne et par période (envoyés, délivrés, clics, désinscriptions, rebonds ; taux sur les délivrés, « — » si dénominateur nul) | ⬜ |
+| | [frontend] Emails > Vue d'ensemble réelle (indicateurs, graphique des 12 semaines, sélecteur de période du tableau de bord) et détail d'une Campagne | ⬜ |
+| Qualité et sécurité | [qa] Vitest : rejeu d'événements, unicité des clics, ouvertures absentes par défaut, dénominateur nul, totaux cohérents ; isolation | ⬜ |
+
+**Critère de fin d'épic :** tous les critères du PRD de phase §6.3 vérifiés par exécution.
+
+## Épic 3.3 — Modèles réutilisables (bibliothèque)
+
+| User story | Tâches | Statut |
+|---|---|---|
+| En tant que coach, je veux réutiliser une mise en page | [backend] Enregistrer une Campagne comme Modèle, utiliser un Modèle, compter ses utilisations | ⬜ |
+| | [frontend] Emails > Modèles réel (direction de la maquette, sans catégorie « Transactionnel ») ; choix d'un Modèle à la création d'une Campagne | ⬜ |
+| Qualité et sécurité | [qa] Vitest et isolation ; Playwright : enregistrer puis réutiliser un Modèle | ⬜ |
+
+**Critère de fin d'épic :** un Modèle enregistré depuis une Campagne sert à en créer une autre ; critères du PRD de phase §5.5 (Modèles) vérifiés.
+
+## Épic 3.1 — Séquences automatisées
+
+| User story | Tâches | Statut |
+|---|---|---|
+| Préalable | [architect] Spec du moteur : déclencheurs (Étiquette ajoutée, quiz terminé), inscription unique et postérieure à l'activation, état par contact, exécution et horloge, éligibilité revérifiée à chaque e-mail, abandon des messages en retard de plus de 7 jours, tables avec `workspaceId` ; migration via `/migrate-db` | ⬜ |
+| En tant que coach, je veux créer une Séquence | [frontend] Liste des Séquences et parcours d'une Séquence (déclencheur, e-mails, délais), éditeur de blocs commun ; activer, pause | ⬜ |
+| | [backend] CRUD de Séquence validé par Zod, rôles (admin active, éditeur rédige) | ⬜ |
+| En tant que coach, je veux que l'événement inscrive le contact | [backend] Inscription sur étiquette ajoutée ou quiz terminé (une fois par contact), sortie sur désinscription, rebond, suppression ou consentement manquant, Activités d'entrée, de sortie et `email_sent` | ⬜ |
+| | [backend] Exécution des délais (heure fixe de Paris), partage du plafond avec les Campagnes, modification d'une Séquence active, pause sans rafale | ⬜ |
+| | [frontend] Statistiques par e-mail et nombre d'inscrits ; panneau « Séquences actives » de la vue d'ensemble | ⬜ |
+| Qualité et sécurité | [qa] Vitest avec horloge simulée (délais, désinscription au jour 3, pause, modification, une seule entrée, contacts antérieurs non inscrits) ; isolation ; Playwright : quiz terminé → premier e-mail simulé → suite | ⬜ |
+
+**Critère de fin d'épic :** un quiz terminé avec consentement déclenche une Séquence de trois e-mails (J0, J2, J5) qui s'arrête à la désinscription ; critères du PRD de phase §7.4 vérifiés par exécution.
+
+---
+
+## Suivi global de la Phase 3
+
+| Épic | Statut global |
+|---|---|
+| 3.6 Fondations d'envoi | 🟨 (codé et validé par QA, mode simulé ; reste l'envoi réel de bout en bout par l'application, les prérequis de déploiement et le vrai webhook) |
+| 3.5 Conformité RGPD | 🟨 (codé et validé par QA ; reste la revue du texte de consentement du quiz et l'attestation de la base de Medo) |
+| 3.2 Campagnes ponctuelles (avec 3.3 minimal) | 🟨 (codé et validé par QA, mode simulé ; « Programmer l'envoi » reporté ; reste l'envoi réel de bout en bout) |
+| 3.4 Statistiques d'engagement | ⬜ |
+| 3.3 Modèles réutilisables | ⬜ |
+| 3.1 Séquences automatisées | ⬜ |
+
+**Phase 3 terminée quand :** tous les épics ci-dessus sont ✅ et leurs critères d'acceptation (`docs/phases/phase-3-prd.md`) validés par Medo en conditions réelles (envoi réel depuis le domaine vérifié). Écart assumé : démarrée avant la clôture de la Phase 2 (Journal du 2026-12-01).

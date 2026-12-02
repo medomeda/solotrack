@@ -9,6 +9,7 @@ import {
   Mail,
   Newspaper,
   Palette,
+  Send,
   Share2,
   Tag,
   Users,
@@ -83,7 +84,7 @@ export const sidebarItems: NavGroup[] = [
     label: "Modules",
     items: [
       { id: "lead-magnets", title: "Lead magnets", url: "/lead-magnets", icon: Magnet },
-      { id: "emails", title: "Emails", url: "/apercu/emails", icon: Mail, badge: "preview" },
+      { id: "emails", title: "Emails", url: "/emails", icon: Mail },
       { id: "rendez-vous", title: "Rendez-vous", url: "/apercu/rendez-vous", icon: CalendarDays, badge: "preview" },
       {
         id: "reseaux-sociaux",
@@ -103,6 +104,7 @@ export const sidebarItems: NavGroup[] = [
       { id: "etapes", title: "Étapes", url: "/parametres/etapes", icon: Workflow },
       { id: "etiquettes", title: "Étiquettes", url: "/parametres/etiquettes", icon: Tag },
       { id: "profil-de-marque", title: "Profil de marque", url: "/parametres/profil-de-marque", icon: Palette },
+      { id: "expediteur", title: "Expéditeur", url: "/parametres/expediteur", icon: Send },
     ],
   },
 ];

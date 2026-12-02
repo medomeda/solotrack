@@ -3,6 +3,7 @@ import { and, asc, desc, eq, exists, inArray, isNull, notExists, or, type SQL, s
 import { contacts, contactTags } from "@/db/schema";
 import { db } from "@/lib/db";
 import { CONTACT_CHANNEL_NONE, type ContactFilters, type ContactListQuery } from "@/server/schemas/contact-filters";
+import { marketingStateSql } from "@/server/services/marketing-eligibility";
 import type { WorkspaceContext } from "@/server/services/workspace-context";
 
 /** Nombre maximal de mots pris en compte dans une recherche. */
@@ -85,6 +86,9 @@ export function buildContactFilterCondition(ctx: WorkspaceContext, filters: Cont
       ),
     );
   }
+
+  // Consentement : même expression SQL que la règle d'éligibilité (un seul endroit, test de parité)
+  if (filters.marketing.length > 0) conditions.push(inArray(marketingStateSql(), filters.marketing));
 
   const linkedTo = (tagIds: string[]) =>
     db

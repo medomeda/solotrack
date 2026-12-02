@@ -38,10 +38,10 @@ async function isNameTaken(ctx: WorkspaceContext, name: string, excludeId?: stri
   return rows.some((row) => nameKey(row.name) === wanted);
 }
 
-type Catalog = { stageIds: Set<string>; sourceIds: Set<string>; tagIds: Set<string> };
+export type Catalog = { stageIds: Set<string>; sourceIds: Set<string>; tagIds: Set<string> };
 
 /** Identifiants existants du workspace : tout autre identifiant d'un Segment est caduc. */
-async function loadCatalog(ctx: WorkspaceContext): Promise<Catalog> {
+export async function loadCatalog(ctx: WorkspaceContext): Promise<Catalog> {
   const [stageRows, sourceRows, tagRows] = await Promise.all([
     db.select({ id: pipelineStages.id }).from(pipelineStages).where(eq(pipelineStages.workspaceId, ctx.workspaceId)),
     db.select({ id: sources.id }).from(sources).where(eq(sources.workspaceId, ctx.workspaceId)),

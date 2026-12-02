@@ -36,6 +36,13 @@
       "when": 1796050873171,
       "tag": "0004_attribution_canaux",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796130043566,
+      "tag": "0005_envoi_emails",
+      "breakpoints": true
     }
   ]
 }

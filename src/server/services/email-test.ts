@@ -1,0 +1,228 @@
+/**
+ * E-mail de test et aperçu de l'éditeur (ADR 008 §13, spec §5). Même rendu que l'envoi réel (`renderCampaignEmail`).
+ * Le test part TOUJOURS à l'adresse de l'utilisateur connecté (lue en base d'après la session, jamais de l'entrée) ;
+ * objet « [TEST] », pied de page légal inclus, AUCUNE Activité, compté dans le plafond.
+ */
+
+import { and, eq } from "drizzle-orm";
+
+import { contacts, emailCampaigns, emailMessages, user } from "@/db/schema";
+import { db } from "@/lib/db";
+import { log } from "@/lib/logger";
+import { maskEmail } from "@/lib/mask-email";
+import { fail, ok, type Result } from "@/lib/result";
+import { readEmailEnv } from "@/server/email/config";
+import { brandLogoUrl, renderCampaignEmail } from "@/server/email/render";
+import { type EmailTransport, getEmailTransport, getEmailTransportInfo } from "@/server/email/transport";
+import { NIL_UUID, signUnsubscribeToken } from "@/server/email/unsubscribe-token";
+import { type EmailContent, emailContentSchema, parseStoredEmailContent } from "@/server/schemas/email-content";
+import { loadBrandSnapshot } from "@/server/services/email-campaigns";
+import { completeSender, effectiveLimits, loadEmailSettingsRow } from "@/server/services/email-settings";
+import { releaseCapacity, reserveCapacity } from "@/server/services/email-usage";
+import { consumeRateLimit, EMAIL_TEST_WINDOW_MS, RATE_LIMITS, rateLimitKeys } from "@/server/services/rate-limit";
+import type { WorkspaceContext } from "@/server/services/workspace-context";
+
+import { randomUUID } from "node:crypto";
+
+export type RenderedPreview = { subject: string; html: string; text: string };
+
+export type TestEmailResult = {
+  messageId: string;
+  transport: "simulated" | "resend";
+  /** Adresse masquée de l'utilisateur (« m***@exemple.fr »). */
+  recipientMasked: string;
+  /** Rendu complet, renvoyé SEULEMENT en transport simulé (affiché à l'écran) ; `null` sinon. */
+  rendered: RenderedPreview | null;
+};
+
+async function brandFor(workspaceId: string) {
+  const snapshot = await loadBrandSnapshot(db, workspaceId);
+  return {
+    displayName: snapshot.displayName,
+    color: snapshot.color,
+    logoUrl: brandLogoUrl(workspaceId, snapshot.logoUpdatedAt ? new Date(snapshot.logoUpdatedAt) : null),
+  };
+}
+
+export async function sendTestEmail(
+  ctx: WorkspaceContext,
+  data: { campaignId: string },
+  options: { transport?: EmailTransport; now?: () => Date } = {},
+): Promise<Result<TestEmailResult>> {
+  const now = options.now ?? (() => new Date());
+  try {
+    const allowed = await consumeRateLimit(
+      rateLimitKeys.emailTest(ctx.userId),
+      RATE_LIMITS.emailTest,
+      EMAIL_TEST_WINDOW_MS,
+    );
+    if (!allowed) {
+      return fail(
+        "VALIDATION",
+        { reason: "rate_limited" },
+        "Trop d'e-mails de test envoyés : réessayez dans une heure.",
+      );
+    }
+    const settings = await loadEmailSettingsRow(ctx.workspaceId);
+    const sender = completeSender(settings);
+    if (!sender) {
+      return fail(
+        "VALIDATION",
+        { reason: "sender_incomplete" },
+        "L'Expéditeur est incomplet : renseignez-le dans Paramètres > Expéditeur.",
+      );
+    }
+    const [campaign] = await db
+      .select({
+        subject: emailCampaigns.subject,
+        previewText: emailCampaigns.previewText,
+        content: emailCampaigns.content,
+      })
+      .from(emailCampaigns)
+      .where(and(eq(emailCampaigns.workspaceId, ctx.workspaceId), eq(emailCampaigns.id, data.campaignId)))
+      .limit(1);
+    if (!campaign) return fail("NOT_FOUND");
+    const content = parseStoredEmailContent(campaign.content);
+    if (!content || content.blocks.length === 0) {
+      return fail("VALIDATION", { reason: "content_invalid" }, "Ajoutez du contenu valide avant d'envoyer un test.");
+    }
+    const [recipient] = await db
+      .select({ email: user.email, name: user.name })
+      .from(user)
+      .where(eq(user.id, ctx.userId))
+      .limit(1);
+    if (!recipient) return fail("UNAUTHORIZED");
+
+    const reservation = await reserveCapacity(ctx.workspaceId, 1, effectiveLimits(settings), now());
+    if (reservation.granted === 0) {
+      return fail(
+        "VALIDATION",
+        { reason: "limit_reached" },
+        "Plafond d'envoi atteint pour aujourd'hui : réessayez demain.",
+      );
+    }
+
+    const rendered = await renderCampaignEmail({
+      content,
+      subject: campaign.subject,
+      previewText: campaign.previewText,
+      contact: { firstName: recipient.name.trim().split(/\s+/)[0] ?? null },
+      sender: { legalName: sender.legalName, legalAddress: sender.legalAddress },
+      brand: await brandFor(ctx.workspaceId),
+      unsubscribeToken: signUnsubscribeToken({
+        workspaceId: ctx.workspaceId,
+        contactId: NIL_UUID,
+        messageId: NIL_UUID,
+      }),
+      consentSource: null,
+      isTest: true,
+    });
+    const transport = options.transport ?? getEmailTransport();
+    const outcome = await transport.sendOne(
+      {
+        from: `"${sender.senderName}" <${readEmailEnv().fromAddress}>`,
+        to: recipient.email,
+        replyTo: sender.replyToEmail,
+        subject: rendered.subject,
+        html: rendered.html,
+        text: rendered.text,
+        headers: rendered.headers,
+      },
+      { idempotencyKey: `test:${randomUUID()}` },
+    );
+    if (outcome.status !== "accepted") {
+      await releaseCapacity(ctx.workspaceId, 1, now());
+      log("warn", "email.test.not_sent", { workspaceId: ctx.workspaceId, userId: ctx.userId, code: outcome.code });
+      return fail("INTERNAL", undefined, "L'e-mail de test n'a pas pu être envoyé : réessayez dans un instant.");
+    }
+    const isSimulated = outcome.transport === "simulated";
+    const [message] = await db
+      .insert(emailMessages)
+      .values({
+        workspaceId: ctx.workspaceId,
+        campaignId: data.campaignId,
+        contactId: null,
+        kind: "test",
+        status: "sent",
+        dedupeKey: `test:${data.campaignId}:${randomUUID()}`,
+        toEmail: recipient.email,
+        transport: outcome.transport,
+        providerMessageId: outcome.providerId,
+        sentAt: now(),
+        nextAttemptAt: null,
+        rendered: isSimulated
+          ? { subject: rendered.subject, html: rendered.html, text: rendered.text, headers: rendered.headers }
+          : null,
+      })
+      .returning({ id: emailMessages.id });
+    if (!message) return fail("INTERNAL");
+    log("info", "email.test.sent", { workspaceId: ctx.workspaceId, userId: ctx.userId, campaignId: data.campaignId });
+    return ok({
+      messageId: message.id,
+      transport: outcome.transport,
+      recipientMasked: maskEmail(recipient.email),
+      rendered: isSimulated ? { subject: rendered.subject, html: rendered.html, text: rendered.text } : null,
+    });
+  } catch (e) {
+    log("error", "email.test.failed", {
+      workspaceId: ctx.workspaceId,
+      errorName: e instanceof Error ? e.name : "unknown",
+    });
+    return fail("INTERNAL");
+  }
+}
+
+/**
+ * Aperçu de l'éditeur : contenu NON enregistré, contact réel du workspace ou fictif. Passe par le même rendu que l'envoi ;
+ * le lien de désinscription de l'aperçu est un jeton de test (inopérant).
+ */
+export async function renderCampaignPreview(
+  ctx: WorkspaceContext,
+  data: { subject: string; previewText: string | null; content: EmailContent; contactId: string | null },
+): Promise<Result<RenderedPreview & { transport: ReturnType<typeof getEmailTransportInfo> }>> {
+  try {
+    const parsed = emailContentSchema.safeParse(data.content);
+    if (!parsed.success) return fail("VALIDATION");
+    let contact: { firstName: string | null } | null = null;
+    if (data.contactId) {
+      const [row] = await db
+        .select({ firstName: contacts.firstName })
+        .from(contacts)
+        .where(and(eq(contacts.workspaceId, ctx.workspaceId), eq(contacts.id, data.contactId)))
+        .limit(1);
+      if (!row) return fail("NOT_FOUND");
+      contact = row;
+    }
+    const settings = await loadEmailSettingsRow(ctx.workspaceId);
+    const rendered = await renderCampaignEmail({
+      content: parsed.data,
+      subject: data.subject,
+      previewText: data.previewText,
+      contact,
+      sender: {
+        legalName: settings.legalName ?? "Raison sociale à renseigner",
+        legalAddress: settings.legalAddress ?? "Adresse à renseigner",
+      },
+      brand: await brandFor(ctx.workspaceId),
+      unsubscribeToken: signUnsubscribeToken({
+        workspaceId: ctx.workspaceId,
+        contactId: NIL_UUID,
+        messageId: NIL_UUID,
+      }),
+      consentSource: null,
+      isTest: false,
+    });
+    return ok({
+      subject: rendered.subject,
+      html: rendered.html,
+      text: rendered.text,
+      transport: getEmailTransportInfo(),
+    });
+  } catch (e) {
+    log("error", "email.preview.failed", {
+      workspaceId: ctx.workspaceId,
+      errorName: e instanceof Error ? e.name : "unknown",
+    });
+    return fail("INTERNAL");
+  }
+}

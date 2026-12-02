@@ -23,6 +23,7 @@ import type { ContactListQuery, ContactSort } from "@/server/schemas/contact-fil
 import type { ContactListItem, ContactListPage, StageOption, TagOption } from "@/server/services/contact-types";
 
 import { BulkActions, type BulkScopeChoice } from "./bulk-actions";
+import { BulkEmailActions } from "./bulk-email-actions";
 import { contactsHref, formatCount, pickFilters, pluralize } from "./contact-list-helpers";
 import { ExportContactsButton, type ExportTarget } from "./export-contacts-button";
 
@@ -179,6 +180,7 @@ type ContactsTableProps = {
   stages: StageOption[];
   tags: TagOption[];
   canWrite: boolean;
+  canConfigure: boolean;
   /** Une navigation (filtre, tri, page) est en cours : le tableau s'atténue. */
   isNavigating: boolean;
   onQueryChange: (next: ContactListQuery, mode?: "push" | "replace") => void;
@@ -193,6 +195,7 @@ export function ContactsTable({
   stages,
   tags,
   canWrite,
+  canConfigure,
   isNavigating,
   onQueryChange,
   onResetFilters,
@@ -332,6 +335,14 @@ export function ContactsTable({
               scope={bulkScope}
               stages={stages}
               tags={tags}
+              onDone={clearSelection}
+              onStale={clearSelection}
+            />
+          ) : null}
+          {canWrite && selectedCount > 0 ? (
+            <BulkEmailActions
+              scope={bulkScope}
+              canConfigure={canConfigure}
               onDone={clearSelection}
               onStale={clearSelection}
             />

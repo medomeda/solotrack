@@ -20,6 +20,10 @@ export type ResultErrorDetails = {
   existingContactId?: string;
   /** Nombre actuel de contacts correspondant au filtre (actions groupées : l'ensemble a changé). */
   currentCount?: number;
+  /** Cause métier lisible par machine (ex. `sender_incomplete`, `not_draft`, `no_recipients`, `limit_above_platform`). */
+  reason?: string;
+  /** Problèmes bloquants listés en français (contrôles avant lancement). */
+  issues?: string[];
 };
 
 export type Result<T> =

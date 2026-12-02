@@ -35,6 +35,14 @@ export const INTERACTION_TYPES_RESERVED = [
   "purchase",
   "quiz_completed",
   "call",
+  // Phase 3 (ADR 008) : ajoutés EN FIN de liste ; le CHECK `interactions_type_ck` est remplacé par la migration 0005.
+  "email_clicked", // lot 2 (3.4) : une fois par contact et par Campagne
+  "email_bounced", // rebond définitif : adresse injoignable
+  "email_unsubscribed", // désinscription (lien, un clic de la messagerie ou plainte) : metadata.reason
+  "email_resubscribed", // « Se réabonner » par le contact lui-même
+  "consent_recorded", // consentement explicite enregistré (quiz, API, attestation) : metadata.method
+  "sequence_entered", // lot 3 (3.1)
+  "sequence_exited", // lot 3 (3.1)
 ] as const;
 
 export const INTERACTION_TYPES = [...INTERACTION_TYPES_PHASE_1, ...INTERACTION_TYPES_RESERVED] as const;
@@ -98,3 +106,82 @@ export const BRAND_LOGO_MIME_TYPES = ["image/png", "image/jpeg", "image/webp"] a
 export type BrandLogoMimeType = (typeof BRAND_LOGO_MIME_TYPES)[number];
 export const BRAND_LOGO_MAX_BYTES = 262_144;
 export const BRAND_DISPLAY_NAME_MAX_LENGTH = 80;
+
+/* -------------------------------------------------------------------------- */
+/* Phase 3 — Envoi d'e-mails (ADR 008)                                        */
+/* -------------------------------------------------------------------------- */
+
+// Consentement marketing d'un contact. `unknown` = aucune preuve exploitable (défaut : import, saisie, ancien quiz) ;
+// `granted` = consentement explicite tracé ; `withdrawn` = désinscription (lien, un clic, plainte).
+export const CONSENT_STATUSES = ["unknown", "granted", "withdrawn"] as const;
+export type ConsentStatus = (typeof CONSENT_STATUSES)[number];
+
+// Origine d'un retrait de consentement. `complaint` : « Se réabonner » par le lien est refusé.
+export const CONSENT_WITHDRAWN_REASONS = ["link", "one_click", "complaint"] as const;
+export type ConsentWithdrawnReason = (typeof CONSENT_WITHDRAWN_REASONS)[number];
+
+// État affiché et filtrable, CALCULÉ (jamais stocké) par `resolveMarketingState` : priorité désinscrit > injoignable > inconnu > valide.
+export const MARKETING_STATES = ["valid", "unknown", "unsubscribed", "unreachable"] as const;
+export type MarketingState = (typeof MARKETING_STATES)[number];
+
+// Cycle de vie d'une Campagne. `scheduled` est réservé à « Programmer l'envoi » (coupable du lot 1) ; l'état
+// « Envoyée avec échecs » est déduit (statut `sent` et au moins un message `failed`).
+export const EMAIL_CAMPAIGN_STATUSES = ["draft", "scheduled", "sending", "sent", "cancelled"] as const;
+export type EmailCampaignStatus = (typeof EMAIL_CAMPAIGN_STATUSES)[number];
+
+// Un seul mode de ciblage par Campagne (PRD Phase 3 §5.1 bis)
+export const EMAIL_TARGET_MODES = ["segment", "tags", "selection", "all"] as const;
+export type EmailTargetMode = (typeof EMAIL_TARGET_MODES)[number];
+export const EMAIL_TARGET_TAGS_MAX = 20;
+
+export const EMAIL_MESSAGE_KINDS = ["campaign", "test"] as const;
+export type EmailMessageKind = (typeof EMAIL_MESSAGE_KINDS)[number];
+
+// queued -> sending -> sent (accepté par le transport) -> delivered | bounced | complained (webhooks) ;
+// failed (échec définitif) ; excluded (non éligible au lancement) ; skipped (non éligible à la relecture avant envoi) ;
+// cancelled (annulé : Campagne annulée ou désinscription).
+export const EMAIL_MESSAGE_STATUSES = [
+  "queued",
+  "sending",
+  "sent",
+  "delivered",
+  "bounced",
+  "complained",
+  "failed",
+  "excluded",
+  "skipped",
+  "cancelled",
+] as const;
+export type EmailMessageStatus = (typeof EMAIL_MESSAGE_STATUSES)[number];
+
+// Motif d'un message `excluded`, `skipped` ou `cancelled`
+export const EMAIL_SKIP_REASONS = [
+  "unknown_consent",
+  "unsubscribed",
+  "unreachable",
+  "invalid_email",
+  "campaign_cancelled",
+] as const;
+export type EmailSkipReason = (typeof EMAIL_SKIP_REASONS)[number];
+
+// Transport effectivement utilisé pour CE message (le mode « liste d'autorisation » en mélange deux)
+export const EMAIL_TRANSPORTS = ["simulated", "resend"] as const;
+export type EmailTransportKind = (typeof EMAIL_TRANSPORTS)[number];
+
+// Événements de webhook conservés (les autres types Resend sont acquittés puis ignorés)
+export const EMAIL_EVENT_TYPES = ["delivered", "bounced", "complained", "failed", "clicked", "opened"] as const;
+export type EmailEventType = (typeof EMAIL_EVENT_TYPES)[number];
+
+// Compteurs de plafond d'envoi : un par jour et un par mois civil de Paris
+export const EMAIL_USAGE_KINDS = ["day", "month"] as const;
+export type EmailUsageKind = (typeof EMAIL_USAGE_KINDS)[number];
+
+export const EMAIL_SEND_MAX_ATTEMPTS = 3;
+export const EMAIL_BATCH_MAX_SIZE = 100;
+// Valeurs par défaut du workspace ; la plateforme les borne par EMAIL_DAILY_LIMIT_MAX / EMAIL_MONTHLY_LIMIT_MAX
+export const EMAIL_DEFAULT_DAILY_LIMIT = 500;
+export const EMAIL_DEFAULT_MONTHLY_LIMIT = 10_000;
+export const EMAIL_SUBJECT_MAX_LENGTH = 200;
+export const EMAIL_PREVIEW_MAX_LENGTH = 150;
+export const EMAIL_CAMPAIGN_NAME_MAX_LENGTH = 120;
+export const EMAIL_SENDER_NAME_MAX_LENGTH = 80;

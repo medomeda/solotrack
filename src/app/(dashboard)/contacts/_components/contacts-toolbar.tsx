@@ -6,7 +6,8 @@ import { RotateCcw, Search, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { ACQUISITION_CHANNELS, CONTACT_TYPES } from "@/db/constants";
+import { ACQUISITION_CHANNELS, CONTACT_TYPES, MARKETING_STATES } from "@/db/constants";
+import { MARKETING_STATE_LABELS } from "@/lib/email-labels";
 import { CHANNEL_LABELS, CONTACT_TYPE_LABELS, UNATTRIBUTED_CHANNEL_LABEL } from "@/lib/labels";
 import {
   CONTACT_CHANNEL_NONE,
@@ -89,6 +90,10 @@ export function ContactsToolbar({
       { value: CONTACT_CHANNEL_NONE, label: UNATTRIBUTED_CHANNEL_LABEL },
       ...ACQUISITION_CHANNELS.map((channel) => ({ value: channel, label: CHANNEL_LABELS[channel] })),
     ],
+    [],
+  );
+  const consentOptions = useMemo<FacetOption[]>(
+    () => MARKETING_STATES.map((state) => ({ value: state, label: MARKETING_STATE_LABELS[state] })),
     [],
   );
   const tagOptions = useMemo<FacetOption[]>(
@@ -179,6 +184,13 @@ export function ContactsToolbar({
             noTag: values.includes(CONTACT_TAG_NONE),
           })
         }
+      />
+      <FacetFilter
+        label="Consentement"
+        options={consentOptions}
+        selected={query.marketing}
+        emptyMessage="Aucun état."
+        onChange={(values) => apply({ marketing: values as ContactListQuery["marketing"] })}
       />
       <CreatedFilter
         from={query.createdFrom}

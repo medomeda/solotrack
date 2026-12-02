@@ -12,7 +12,7 @@ import type { WorkspaceContext } from "@/server/services/workspace-context";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
-type ResolvedScope = { where: SQL; matched: number };
+export type ResolvedScope = { where: SQL; matched: number };
 
 const RELOAD_MESSAGE = "La liste a changé depuis son affichage : rechargez la page puis recommencez.";
 
@@ -30,7 +30,7 @@ function logFailure(event: string, ctx: WorkspaceContext, error: unknown): void 
  * - `ids` : les identifiants hors workspace sont ignorés ; aucun contact trouvé -> NOT_FOUND.
  * - `filter` : le nombre recompté doit égaler `expectedCount`, et ne pas dépasser `BULK_MAX_CONTACTS`.
  */
-async function resolveScope(tx: Tx, ctx: WorkspaceContext, scope: BulkScope): Promise<Result<ResolvedScope>> {
+export async function resolveScope(tx: Tx, ctx: WorkspaceContext, scope: BulkScope): Promise<Result<ResolvedScope>> {
   if (scope.kind === "ids") {
     const where = and(eq(contacts.workspaceId, ctx.workspaceId), inArray(contacts.id, scope.ids));
     if (!where) return fail("INTERNAL");

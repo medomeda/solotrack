@@ -8,8 +8,8 @@
 - **Nom du produit** : Plateforme BLM Consulting (nom commercial à définir)
 - **Une phrase** : Plateforme tout-en-un pour coachs et formateurs — CRM, capture de leads, emailing, rendez-vous, formations, réseaux sociaux et blog, organisés autour du contact.
 - **Cible** : Medo (coach, BLM Consulting) et son équipe de 2-3 personnes ; à terme, revente à d'autres coachs et formateurs indépendants (SaaS multi-tenant)
-- **Statut** : `scaffolding` — aucun code applicatif ; documentation produit en place, stack actée (ADR 001)
-- **Phase active** : **Phase 1 — CRM** (backlog : `docs/TASKS.md`)
+- **Statut** : `développement` — CRM (Phase 1) et Quiz (Phase 2, épics 2.1 et 2.5 lot 1) codés et testés ; épics 2.2 et 2.4 mis de côté ; stack actée (ADR 001)
+- **Phase active** : **Phase 3 — Email Marketing Automation** (démarrée le 2026-12-01 avant la clôture de la Phase 2, écart consigné au Journal ; Phases 1 et 2 : voir `docs/TASKS.md` et `docs/JOURNAL.md`)
 
 ## 2. Documents du projet
 

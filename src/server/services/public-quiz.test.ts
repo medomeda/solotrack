@@ -290,7 +290,7 @@ describe("soumission : contact existant", () => {
     expect(rows[0]?.consentAt).toBeInstanceOf(Date);
 
     const types = (await activitiesOf(existing.id)).map((x) => x.type).sort();
-    expect(types).toEqual(["quiz_completed", "quiz_completed", "tag_added"]);
+    expect(types).toEqual(["consent_recorded", "quiz_completed", "quiz_completed", "tag_added"]);
   });
 
   it("le même e-mail dans B n'est pas touché : la soumission sur un quiz de A n'écrit que dans A", async () => {

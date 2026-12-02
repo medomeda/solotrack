@@ -230,7 +230,12 @@ describe("capture différée", () => {
     expect(tagRows.map((t) => t.tagId)).toEqual([a.tagIds[0]]);
 
     const activities = await activitiesOf(contact.id);
-    expect(activities.map((x) => x.type).sort()).toEqual(["contact_created", "quiz_completed", "tag_added"]);
+    expect(activities.map((x) => x.type).sort()).toEqual([
+      "consent_recorded",
+      "contact_created",
+      "quiz_completed",
+      "tag_added",
+    ]);
     expect(activities.find((x) => x.type === "contact_created")?.metadata).toEqual({ origin: "quiz", quizId });
     const completed = activities.find((x) => x.type === "quiz_completed");
     expect(completed?.metadata).toEqual({
@@ -446,7 +451,8 @@ describe("capture différée", () => {
       pipelineStageId: a.stageIds[2],
     });
     const types = (await activitiesOf(existing.id)).map((x) => x.type).sort();
-    expect(types).toEqual(["quiz_completed", "tag_added"]);
+    // + preuve du consentement (porte du texte fermée : statut inchangé, Activité `consent_recorded`)
+    expect(types).toEqual(["consent_recorded", "quiz_completed", "tag_added"]);
   });
 
   it("le même e-mail existant dans B n'est pas touché par une capture sur le quiz de A", async () => {

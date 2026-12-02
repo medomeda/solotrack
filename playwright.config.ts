@@ -45,6 +45,8 @@ export default defineConfig({
       BETTER_AUTH_URL: BASE_URL,
       BETTER_AUTH_SECRET: process.env.BETTER_AUTH_SECRET ?? "",
       AUTH_SIGNUP_ENABLED: "true",
+      // Jamais de réseau en E2E : les e-mails sont simulés (aperçu consultable, aucun appel à Resend)
+      EMAIL_TRANSPORT: "simulated",
     },
   },
 });

@@ -70,6 +70,7 @@ export function ContactsView({
         stages={stages}
         tags={tags}
         canWrite={canWrite}
+        canConfigure={canConfigure}
         isNavigating={isNavigating}
         onQueryChange={onQueryChange}
         onResetFilters={() => onQueryChange(clearFilters(query))}

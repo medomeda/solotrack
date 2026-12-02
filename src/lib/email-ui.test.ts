@@ -1,0 +1,114 @@
+import { describe, expect, it } from "vitest";
+
+import { EMPTY_EMAIL_CONTENT } from "@/server/schemas/email-content";
+
+import {
+  campaignDisplayStatus,
+  describeEmailError,
+  draftIssues,
+  filterCampaigns,
+  parseCampaignFilter,
+  parsePage,
+  summarizeProgress,
+} from "./email-ui";
+
+const zero = {
+  queued: 0,
+  sending: 0,
+  sent: 0,
+  delivered: 0,
+  bounced: 0,
+  complained: 0,
+  failed: 0,
+  excluded: 0,
+  skipped: 0,
+  cancelled: 0,
+};
+
+describe("campaignDisplayStatus", () => {
+  it("déduit « envoyée avec échecs »", () => {
+    expect(campaignDisplayStatus({ status: "sent", hasFailures: true })).toBe("sent_with_failures");
+    expect(campaignDisplayStatus({ status: "sent", hasFailures: false })).toBe("sent");
+    expect(campaignDisplayStatus({ status: "sending", hasFailures: false })).toBe("sending");
+    expect(campaignDisplayStatus({ status: "scheduled", hasFailures: false })).toBe("draft");
+  });
+  it("filtre la liste", () => {
+    const list = [
+      { status: "draft", hasFailures: false },
+      { status: "sent", hasFailures: true },
+    ];
+    expect(filterCampaigns(list, "sent_with_failures")).toHaveLength(1);
+    expect(filterCampaigns(list, "all")).toHaveLength(2);
+    expect(parseCampaignFilter("n'importe quoi")).toBe("all");
+    expect(parseCampaignFilter("draft")).toBe("draft");
+  });
+});
+
+describe("summarizeProgress", () => {
+  it("ne dépasse pas 99 % tant que des messages attendent", () => {
+    const summary = summarizeProgress({ ...zero, sent: 199, queued: 1 });
+    expect(summary).toMatchObject({ total: 200, sent: 199, pending: 1, percent: 99 });
+  });
+  it("atteint 100 % quand tout est traité, exclus non comptés", () => {
+    const summary = summarizeProgress({ ...zero, sent: 8, failed: 2, excluded: 5 });
+    expect(summary).toMatchObject({ total: 10, percent: 100, excluded: 5 });
+  });
+  it("gère une campagne vide", () => {
+    expect(summarizeProgress(zero).percent).toBe(0);
+  });
+});
+
+describe("describeEmailError", () => {
+  it("décrit count_changed avec le nouveau décompte", () => {
+    const message = describeEmailError({
+      success: false,
+      error: "x",
+      code: "VALIDATION",
+      details: { reason: "count_changed", currentCount: 1234 },
+    });
+    expect(message).toContain("1 234");
+  });
+  it("liste les problèmes d'un lancement bloqué", () => {
+    const message = describeEmailError({
+      success: false,
+      error: "x",
+      details: { reason: "launch_blocked", issues: ["L'objet est vide."] },
+    });
+    expect(message).toContain("L'objet est vide.");
+  });
+  it("retombe sur le message du serveur", () => {
+    expect(describeEmailError({ success: false, error: "Introuvable" })).toBe("Introuvable");
+  });
+});
+
+describe("draftIssues", () => {
+  const complete = {
+    name: "Newsletter",
+    subject: "Bonjour",
+    content: { ...EMPTY_EMAIL_CONTENT, blocks: [{ id: "d", type: "divider" as const }] },
+    hasTarget: true,
+    senderComplete: true,
+  };
+  it("ne signale rien d'un brouillon complet", () => {
+    expect(draftIssues(complete)).toEqual([]);
+  });
+  it("signale chaque manque avec son étape", () => {
+    const issues = draftIssues({
+      ...complete,
+      subject: " ",
+      content: EMPTY_EMAIL_CONTENT,
+      hasTarget: false,
+      senderComplete: false,
+    });
+    expect(issues.map((issue) => issue.step)).toEqual(["contenu", "contenu", "destinataires", "envoi"]);
+  });
+});
+
+describe("parsePage", () => {
+  it("borne la page", () => {
+    expect(parsePage("3")).toBe(3);
+    expect(parsePage("0")).toBe(1);
+    expect(parsePage("abc")).toBe(1);
+    expect(parsePage(undefined)).toBe(1);
+  });
+});

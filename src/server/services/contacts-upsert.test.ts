@@ -135,7 +135,11 @@ describe("upsertContactByEmail : enrichissement sans écrasement", () => {
     expect(row?.consentSource).toBe("quiz");
     expect(row?.consentAt?.toISOString()).toBe("2026-01-31T10:00:00.000Z");
     expect(await rowsOf(email)).toHaveLength(1);
-    expect(await activitiesOf(first.data.id)).toHaveLength(1);
+    // `contact_created` + `consent_recorded` (consentement explicite : date ET source, ADR 008 §3)
+    expect((await activitiesOf(first.data.id)).map((a) => a.type).sort()).toEqual([
+      "consent_recorded",
+      "contact_created",
+    ]);
   });
 
   it("complète les champs null (prénom, nom, téléphone, consentement, origine, étape) d'un contact incomplet", async () => {
@@ -167,7 +171,9 @@ describe("upsertContactByEmail : enrichissement sans écrasement", () => {
       type: "prospect", // le type n'est jamais modifié
     });
     expect(row?.consentAt?.toISOString()).toBe("2026-02-01T07:30:00.000Z");
-    expect(await activitiesOf(id)).toHaveLength(0);
+    // Seule Activité : le consentement explicite enregistré (unknown -> granted)
+    expect((await activitiesOf(id)).map((a) => a.type)).toEqual(["consent_recorded"]);
+    expect(row?.consentStatus).toBe("granted");
   });
 
   it("e-mail avec une autre casse et des espaces : même contact", async () => {
