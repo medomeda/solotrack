@@ -15,6 +15,7 @@ import {
   launchCampaign,
   listCampaignMessages,
   previewRecipients,
+  relaunchDispatch,
   removeContactsFromCampaign,
   retryFailedMessages,
   updateCampaign,
@@ -410,6 +411,33 @@ describe("annulation, renvoi, duplication, suppression", () => {
     expect(firstRecipients.has(second.recipients[0] as string)).toBe(true);
     expect(await withStatus(campaignId, "sent")).toHaveLength(4);
     expect((await getCampaign(ws.ctx(), campaignId))?.status).toBe("sent");
+  });
+
+  it("relancer l'envoi : rend échus les messages en attente (sans attendre la reprise), admin seulement côté action, jamais hors du workspace", async () => {
+    await insertGrantedContacts(ws, 3);
+    const campaignId = await createReadyCampaign(ws);
+    await launchWithPreview(ws, campaignId);
+    // Échec temporaire : les messages repartent en file avec une attente de reprise dans le futur
+    const flaky = new FakeTransport((call) =>
+      call.emails.map(() => ({ status: "retryable", code: "provider_unavailable" })),
+    );
+    await dispatchEmails({ workspaceId: ws.workspaceId, transport: flaky });
+    const waiting = await messagesOf(campaignId);
+    expect(waiting.every((m) => m.status === "queued" && (m.nextAttemptAt?.getTime() ?? 0) > Date.now())).toBe(true);
+    // Sans relance, rien ne part avant l'échéance
+    const early = new FakeTransport();
+    await dispatchEmails({ workspaceId: ws.workspaceId, transport: early });
+    expect(early.recipients).toHaveLength(0);
+
+    expect(await relaunchDispatch(ws.ctx(), campaignId)).toMatchObject({ success: true, data: { pending: 3 } });
+    const transport = new FakeTransport();
+    await dispatchEmails({ workspaceId: ws.workspaceId, transport });
+    expect(transport.recipients).toHaveLength(3);
+    expect((await getCampaign(ws.ctx(), campaignId))?.status).toBe("sent");
+    // Une Campagne terminée n'est plus relançable ; un autre workspace ne la voit pas
+    expect(await relaunchDispatch(ws.ctx(), campaignId)).toMatchObject({ success: false, code: "VALIDATION" });
+    const other = await createTestWorkspace("camp-autre");
+    expect(await relaunchDispatch(other.ctx(), campaignId)).toMatchObject({ success: false, code: "NOT_FOUND" });
   });
 
   it("renvoyer les échecs : un contact désinscrit ou injoignable entre-temps n'est JAMAIS renvoyé", async () => {

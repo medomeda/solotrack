@@ -38,6 +38,7 @@ import {
   listCampaigns,
   previewRecipients,
   type RecipientPreview,
+  relaunchDispatch,
   removeContactsFromCampaign,
   retryFailedMessages,
   updateCampaign,
@@ -189,6 +190,25 @@ export async function retryFailedMessagesAction(input: unknown): Promise<Result<
     async (ctx, data) => {
       const result = await retryFailedMessages(ctx, data.campaignId);
       if (result.success && result.data.requeued > 0) scheduleDispatch(ctx.workspaceId);
+      return result;
+    },
+    PATHS,
+  );
+}
+
+/**
+ * Entrée : `{ campaignId }`. Rôle : admin (droit `send`). Relance le traitement des messages en attente d'une Campagne en
+ * cours d'envoi, sans attendre la reprise automatique. Sortie : `{ pending }` (messages remis à l'échéance) ; le traitement
+ * part juste après la réponse.
+ */
+export async function relaunchDispatchAction(input: unknown): Promise<Result<{ pending: number }>> {
+  return runAction(
+    input,
+    campaignIdSchema,
+    "send",
+    async (ctx, data) => {
+      const result = await relaunchDispatch(ctx, data.campaignId);
+      if (result.success && result.data.pending > 0) scheduleDispatch(ctx.workspaceId);
       return result;
     },
     PATHS,

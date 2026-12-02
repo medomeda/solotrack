@@ -948,6 +948,51 @@ export async function cancelCampaign(
 }
 
 /**
+ * « Relancer l'envoi » (admin) : rend immédiatement échus les messages en attente d'une Campagne en cours d'envoi, sans attendre
+ * l'attente de reprise (2 puis 10 min) ni la prochaine exécution planifiée (Vercel Hobby : GitHub Action toutes les 15 min).
+ * Le plafond de 3 tentatives, les plafonds jour/mois et la revérification de l'éligibilité restent appliqués à l'envoi.
+ */
+export async function relaunchDispatch(
+  ctx: WorkspaceContext,
+  campaignId: string,
+): Promise<Result<{ pending: number }>> {
+  try {
+    return await db.transaction(async (tx) => {
+      const [row] = await tx
+        .select({ status: emailCampaigns.status })
+        .from(emailCampaigns)
+        .where(and(eq(emailCampaigns.workspaceId, ctx.workspaceId), eq(emailCampaigns.id, campaignId)))
+        .limit(1)
+        .for("update");
+      if (!row) return fail("NOT_FOUND");
+      if (row.status !== "sending") {
+        return fail(
+          "VALIDATION",
+          { reason: "not_retryable" },
+          "Seule une Campagne en cours d'envoi peut être relancée.",
+        );
+      }
+      const due = await tx
+        .update(emailMessages)
+        .set({ nextAttemptAt: sql`now()` })
+        .where(
+          and(
+            eq(emailMessages.workspaceId, ctx.workspaceId),
+            eq(emailMessages.campaignId, campaignId),
+            eq(emailMessages.kind, "campaign"),
+            eq(emailMessages.status, "queued"),
+          ),
+        )
+        .returning({ id: emailMessages.id });
+      return ok({ pending: due.length });
+    });
+  } catch (e) {
+    log("error", "email.campaign.relaunch_error", { workspaceId: ctx.workspaceId, errorName: errName(e) });
+    return fail("INTERNAL");
+  }
+}
+
+/**
  * « Renvoyer les échecs » (admin) : `failed` -> `queued` (tentatives remises à zéro, NOUVELLE clé de lot : les messages
  * déjà servis ne sont jamais touchés). La Campagne repasse `sending`.
  */

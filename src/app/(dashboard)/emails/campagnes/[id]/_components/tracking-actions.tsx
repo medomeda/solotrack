@@ -4,7 +4,7 @@ import { useState } from "react";
 
 import { useRouter } from "next/navigation";
 
-import { Ban, Copy, RotateCcw, Trash2 } from "lucide-react";
+import { Ban, Copy, RotateCcw, Send, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
 import { DeleteConfirmationDialog } from "@/components/delete-confirmation-dialog";
@@ -12,7 +12,11 @@ import { ConfirmDialog } from "@/components/lead-magnets/confirm-dialog";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { describeEmailError, formatNumber, plural } from "@/lib/email-ui";
-import { cancelCampaignAction, retryFailedMessagesAction } from "@/server/actions/email-campaigns";
+import {
+  cancelCampaignAction,
+  relaunchDispatchAction,
+  retryFailedMessagesAction,
+} from "@/server/actions/email-campaigns";
 
 import { deletionDescription, useCampaignActions } from "../../_components/campaign-row-actions";
 
@@ -76,6 +80,26 @@ export function TrackingActions({
     }
   }
 
+  /** Relance sans attendre la reprise automatique (2 puis 10 min, puis exécution planifiée) ; l'envoi part après la réponse. */
+  async function relaunch() {
+    setIsBusy(true);
+    const result = await relaunchDispatchAction({ campaignId });
+    setIsBusy(false);
+    if (result.success) {
+      toast.success(
+        result.data.pending > 0
+          ? `Envoi relancé pour ${formatNumber(result.data.pending)} ${plural(result.data.pending, "message en attente", "messages en attente")}`
+          : "Aucun message en attente à relancer",
+      );
+      // L'envoi part juste après la réponse : on relit l'état deux fois, à quelques secondes d'écart
+      router.refresh();
+      window.setTimeout(() => router.refresh(), 4000);
+      window.setTimeout(() => router.refresh(), 10000);
+    } else {
+      toast.error(describeEmailError(result));
+    }
+  }
+
   const isSending = status === "sending";
 
   return (
@@ -102,6 +126,12 @@ export function TrackingActions({
         >
           {isBusy ? <Spinner aria-label="Traitement en cours" /> : <RotateCcw />}
           Renvoyer les échecs
+        </Button>
+      ) : null}
+      {canSend && isSending && pendingCount > 0 ? (
+        <Button type="button" className="cursor-pointer" disabled={isBusy} onClick={() => void relaunch()}>
+          {isBusy ? <Spinner aria-label="Traitement en cours" /> : <Send />}
+          Relancer l'envoi
         </Button>
       ) : null}
       {canSend && isSending && pendingCount > 0 ? (
