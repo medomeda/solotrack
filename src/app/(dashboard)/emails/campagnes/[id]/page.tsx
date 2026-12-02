@@ -6,6 +6,7 @@ import type { Metadata } from "next";
 import { z } from "zod";
 
 import { CampaignStatusBadge } from "@/components/emails/campaign-status-badge";
+import { KpiStrip } from "@/components/kpi-strip";
 import { Panel } from "@/components/panel";
 import { SKIP_REASON_LABELS } from "@/lib/email-labels";
 import {
@@ -14,6 +15,7 @@ import {
   formatDateTime,
   formatDay,
   formatNumber,
+  formatRate,
   MESSAGE_FILTERS,
   parseEditorStep,
   parseMessageFilter,
@@ -26,6 +28,7 @@ import { getBrandProfile } from "@/server/services/brand-profile";
 import { listCampaignSelection } from "@/server/services/email-campaign-selection";
 import { getCampaign, listCampaignMessages } from "@/server/services/email-campaigns";
 import { getEmailSettings } from "@/server/services/email-settings";
+import { getCampaignEngagement } from "@/server/services/email-stats";
 import { can } from "@/server/services/permissions";
 import { listSegments } from "@/server/services/segments";
 import { listTagOptions } from "@/server/services/workspace-catalog";
@@ -38,6 +41,17 @@ import { MessagesTable } from "./_components/messages-table";
 import { TrackingActions } from "./_components/tracking-actions";
 
 export const metadata: Metadata = { title: "Campagne" };
+
+/** Lien cliqué affiché sans paramètres d'adresse (jetons, identifiants) : domaine et chemin seulement, en texte simple. */
+function displayLink(raw: string): string {
+  try {
+    const url = new URL(raw);
+    const path = url.pathname === "/" ? "" : url.pathname;
+    return `${url.hostname}${path}`;
+  } catch {
+    return "Lien";
+  }
+}
 
 type PageProps = {
   params: Promise<{ id: string }>;
@@ -87,6 +101,7 @@ export default async function Page({ params, searchParams }: PageProps) {
     page,
   });
 
+  const engagement = await getCampaignEngagement(ctx, id);
   const status = campaignDisplayStatus(campaign);
   const progress = summarizeProgress(campaign.progress);
   const excludedTotal = Object.values(campaign.excludedCounts ?? {}).reduce((sum, value) => sum + value, 0);
@@ -203,6 +218,65 @@ export default async function Page({ params, searchParams }: PageProps) {
           ) : null}
         </div>
       </Panel>
+
+      {engagement && engagement.sent > 0 ? (
+        <Panel
+          title="Statistiques d'engagement"
+          description="Taux calculés sur les messages délivrés ; les clics comptent chaque destinataire une seule fois"
+        >
+          <div className="space-y-4" data-testid="campaign-stats">
+            <KpiStrip
+              items={[
+                {
+                  label: "Délivrés",
+                  value: formatNumber(engagement.delivered),
+                  detail: `${formatRate(engagement.deliveredRate)} des envoyés`,
+                },
+                {
+                  label: "Clics",
+                  value: formatNumber(engagement.uniqueClicks),
+                  detail: `${formatRate(engagement.clickRate)} des délivrés · ${formatNumber(engagement.totalClicks)} au total · indicatif`,
+                },
+                {
+                  label: "Désinscriptions",
+                  value: formatNumber(engagement.unsubscribed),
+                  detail: `${formatRate(engagement.unsubscribeRate)} des délivrés`,
+                },
+                {
+                  label: "Rebonds",
+                  value: formatNumber(engagement.bounced),
+                  detail: `${formatNumber(engagement.complained)} ${plural(engagement.complained, "plainte", "plaintes")}`,
+                },
+              ]}
+            />
+            {engagement.tracksOpens ? (
+              <p className="text-sm">
+                <span className="text-muted-foreground">Ouvertures (indicatif) : </span>
+                <span className="font-medium tabular-nums">{formatNumber(engagement.uniqueOpens ?? 0)}</span>{" "}
+                <span className="text-muted-foreground">({formatRate(engagement.openRate ?? null)} des délivrés)</span>
+              </p>
+            ) : null}
+            <p className="text-muted-foreground text-xs">
+              Un clic peut venir d'un scanner de liens de messagerie professionnelle : ce chiffre est indicatif.
+            </p>
+            {engagement.topLinks.length > 0 ? (
+              <div className="space-y-2">
+                <h4 className="font-medium text-sm">Liens les plus cliqués</h4>
+                <ol className="divide-y text-sm">
+                  {engagement.topLinks.map((item) => (
+                    <li key={item.link} className="flex items-center justify-between gap-4 py-2">
+                      <span className="min-w-0 break-all">{displayLink(item.link)}</span>
+                      <span className="shrink-0 text-muted-foreground tabular-nums">
+                        {formatNumber(item.uniqueClicks)} {plural(item.uniqueClicks, "destinataire", "destinataires")}
+                      </span>
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            ) : null}
+          </div>
+        </Panel>
+      ) : null}
 
       <Panel title="Messages" description="Un message par destinataire, avec le motif des échecs et des exclusions">
         <div className="space-y-4">

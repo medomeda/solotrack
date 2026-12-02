@@ -240,3 +240,9 @@ Vitest d'intégration sur `blm_test` avec `FakeTransport` ; initialisation qui f
 - **§3 consentement, méthode « api »** : l'API (`POST /api/contacts`, y compris pour un éditeur) ne remet **jamais** un contact `withdrawn` à `granted`, même avec une date postérieure au retrait (PRD §4.5). Seuls un nouveau consentement explicite du contact (case cochée d'un quiz) ou « Se réabonner » le peuvent. `unknown → granted` par l'API reste permis (contrat de capture des modules, tracé par une Activité `consent_recorded`).
 - **§11 désinscription, limitation de débit** : trois compteurs séparés par IP : affichage de la page (300), boutons « Me désinscrire » / « Se réabonner » (30), POST « un clic » RFC 8058 (3000, le jeton HMAC authentifie déjà la demande).
 - **§8 webhook** : corps de plus de 256 Ko refusé (413) avant toute lecture.
+
+## Amendement du 2026-12-02 (épic 3.4)
+
+- **§8.6 clics et ouvertures** : le webhook ne se contente plus de conserver l'événement. Le premier clic d'un message pose `first_clicked_at` et écrit l'Activité `email_clicked` (une seule par contact et par campagne, quel que soit le lien) ; la première ouverture pose `first_opened_at` (ouvertures ignorées si `track_opens` est faux).
+- **§8 / §12 lien cliqué** : `email_events.data.link` est assaini à l'écriture (`sanitizeClickLink`) : seul `http(s)` sous la forme origine + chemin est conservé, sans requête ni fragment (le pied de page contient le jeton de désinscription), caractères de contrôle encodés, 500 caractères au plus ; tout le reste devient `null`. L'Activité `email_clicked` n'écrit pas le lien dans son `metadata`. Les « liens les plus cliqués » regroupent donc les variantes d'un même chemin.
+- **Statistiques** : taux calculés sur les délivrés, plafonnés à 100 % ; les messages du transport simulé sont exclus des totaux en production seulement (PRD de phase §6.1).

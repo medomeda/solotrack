@@ -128,6 +128,12 @@ export function formatNumber(value: number): string {
   return numberFormat.format(value);
 }
 
+/** Taux (fraction) en pourcentage français ; « — » quand il n'est pas calculable (dénominateur nul). */
+export function formatRate(rate: number | null): string {
+  if (rate === null) return "—";
+  return `${new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 1 }).format(rate * 100)} %`;
+}
+
 export function plural(count: number, singular: string, pluralForm: string): string {
   return count > 1 ? pluralForm : singular;
 }

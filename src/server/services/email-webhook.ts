@@ -32,6 +32,21 @@ const EVENT_TYPES: Record<string, EmailEventType> = {
   "email.opened": "opened",
 };
 
+/**
+ * Lien cliqué conservé à l'écriture : http(s) seulement, sans paramètres ni fragment (jetons, identifiants, adresse
+ * du destinataire), sans caractère de contrôle, borné à 500 caractères. Tout le reste (javascript:, data:, illisible) : null.
+ */
+export function sanitizeClickLink(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  try {
+    const url = new URL(raw.trim());
+    if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+    return `${url.origin}${url.pathname}`.slice(0, 500);
+  } catch {
+    return null;
+  }
+}
+
 export type WebhookOutcome = "applied" | "duplicate" | "ignored";
 
 export async function applyResendEvent(tx: DbTransaction, svixId: string, event: ResendEvent): Promise<WebhookOutcome> {
@@ -64,7 +79,7 @@ export async function applyResendEvent(tx: DbTransaction, svixId: string, event:
   const bounceType = event.data.bounce?.type ?? null;
   let data: Record<string, unknown> | null = null;
   if (type === "bounced") data = { bounceType };
-  else if (type === "clicked") data = { link: event.data.click?.link ?? null };
+  else if (type === "clicked") data = { link: sanitizeClickLink(event.data.click?.link) };
 
   const inserted = await tx
     .insert(emailEvents)
@@ -143,7 +158,28 @@ export async function applyResendEvent(tx: DbTransaction, svixId: string, event:
         status: sql`case when ${emailMessages.status} in ('sent', 'sending') then 'failed' else ${emailMessages.status} end`,
       })
       .where(where);
+  } else if (type === "clicked") {
+    // Premier clic du message seulement (verrou de ligne : deux clics simultanés n'écrivent qu'une Activité) :
+    // un message par contact et par Campagne, donc une Activité `email_clicked` par contact et par Campagne
+    const first = await tx
+      .update(emailMessages)
+      .set({ firstClickedAt: occurredAt })
+      .where(and(where, sql`${emailMessages.firstClickedAt} is null`))
+      .returning({ id: emailMessages.id });
+    if (first.length > 0 && message.contactId) {
+      await tx.insert(interactions).values({
+        workspaceId: message.workspaceId,
+        contactId: message.contactId,
+        type: "email_clicked",
+        metadata: { campaignId: message.campaignId, messageId: message.id },
+        createdBy: null,
+      });
+    }
+  } else if (type === "opened") {
+    await tx
+      .update(emailMessages)
+      .set({ firstOpenedAt: sql`coalesce(${emailMessages.firstOpenedAt}, ${occurredAt}::timestamptz)` })
+      .where(where);
   }
-  // clicked / opened : événement conservé seulement (statistiques au lot 2)
   return "applied";
 }

@@ -136,3 +136,50 @@ export async function distinctSentContacts(email: string): Promise<number> {
     return rows[0]?.n ?? 0;
   });
 }
+
+export type EngagementSeed = {
+  contactEmail: string;
+  delivered?: boolean;
+  unsubscribed?: boolean;
+  /** Une entrée par événement « clicked » reçu (liens, doublons de destinataire compris). */
+  clicks?: string[];
+};
+
+/** Campagne envoyée hier avec ses messages et événements de clic ; renvoie son identifiant. Dates : `now()` côté base. */
+export async function seedEngagement(email: string, name: string, messages: EngagementSeed[]): Promise<string> {
+  return withPool(async (pool) => {
+    const ws = await workspaceIdOf(pool, email);
+    const { rows } = await pool.query<{ id: string }>(
+      `INSERT INTO email_campaigns (workspace_id, name, subject, status, target_mode, launched_at, recipient_count)
+       VALUES ($1, $2, 'Objet de test', 'sent', 'all', now() - interval '1 day', $3) RETURNING id`,
+      [ws, name, messages.length],
+    );
+    const campaignId = rows[0]?.id ?? "";
+    for (const message of messages) {
+      const inserted = await pool.query<{ id: string }>(
+        `INSERT INTO email_messages (workspace_id, campaign_id, contact_id, status, dedupe_key, transport, sent_at, delivered_at, unsubscribed_at)
+         SELECT $1::uuid, $2::uuid, c.id, $4::text, 'campaign:' || ($2::uuid)::text || ':' || c.id::text, 'resend',
+                now() - interval '1 day', CASE WHEN $5::boolean THEN now() - interval '1 day' END, CASE WHEN $6::boolean THEN now() - interval '1 day' END
+         FROM contacts c WHERE c.workspace_id = $1::uuid AND c.email = $3::text RETURNING id`,
+        [
+          ws,
+          campaignId,
+          message.contactEmail,
+          message.delivered === false ? "sent" : "delivered",
+          message.delivered !== false,
+          message.unsubscribed === true,
+        ],
+      );
+      const messageId = inserted.rows[0]?.id;
+      if (!messageId) throw new Error(`contact introuvable : ${message.contactEmail}`);
+      for (const link of message.clicks ?? []) {
+        await pool.query(
+          `INSERT INTO email_events (workspace_id, message_id, provider_event_id, type, occurred_at, data)
+           VALUES ($1, $2, gen_random_uuid()::text, 'clicked', now() - interval '1 day', jsonb_build_object('link', $3::text))`,
+          [ws, messageId, link],
+        );
+      }
+    }
+    return campaignId;
+  });
+}

@@ -307,10 +307,10 @@
 
 | User story | Tâches | Statut |
 |---|---|---|
-| En tant que coach, je veux savoir ce qui est lu et cliqué | [backend] Événement clic du webhook, comptage par destinataire unique, Activité `email_clicked` (une fois par contact et Campagne), liens les plus cliqués ; réglage « Mesurer les ouvertures » (désactivé par défaut, « indicatif ») | ⬜ |
-| | [backend] Agrégats scopés au workspace par Campagne et par période (envoyés, délivrés, clics, désinscriptions, rebonds ; taux sur les délivrés, « — » si dénominateur nul) | ⬜ |
-| | [frontend] Emails > Vue d'ensemble réelle (indicateurs, graphique des 12 semaines, sélecteur de période du tableau de bord) et détail d'une Campagne | ⬜ |
-| Qualité et sécurité | [qa] Vitest : rejeu d'événements, unicité des clics, ouvertures absentes par défaut, dénominateur nul, totaux cohérents ; isolation | ⬜ |
+| En tant que coach, je veux savoir ce qui est lu et cliqué | [backend] Événement clic du webhook, comptage par destinataire unique, Activité `email_clicked` (une fois par contact et Campagne), liens les plus cliqués ; réglage « Mesurer les ouvertures » (désactivé par défaut, « indicatif ») | ✅ |
+| | [backend] Agrégats scopés au workspace par Campagne et par période (envoyés, délivrés, clics, désinscriptions, rebonds ; taux sur les délivrés, « — » si dénominateur nul) | ✅ |
+| | [frontend] Emails > Vue d'ensemble réelle (indicateurs, graphique des 12 semaines, sélecteur de période du tableau de bord) et détail d'une Campagne | ✅ |
+| Qualité et sécurité | [qa] Vitest : rejeu d'événements, unicité des clics, ouvertures absentes par défaut, dénominateur nul, totaux cohérents ; isolation | ✅ |
 
 **Critère de fin d'épic :** tous les critères du PRD de phase §6.3 vérifiés par exécution.
 
@@ -347,7 +347,7 @@
 | 3.6 Fondations d'envoi | 🟨 (codé et validé par QA, mode simulé ; reste l'envoi réel de bout en bout par l'application, les prérequis de déploiement et le vrai webhook) |
 | 3.5 Conformité RGPD | 🟨 (codé et validé par QA ; reste la revue du texte de consentement du quiz et l'attestation de la base de Medo) |
 | 3.2 Campagnes ponctuelles (avec 3.3 minimal) | 🟨 (codé et validé par QA, mode simulé ; « Programmer l'envoi » reporté ; reste l'envoi réel de bout en bout) |
-| 3.4 Statistiques d'engagement | ⬜ |
+| 3.4 Statistiques d'engagement | 🟨 (codé et validé par QA ; reste à vérifier les clics avec de vrais événements Resend en préproduction : webhook public + vrai secret) |
 | 3.3 Modèles réutilisables | ⬜ |
 | 3.1 Séquences automatisées | ⬜ |
 
