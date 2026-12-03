@@ -338,17 +338,23 @@
 
 ## Épic 3.1 — Séquences automatisées
 
+*(Tâches précisées le 2026-12-03 d'après l'ADR 009 et la spec §13, voir Journal. Deux sous-lots : **3.1a** = plus petit lot utile, couvre tous les critères du PRD §7.4 ; **3.1b** = confort.)*
+
 | User story | Tâches | Statut |
 |---|---|---|
-| Préalable | [architect] Spec du moteur : déclencheurs (Étiquette ajoutée, quiz terminé), inscription unique et postérieure à l'activation, état par contact, exécution et horloge, éligibilité revérifiée à chaque e-mail, abandon des messages en retard de plus de 7 jours, tables avec `workspaceId` ; migration via `/migrate-db` | ⬜ |
-| En tant que coach, je veux créer une Séquence | [frontend] Liste des Séquences et parcours d'une Séquence (déclencheur, e-mails, délais), éditeur de blocs commun ; activer, pause | ⬜ |
-| | [backend] CRUD de Séquence validé par Zod, rôles (admin active, éditeur rédige) | ⬜ |
-| En tant que coach, je veux que l'événement inscrive le contact | [backend] Inscription sur étiquette ajoutée ou quiz terminé (une fois par contact), sortie sur désinscription, rebond, suppression ou consentement manquant, Activités d'entrée, de sortie et `email_sent` | ⬜ |
-| | [backend] Exécution des délais (heure fixe de Paris), partage du plafond avec les Campagnes, modification d'une Séquence active, pause sans rafale | ⬜ |
-| | [frontend] Statistiques par e-mail et nombre d'inscrits ; panneau « Séquences actives » de la vue d'ensemble | ⬜ |
-| Qualité et sécurité | [qa] Vitest avec horloge simulée (délais, désinscription au jour 3, pause, modification, une seule entrée, contacts antérieurs non inscrits) ; isolation ; Playwright : quiz terminé → premier e-mail simulé → suite | ⬜ |
+| Préalable | [architect] Conception du moteur : ADR 009 (Accepté le 2026-12-03, 6 points validés) et `phase-3-spec-technique.md` §13 (4 tables, colonnes additives de `email_messages`, déclencheurs dans la transaction de l'événement, horloge `dueAtSql`, ordonnanceur avant l'exécuteur, versions du contenu envoyé, sorties, pause sans rafale, abandon au-delà de 7 jours, rôles, tests, migration `0007`) | ✅ |
+| | [backend] **3.1a** Schéma Drizzle (`src/db/schema/email-sequences.ts`, `email-messages.ts`, constantes) puis migration `0007_sequences_emails` via `/migrate-db` (plan, confirmation, rollback `drizzle/rollbacks/sequences_emails.sql`, contrôles après migration) — spec §13.1 et §13.9 ; **seulement après validation de l'ADR 009** | ✅ (appliquée sur `blm_dev` et `blm_test` le 2026-12-03) |
+| En tant que coach, je veux créer une Séquence | [backend] **3.1a** Schémas Zod, service `email-sequences.ts` et Server Actions : CRUD de Séquence et de ses e-mails, limites (50 Séquences, 20 e-mails), modification seulement en brouillon ou en pause, versions (`revision`), activation avec contrôles bloquants (`activationIssues`, dont emplacements à remplacer) et avertissements, pause, suppression ; droits `write` / `send` / `delete` — spec §13.2 à §13.4 | ⬜ |
+| | [frontend] **3.1a** Emails > Séquences (liste), parcours d'une Séquence (déclencheur, heure, e-mails et attentes, statistiques par e-mail, inscriptions par statut et motif, dialogue d'activation, bandeaux « active » et « déclencheur supprimé »), éditeur d'un e-mail réutilisant l'éditeur de blocs (composants déplacés dans `src/components/emails/`) ; jamais le mot « étape » dans l'interface — spec §13.6 | ⬜ |
+| En tant que coach, je veux que l'événement inscrive le contact | [backend] **3.1a** `sequence-enrollment.ts` : inscription dans la transaction de l'événement (`addTagToContact`, `bulkAddTag`, `writeCaptureInTx` pour l'Étiquette du profil et le quiz terminé), unique en base, seulement dans une Séquence active ; `after()` pour le premier e-mail ; Activités `sequence_entered` — spec §13.5 | ⬜ |
+| | [backend] **3.1a** `sequence-clock.ts` et `sequence-scheduler.ts` branchés dans `dispatchEmails` : échéance en jours à heure fixe de Paris, éligibilité à chaque e-mail (sortie tracée), un seul e-mail en file par inscription, abandon tracé au-delà de 7 jours, fin de parcours ; exécuteur : file commune Campagnes + Séquences, Séquences prioritaires sous plafond, version figée à la première réclamation, Activité `email_sent` avec Séquence et e-mail — spec §13.3 et §13.5 | ⬜ |
+| | [backend] **3.1a** Sorties et pauses : désinscription et plainte (`withdrawConsentInTx`), rebond définitif (webhook), suppression d'Étiquette ou de quiz déclencheur → Séquence en pause signalée (`deleteTag`, `deleteQuiz`, impact annoncé dans leurs dialogues) ; Activités `sequence_exited` ; libellés et rendu du fil de la fiche contact | ⬜ |
+| | [backend] + [frontend] **3.1a** Statistiques par e-mail de Séquence (`getSequenceEngagement`, mêmes définitions que 3.4) et décomptes d'inscrits dans la liste | ⬜ |
+| | [backend] + [frontend] **3.1a** Correctif (défaut du lot 1, voir Journal du 2026-12-03) : l'objet d'une Activité `email_sent` s'affiche sur la fiche contact (l'exécuteur l'écrit dans `content`, la fiche le lit dans `metadata.subject`) ; même règle pour les e-mails de Séquence ; test | ⬜ |
+| | [backend] + [frontend] **3.1b** Liste paginée des inscrits ; panneau « Séquences actives » réel de la vue d'ensemble ; « Partir d'un Modèle » pour un e-mail ; « voir l'e-mail tel qu'envoyé » ; dupliquer une Séquence ; modification en direct d'une Séquence active (admin) si l'utilisateur la veut | ⬜ |
+| Qualité et sécurité | [qa] **3.1a** Vitest avec horloge simulée (délais J0/J2/J5, changement d'heure, désinscription au jour 3, sans consentement : inscrit puis sorti, pause et reprise sans rafale, abandon au-delà de 7 jours, modification en pause, une seule entrée, contacts antérieurs non inscrits, priorité sous plafond, version figée) ; suppressions en cascade (Séquence, workspace, contact) ; rôles ; isolation ; Playwright : quiz terminé → premier e-mail simulé → suite → désinscription — spec §13.7 | ⬜ |
 
-**Critère de fin d'épic :** un quiz terminé avec consentement déclenche une Séquence de trois e-mails (J0, J2, J5) qui s'arrête à la désinscription ; critères du PRD de phase §7.4 vérifiés par exécution.
+**Critère de fin d'épic :** un quiz terminé avec consentement déclenche une Séquence de trois e-mails (J0, J2, J5) qui s'arrête à la désinscription ; critères du PRD de phase §7.4 vérifiés par exécution (sous-lot 3.1a). Le sous-lot 3.1b ne conditionne pas ces critères.
 
 ---
 
@@ -361,6 +367,6 @@
 | 3.2 Campagnes ponctuelles (avec 3.3 minimal) | 🟨 (codé et validé par QA, mode simulé ; « Programmer l'envoi » reporté ; reste l'envoi réel de bout en bout) |
 | 3.4 Statistiques d'engagement | 🟨 (codé et validé par QA ; reste à vérifier les clics avec de vrais événements Resend en préproduction : webhook public + vrai secret) |
 | 3.3 Modèles réutilisables | ✅ (Modèles enregistrés, 7 Modèles de départ avec garde-fou, aperçu sans brouillon ; validé par QA le 2026-12-03 : Vitest 1518, Playwright 147) |
-| 3.1 Séquences automatisées | ⬜ |
+| 3.1 Séquences automatisées | 🟨 (conception validée, migration `0007` appliquée le 2026-12-03 ; moteur, écrans et QA du lot 3.1a à faire) |
 
 **Phase 3 terminée quand :** tous les épics ci-dessus sont ✅ et leurs critères d'acceptation (`docs/phases/phase-3-prd.md`) validés par Medo en conditions réelles (envoi réel depuis le domaine vérifié). Écart assumé : démarrée avant la clôture de la Phase 2 (Journal du 2026-12-01).

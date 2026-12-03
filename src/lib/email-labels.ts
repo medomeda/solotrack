@@ -48,6 +48,8 @@ export const SKIP_REASON_LABELS: Record<EmailSkipReason, string> = {
   unreachable: "Adresse injoignable",
   invalid_email: "Adresse invalide",
   campaign_cancelled: "Campagne annulée",
+  too_late: "Envoi trop tardif",
+  step_removed: "E-mail retiré de la Séquence",
 };
 
 /** Codes d'erreur d'envoi (`email_messages.last_error_code`) en français. */

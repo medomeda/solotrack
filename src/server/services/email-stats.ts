@@ -197,12 +197,19 @@ export async function getEmailOverviewStats(
     ),
   ).orderBy(desc(sql`max(${emailMessages.sentAt})`));
 
-  const campaigns: CampaignEngagementRow[] = rows.map((row) => ({
-    campaignId: row.campaignId,
-    name: row.name,
-    subject: row.subject,
-    ...withRates(toCounts(row, tracksOpens)),
-  }));
+  // `campaignId` toujours présent (jointure interne sur la Campagne) : garde de typage seulement
+  const campaigns: CampaignEngagementRow[] = rows.flatMap((row) =>
+    row.campaignId === null
+      ? []
+      : [
+          {
+            campaignId: row.campaignId,
+            name: row.name,
+            subject: row.subject,
+            ...withRates(toCounts(row, tracksOpens)),
+          },
+        ],
+  );
   const totals = withRates(
     sumCounts(
       campaigns.map((row) => row),

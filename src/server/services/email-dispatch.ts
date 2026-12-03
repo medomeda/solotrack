@@ -192,7 +192,8 @@ async function claimBatch(
     const skippedByReason = new Map<string, string[]>();
     for (const row of claimedRows) {
       const contact = row.contactId ? byId.get(row.contactId) : undefined;
-      if (!contact || !row.contactId || !row.batchId) {
+      // `campaignId` toujours présent ici (jointure sur la Campagne) : garde de typage seulement
+      if (!contact || !row.contactId || !row.batchId || !row.campaignId) {
         skippedByReason.set("invalid_email", [...(skippedByReason.get("invalid_email") ?? []), row.id]);
       } else if (contact.reason) {
         skippedByReason.set(contact.reason, [...(skippedByReason.get(contact.reason) ?? []), row.id]);

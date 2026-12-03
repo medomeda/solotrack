@@ -492,3 +492,303 @@ Usage prévu de ce dernier : une Campagne à un seul destinataire (sélection d'
 ### 12 bis.7 Remarque transmise (hors périmètre, non tranchée ici)
 
 `cleanPunctuation` (`src/lib/email-variables.ts`), appliquée à l'objet et au texte brut des e-mails, retire l'espace placée **avant** `; : ! ?` (« Bonjour, ravie ! » devient « ravie! », comportement figé par un test). C'est contraire à la typographie française et touche **toutes** les Campagnes. Correctif proposé : ne retirer l'espace que devant `,` et `.`. Les objets des Modèles de départ évitent `: ? !` en attendant ; les textes des blocs (HTML) ne sont pas concernés.
+
+---
+
+## 13. Lot 3 — Épic 3.1 Séquences automatisées
+
+**Statut :** proposée le 2026-12-03 par l'agent `architect`, **validée par l'utilisateur le même jour** (les 6 points du §13.10 acceptés) ; décisions et alternatives dans l'**ADR 009 (Accepté)**. Schéma Drizzle et migration `0007_sequences_emails` en cours via `/migrate-db`.
+
+### 13.1 Schéma de données
+
+Fichier `src/db/schema/email-sequences.ts` (nouveau, exporté par `index.ts`) pour les quatre tables ; `email-messages.ts` modifié. Mêmes conventions : UUID, `workspace_id` + clés composites `(workspace_id, id)`, valeurs énumérées en `text` + CHECK généré depuis `src/db/constants.ts` (helper `inList`), `updated_at` avec `$onUpdate`. **Aucun `;` littéral dans une expression SQL du schéma** (incident `0005`).
+
+**Constantes** (`src/db/constants.ts`, ajouts **en fin** des listes existantes pour ne pas réordonner leur CHECK) :
+```ts
+EMAIL_SEQUENCE_STATUSES = ["draft", "active", "paused"]
+EMAIL_SEQUENCE_PAUSE_REASONS = ["manual", "trigger_deleted"]
+EMAIL_SEQUENCE_TRIGGER_TYPES = ["tag_added", "quiz_completed"]
+EMAIL_ENROLLMENT_STATUSES = ["active", "completed", "exited"]
+EMAIL_ENROLLMENT_EXIT_REASONS = ["unsubscribed", "unreachable", "unknown_consent", "invalid_email"]
+EMAIL_MESSAGE_KINDS = ["campaign", "test", "sequence"]                        // + "sequence"
+EMAIL_SKIP_REASONS = [...existants, "campaign_cancelled", "too_late", "step_removed"] // + 2 en fin
+EMAIL_SEQUENCE_NAME_MAX_LENGTH = 120
+EMAIL_SEQUENCE_SEND_HOUR_MIN = 6, EMAIL_SEQUENCE_SEND_HOUR_MAX = 21, EMAIL_SEQUENCE_SEND_HOUR_DEFAULT = 9
+EMAIL_SEQUENCE_DELAY_DAYS_MAX = 365
+EMAIL_SEQUENCE_STEPS_MAX = 20, EMAIL_SEQUENCES_MAX = 50
+EMAIL_SEQUENCE_MAX_LATENESS_DAYS = 7
+```
+
+**`email_sequences`**
+
+| Colonne | Type | Contrainte |
+|---|---|---|
+| `id` | `uuid` | PK, `defaultRandom()` |
+| `workspace_id` | `uuid NOT NULL` | FK `organization.id` `cascade` |
+| `name` | `text NOT NULL` | `email_sequences_name_ck` : `char_length(btrim(name)) BETWEEN 1 AND 120 AND char_length(name) <= 120` |
+| `status` | `text NOT NULL DEFAULT 'draft'` | `email_sequences_status_ck` (liste) |
+| `paused_reason` | `text NULL` | `email_sequences_paused_reason_ck` (nul ou liste) |
+| `trigger_type` | `text NULL` | `email_sequences_trigger_type_ck` (nul ou liste) |
+| `trigger_tag_id` | `uuid NULL` | **sans FK** (ADR 009 §1) |
+| `trigger_quiz_id` | `uuid NULL` | **sans FK** |
+| `send_hour` | `smallint NOT NULL DEFAULT 9` | `email_sequences_send_hour_ck` : `BETWEEN 6 AND 21` |
+| `first_activated_at`, `activated_at`, `paused_at` | `timestamptz NULL` | |
+| `activated_by`, `created_by` | `uuid NULL` | FK `user.id` `set null` |
+| `created_at`, `updated_at` | `timestamptz NOT NULL DEFAULT now()` | |
+
+CHECK supplémentaires : `email_sequences_trigger_ck` : `(trigger_type IS NULL AND trigger_tag_id IS NULL AND trigger_quiz_id IS NULL) OR (trigger_type = 'tag_added' AND trigger_tag_id IS NOT NULL AND trigger_quiz_id IS NULL) OR (trigger_type = 'quiz_completed' AND trigger_quiz_id IS NOT NULL AND trigger_tag_id IS NULL)` ; `email_sequences_trigger_required_ck` : `status = 'draft' OR trigger_type IS NOT NULL` ; `email_sequences_paused_ck` : `(status = 'paused') = (paused_reason IS NOT NULL) AND (status <> 'paused' OR paused_at IS NOT NULL)` ; `email_sequences_activated_ck` : `(status <> 'active' OR activated_at IS NOT NULL) AND (status = 'draft' OR first_activated_at IS NOT NULL)`.
+Contraintes et index : `unique email_sequences_workspace_id_uq (workspace_id, id)` ; `index email_sequences_workspace_updated_idx (workspace_id, updated_at DESC)` (liste) ; `index email_sequences_active_trigger_idx (workspace_id, trigger_type) WHERE status = 'active'` (inscription).
+
+**`email_sequence_steps`** (un e-mail de la Séquence ; « étape » n'apparaît jamais dans l'interface, ADR 009 §1)
+
+| Colonne | Type | Contrainte |
+|---|---|---|
+| `id` | `uuid` | PK |
+| `workspace_id` | `uuid NOT NULL` | FK `organization` `cascade` |
+| `sequence_id` | `uuid NOT NULL` | FK composite `email_sequence_steps_sequence_fk (workspace_id, sequence_id) → email_sequences (workspace_id, id)` `cascade` |
+| `position` | `integer NOT NULL` | `>= 0` ; ordre d'affichage et d'envoi, contigu parmi les e-mails non supprimés (maintenu par le service ; **pas d'unicité** : les e-mails supprimés gardent leur dernière position) |
+| `delay_days` | `integer NOT NULL DEFAULT 0` | `BETWEEN 0 AND 365` (0 = immédiatement après l'e-mail précédent ou l'inscription) |
+| `subject` | `text NOT NULL DEFAULT ''` | copie de `email_campaigns_subject_ck` (≤ 200, `!~ '[\r\n]'`) |
+| `preview_text` | `text NULL` | nul ou ≤ 150 |
+| `content` | `jsonb NOT NULL DEFAULT '{"version":1,"firstNameFallback":"","blocks":[]}'` | `jsonb_typeof(content) = 'object'` (le Zod `emailContentSchema` fait foi) |
+| `revision` | `integer NOT NULL DEFAULT 1` | `>= 1` ; +1 à chaque changement d'objet, d'aperçu ou de contenu |
+| `deleted_at` | `timestamptz NULL` | suppression douce |
+| `created_at`, `updated_at` | `timestamptz NOT NULL DEFAULT now()` | |
+
+`unique email_sequence_steps_workspace_id_uq (workspace_id, id)` ; `index email_sequence_steps_workspace_sequence_position_idx (workspace_id, sequence_id, position)`.
+
+**`email_sequence_step_versions`** (contenu réellement envoyé, immuable)
+
+| Colonne | Type | Contrainte |
+|---|---|---|
+| `id` | `uuid` | PK |
+| `workspace_id` | `uuid NOT NULL` | FK `organization` `cascade` |
+| `step_id` | `uuid NOT NULL` | FK composite `(workspace_id, step_id) → email_sequence_steps` `cascade` |
+| `revision` | `integer NOT NULL` | `>= 1` |
+| `subject`, `preview_text`, `content` | comme `email_sequence_steps` | mêmes CHECK |
+| `created_at` | `timestamptz NOT NULL DEFAULT now()` | |
+
+`unique (workspace_id, id)` ; **`unique email_sequence_step_versions_step_revision_uq (workspace_id, step_id, revision)`** (création concurrente sans doublon : `ON CONFLICT DO NOTHING`).
+
+**`email_sequence_enrollments`**
+
+| Colonne | Type | Contrainte |
+|---|---|---|
+| `id` | `uuid` | PK |
+| `workspace_id` | `uuid NOT NULL` | FK `organization` `cascade` |
+| `sequence_id` | `uuid NOT NULL` | FK composite → `email_sequences` `cascade` |
+| `contact_id` | `uuid NOT NULL` | FK composite → `contacts (workspace_id, id)` `cascade` (droit à l'effacement) |
+| `status` | `text NOT NULL DEFAULT 'active'` | liste |
+| `exit_reason` | `text NULL` | nul ou liste |
+| `next_step_id` | `uuid NULL` | FK composite `(workspace_id, next_step_id) → email_sequence_steps` **`no action`** (une Séquence supprimée efface e-mails et inscriptions dans la même instruction ; vérifié par Vitest) |
+| `anchor_at` | `timestamptz NOT NULL` | point de départ du délai de l'e-mail suivant |
+| `next_due_at` | `timestamptz NULL` | échéance de l'e-mail suivant |
+| `enrolled_at` | `timestamptz NOT NULL DEFAULT now()` | |
+| `completed_at`, `exited_at` | `timestamptz NULL` | |
+| `updated_at` | `timestamptz NOT NULL DEFAULT now()` | |
+
+CHECK : `email_sequence_enrollments_status_ck`, `email_sequence_enrollments_exit_reason_ck` (listes) ; `email_sequence_enrollments_exit_ck` : `(status = 'exited') = (exit_reason IS NOT NULL) AND (status <> 'exited' OR exited_at IS NOT NULL)` ; `email_sequence_enrollments_completed_ck` : `status <> 'completed' OR completed_at IS NOT NULL` ; `email_sequence_enrollments_next_ck` : `(next_step_id IS NULL) = (next_due_at IS NULL) AND (status = 'active' OR next_step_id IS NULL)`.
+Contraintes et index : `unique (workspace_id, id)` ; **`unique email_sequence_enrollments_once_uq (workspace_id, sequence_id, contact_id)`** ; `index email_sequence_enrollments_due_idx (next_due_at) WHERE status = 'active' AND next_due_at IS NOT NULL` (**global, sans `workspace_id` en tête, volontairement** : l'ordonnanceur du cron parcourt tous les workspaces, comme `email_messages_due_idx`) ; `index email_sequence_enrollments_workspace_contact_active_idx (workspace_id, contact_id) WHERE status = 'active'` (sorties) ; `index email_sequence_enrollments_workspace_sequence_status_idx (workspace_id, sequence_id, status)` (décomptes, liste des inscrits).
+
+**`email_messages` (modifiée)**
+- `campaign_id` : `DROP NOT NULL`.
+- Colonnes ajoutées, toutes `uuid NULL` : `sequence_id`, `sequence_step_id`, `sequence_step_version_id`, `enrollment_id`.
+- FK composites `cascade` : `email_messages_sequence_fk (workspace_id, sequence_id) → email_sequences`, `email_messages_sequence_step_fk (workspace_id, sequence_step_id) → email_sequence_steps`, `email_messages_sequence_step_version_fk (workspace_id, sequence_step_version_id) → email_sequence_step_versions`, `email_messages_enrollment_fk (workspace_id, enrollment_id) → email_sequence_enrollments`.
+- CHECK régénérés : `email_messages_kind_ck` (+ `sequence`), `email_messages_skip_reason_ck` (+ `too_late`, `step_removed`).
+- CHECK ajoutés :
+  - `email_messages_parent_ck` : `num_nonnulls(campaign_id, sequence_id) = 1 AND (kind <> 'campaign' OR campaign_id IS NOT NULL)` ;
+  - `email_messages_sequence_shape_ck` : `(kind = 'sequence') = (enrollment_id IS NOT NULL) AND (sequence_id IS NULL) = (sequence_step_id IS NULL) AND (sequence_step_version_id IS NULL OR sequence_step_id IS NOT NULL) AND (kind <> 'sequence' OR status IN ('queued', 'skipped', 'cancelled') OR sequence_step_version_id IS NOT NULL)`.
+  - `email_messages_kind_shape_ck` existant inchangé (un message de Séquence a un contact et pas d'adresse stockée).
+- Index ajoutés : `email_messages_workspace_sequence_step_status_idx (workspace_id, sequence_id, sequence_step_id, status) WHERE sequence_id IS NOT NULL` (statistiques, page d'une Séquence) ; `email_messages_workspace_enrollment_pending_idx (workspace_id, enrollment_id) WHERE enrollment_id IS NOT NULL AND status IN ('queued', 'sending')` (garde d'ordre de l'ordonnanceur).
+- `dedupe_key` : `sequence:<enrollmentId>:<stepId>` (message réel) ; `test:sequence:<stepId>:<uuid>` (test).
+
+`interactions_type_ck` : **inchangé** (`sequence_entered`, `sequence_exited` présents depuis `0005`).
+
+### 13.2 Schémas Zod (`src/server/schemas/email-sequences.ts`)
+
+Réutilise `emailSubjectSchema`, `emailPreviewTextSchema`, `emailContentSchema` : **aucune règle de contenu propre aux Séquences**.
+```ts
+sequenceNameSchema    = /* mêmes règles que campaignNameSchema, ≤ 120 */
+sequenceIdSchema      = z.object({ sequenceId: z.uuid() })
+stepRefSchema         = z.object({ sequenceId: z.uuid(), stepId: z.uuid() })
+createSequenceSchema  = z.object({ name: sequenceNameSchema.default("Nouvelle séquence") })
+renameSequenceSchema  = z.object({ sequenceId: z.uuid(), name: sequenceNameSchema })
+sequenceTriggerSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("tag_added"), tagId: z.uuid() }),
+  z.object({ type: z.literal("quiz_completed"), quizId: z.uuid() }),
+])
+updateSequenceSettingsSchema = z.object({
+  sequenceId: z.uuid(),
+  trigger: sequenceTriggerSchema.optional(),
+  sendHour: z.int().min(6).max(21).optional(),
+})
+addStepSchema    = z.object({ sequenceId: z.uuid(), afterStepId: z.uuid().nullable(), delayDays: z.int().min(0).max(365).default(2) })
+updateStepSchema = z.object({
+  sequenceId: z.uuid(), stepId: z.uuid(),
+  subject: emailSubjectSchema.optional(), previewText: emailPreviewTextSchema.nullable().optional(),
+  content: emailContentSchema.optional(), delayDays: z.int().min(0).max(365).optional(),
+})
+moveStepSchema        = stepRefSchema.extend({ direction: z.enum(["up", "down"]) })
+listEnrollmentsSchema = sequenceIdSchema.extend({
+  status: z.enum(["all", "active", "completed", "exited"]).default("all"), page: z.int().min(1).default(1),
+}) // 3.1b
+```
+
+### 13.3 Services
+
+| Fichier | Fonctions | Rôle |
+|---|---|---|
+| `src/server/services/sequence-clock.ts` (nouveau) | `dueAtSql(anchor: SQL, delayDays: SQL, sendHour: SQL): SQL<Date>` ; `SEQUENCE_MAX_LATENESS_MS` | Règle unique de l'ADR 009 §3 : `CASE WHEN d = 0 THEN anchor ELSE (((anchor AT TIME ZONE 'Europe/Paris')::date + d) + make_time(h, 0, 0)) AT TIME ZONE 'Europe/Paris' END` |
+| `src/server/services/email-sequences.ts` (nouveau) | `listSequences`, `getSequence` (e-mails non supprimés, libellé du déclencheur résolu ou « Étiquette supprimée » / « Quiz supprimé », décomptes), `createSequence`, `renameSequence`, `updateSequenceSettings`, `addStep`, `updateStep`, `moveStep`, `deleteStep`, `activateSequence`, `pauseSequence`, `deleteSequence` | CRUD et cycle de vie, tous filtrés par `workspace_id`, Séquence verrouillée `FOR UPDATE` dans chaque transaction d'écriture |
+| `src/lib/email-sequence-rules.ts` (nouveau, pur, client et serveur) | `activationIssues({ sequence, steps, senderComplete, triggerExists, quizConsentReviewed, limits })` → `{ blocking: Issue[]; warnings: Issue[] }` ; `isSequenceEditable(status)` ; `describeDelay(delayDays, sendHour)` (« Immédiatement », « Attendre 2 jours, envoi à 9 h ») | Parité client/serveur comme `draftIssues` / `launchIssues` ; réutilise `placeholderIssues` et `findForbiddenTokens` |
+| `src/server/services/sequence-enrollment.ts` (nouveau) | `enrollOnTagLinkedInTx(tx, workspaceId, tagId, contactIds, at?)`, `enrollOnQuizCompletedInTx(tx, workspaceId, quizId, contactId, at?)` → `{ enrolled: number }` ; `exitActiveEnrollmentsInTx(tx, workspaceId, { contactId } \| { enrollmentIds }, reason)` → nombre ; `pauseSequencesForDeletedTriggerInTx(tx, workspaceId, { tagId } \| { quizId })` → nombre ; `countSequencesUsingTrigger(workspaceId, ref)` (impact affiché avant suppression) | Inscription ensembliste (`INSERT … SELECT … ON CONFLICT DO NOTHING RETURNING` puis `INSERT INTO interactions … SELECT`), sorties et pauses ; **jamais** de `workspace_id` venu du navigateur |
+| `src/server/services/sequence-scheduler.ts` (nouveau) | `advanceSequences({ workspaceId?, now, deadline, batchSize = 200 })` → `{ queued, exited, abandoned, reachedEnd }` ; `completeFinishedEnrollments(workspaceId?, now)` | ADR 009 §4 (réclamation `SKIP LOCKED`, éligibilité, retard, mise en file, avancement, fin) |
+| `src/server/services/email-stats.ts` (modifié) | `countedMessage(kind: "campaign" \| "sequence")` (défaut `campaign`), agrégats partagés ; **nouveau** `getSequenceEngagement(ctx, sequenceId)` → par e-mail (`stepId`, `position`, `subject`, `EngagementStats`, `abandoned`) + inscriptions (`active`, `completed`, `exited` par motif) ; `listSequenceStats(ctx)` (inscrits et taux de clic par Séquence) | Mêmes définitions que 3.4 ; totaux de la vue d'ensemble inchangés (Campagnes) |
+| `src/server/services/email-test.ts` (modifié) | `sendTestEmail` accepte un parent `{ campaignId } \| { sequenceId, stepId }` ; `renderSequenceStepPreview(ctx, { sequenceId, stepId, contactId? })` | Message `kind = 'test'` avec `sequence_id` + `sequence_step_id`, même limite (10 par heure), même pied de page, aucune Activité |
+
+**Algorithme de `advanceSequences`** (une transaction par lot, aucun appel réseau) :
+```sql
+-- 1. Réclamation
+SELECT e.id, e.workspace_id, e.sequence_id, e.contact_id, e.next_step_id, e.next_due_at,
+       st.position, s.send_hour, <exclusionReasonSql sur c> AS reason
+FROM email_sequence_enrollments e
+JOIN email_sequences s ON s.workspace_id = e.workspace_id AND s.id = e.sequence_id AND s.status = 'active'
+JOIN email_sequence_steps st ON st.workspace_id = e.workspace_id AND st.id = e.next_step_id
+JOIN contacts c ON c.workspace_id = e.workspace_id AND c.id = e.contact_id
+WHERE e.status = 'active' AND e.next_due_at <= :now [AND e.workspace_id = :ws]
+  AND NOT EXISTS (SELECT 1 FROM email_messages m WHERE m.workspace_id = e.workspace_id
+                  AND m.enrollment_id = e.id AND m.status IN ('queued', 'sending'))
+ORDER BY e.next_due_at, e.id LIMIT :batch FOR UPDATE OF e SKIP LOCKED
+```
+2. `reason` non nul → `exitActiveEnrollmentsInTx(…, { enrollmentIds }, reason)` (Activité `sequence_exited`).
+3. `:now − next_due_at > 7 jours` → `INSERT INTO email_messages (…, status 'skipped', skip_reason 'too_late')`.
+4. Sinon → `INSERT INTO email_messages (kind 'sequence', sequence_id, sequence_step_id, enrollment_id, contact_id, dedupe_key, status 'queued', next_attempt_at :now) ON CONFLICT (workspace_id, dedupe_key) DO NOTHING`.
+5. Avancement (cas 3 et 4) : `UPDATE email_sequence_enrollments SET anchor_at = :now, next_step_id = nxt.id, next_due_at = dueAtSql(:now, nxt.delay_days, s.send_hour)`, avec `nxt` = premier e-mail de la Séquence, non supprimé, de `position` supérieure (`LATERAL … ORDER BY position, id LIMIT 1`) ; sans suivant : `next_step_id = NULL, next_due_at = NULL`.
+6. Fin d'exécution : `completeFinishedEnrollments` passe à `completed` les inscriptions `active` sans `next_step_id` et sans message `queued`/`sending`, et écrit `sequence_exited` (`reason: completed`) en bloc.
+
+**Transitions de Séquence** (`UPDATE … WHERE workspace_id AND id AND status IN (…) RETURNING` : aucune ligne → `DUPLICATE` ou `NOT_FOUND`) :
+- `activateSequence` : `draft | paused → active` ; `activationIssues` bloquants vides (sinon `VALIDATION`, `details.reason = "activation_blocked"`, `details.issues`) ; pose `activated_at = now`, `activated_by`, `first_activated_at = coalesce(…, now)`, efface `paused_reason` et `paused_at` ; renvoie les avertissements.
+- `pauseSequence` : `active → paused` (`manual`, `paused_at`).
+- `deleteSequence` (`delete`) : suppression (cascade : e-mails, versions, inscriptions, messages) ; Activités conservées ; journal `email.sequence.deleted` ; la confirmation annonce « N inscrits en cours ne recevront plus rien ; les statistiques seront supprimées ; l'historique des contacts est conservé ».
+- **Modifiable** (`isSequenceEditable`) : `draft` et `paused`. En `active`, seul `renameSequence` est permis ; `updateStep`, `addStep`, `deleteStep`, `moveStep`, `updateSequenceSettings` → `VALIDATION`, `details.reason = "sequence_active"` (« Mettez la Séquence en pause pour la modifier »).
+- `updateStep` : incrémente `revision` si objet, aperçu ou contenu changent ; changement de `delay_days` → recalcul des `next_due_at` des inscriptions actives dont `next_step_id` est cet e-mail (`dueAtSql(anchor_at, nouveau délai, send_hour)`) ; `updateSequenceSettings` avec `sendHour` → recalcul de toutes les inscriptions actives de la Séquence (jointure sur leur e-mail suivant).
+- `addStep` (≤ 20 non supprimés ; `afterStepId` nul = en tête) : décale les positions suivantes ; puis rattache au nouvel e-mail les inscriptions actives qui pointaient vers l'e-mail **qui le suit** (ou, ajouté à la fin, celles sans e-mail suivant), échéance recalculée depuis leur `anchor_at`.
+- `deleteStep` : Séquence jamais activée → suppression définitive ; sinon `deleted_at = now` ; inscriptions qui le pointaient → e-mail suivant (ou fin de parcours) ; messages `queued` de cet e-mail → `cancelled` / `step_removed` ; positions recompactées.
+- `moveStep` : seulement si `first_activated_at IS NULL` (sinon `VALIDATION`, `reason = "reorder_locked"`).
+- Limites : 50 Séquences par workspace (`reason = "sequence_limit"`), 20 e-mails par Séquence (`reason = "step_limit"`), contrôlées dans la transaction (dépassement de quelques unités sous écritures simultanées toléré : quota d'usage).
+
+### 13.4 Server Actions (`src/server/actions/email-sequences.ts`)
+
+Toutes via `runAction` (contexte → Zod → droit → ressource dans le workspace → logique → `revalidatePath(["/emails/sequences", "/emails"])`), retour `Result` de `src/lib/result.ts`.
+
+| Action | Entrée | Droit | Retour |
+|---|---|---|---|
+| `listSequencesAction` | — | `read` | `Result<SequenceSummary[]>` (`id`, `name`, `status`, `pausedReason`, `triggerLabel`, `stepCount`, `enrolledTotal`, `enrolledActive`, `clickRate`, `updatedAt`) |
+| `getSequenceAction` | `sequenceIdSchema` | `read` | `Result<SequenceDetail>` (Séquence, e-mails, statistiques par e-mail, décomptes, `activationIssues`) |
+| `createSequenceAction` | `createSequenceSchema` | `write` | `Result<{ id }>` (brouillon avec un premier e-mail vide, `delay_days = 0`) |
+| `renameSequenceAction` | `renameSequenceSchema` | `write` | `Result<{ id }>` |
+| `updateSequenceSettingsAction` | `updateSequenceSettingsSchema` | `write` | `Result<{ id }>` ; Étiquette ou quiz relus dans le workspace (`NOT_FOUND` sinon) |
+| `addSequenceStepAction`, `updateSequenceStepAction`, `moveSequenceStepAction`, `deleteSequenceStepAction` | §13.2 | `write` | `Result<{ id }>` |
+| `sendSequenceStepTestAction` | `stepRefSchema` | `write` | `Result<TestEmailResult>` (non bloqué par les emplacements, comme les Campagnes) |
+| `previewSequenceStepAction` | `stepRefSchema` + `contactId?` | `read` | `Result<RenderedPreview>` (aucune écriture) |
+| `activateSequenceAction` | `sequenceIdSchema` | **`send`** | `Result<{ id; warnings: string[] }>` |
+| `pauseSequenceAction` | `sequenceIdSchema` | **`send`** | `Result<{ id }>` |
+| `deleteSequenceAction` | `sequenceIdSchema` | `delete` | `Result<{ id; activeEnrollments: number }>` |
+| `listSequenceEnrollmentsAction` (3.1b) | `listEnrollmentsSchema` | `read` | `Result<Page<EnrollmentItem>>` (contact, statut, motif, e-mail suivant, échéance, dates) |
+
+Codes : `UNAUTHORIZED`, `FORBIDDEN`, `VALIDATION` (`details.reason` ∈ `activation_blocked`, `sequence_active`, `reorder_locked`, `sequence_limit`, `step_limit`, `content_invalid`), `NOT_FOUND`, `DUPLICATE` (`already_active`, `already_paused`), `INTERNAL`. Messages français dans `src/lib/email-ui.ts` (`describeSequenceError`).
+
+### 13.5 Points d'accroche dans le code existant
+
+| Fichier | Fonction | Modification |
+|---|---|---|
+| `src/server/services/contacts.ts` | `addTagToContact` | si `inserted.length > 0` : `enrollOnTagLinkedInTx(tx, ctx.workspaceId, tagId, [contactId])` dans la même transaction ; retour `{ tags, enrolled }` |
+| `src/server/actions/contacts.ts` | action d'ajout d'Étiquette | `enrolled > 0` ⇒ `after(() => dispatchEmails({ workspaceId }))` |
+| `src/server/services/contact-bulk.ts` | `bulkAddTag` | après l'instruction CTE : `enrollOnTagLinkedInTx(tx, ctx.workspaceId, tag.id, inserted.rows.map((r) => r.contact_id))` (même transaction `repeatable read`) ; `BulkResult` gagne `enrolled?` |
+| `src/server/actions/contact-bulk.ts` | action groupée « Ajouter une Étiquette » | `after()` si `enrolled > 0` |
+| `src/server/services/public-quiz.ts` | `writeCaptureInTx` | C2 : si `linked.length > 0`, `enrollOnTagLinkedInTx(tx, ctx.workspaceId, tag.id, [contactId])` ; après C4 : `enrollOnQuizCompletedInTx(tx, ctx.workspaceId, quiz.quizId, contactId)` ; retour `{ created, enrolled }`, remonté par `completeQuizSubmission` et `captureQuizSubmission` |
+| `src/app/api/public/q/[slug]/route.ts` | branches `complete` et `capture` | `enrolled > 0` ⇒ `after(() => dispatchEmails({ workspaceId: quiz.workspaceId, deadlineMs: 20_000 }))` (workspace du quiz résolu par le serveur) |
+| `src/server/services/consent.ts` | `withdrawConsentInTx` | quand `changed` : après l'annulation des messages, `exitActiveEnrollmentsInTx(tx, workspaceId, { contactId }, "unsubscribed")` ; `WithdrawOrigin` : `campaignId` nullable, + `sequenceId`, `stepId` |
+| `src/server/services/email-webhook.ts` | `applyResendEvent` | sélection du message : + `sequenceId`, `sequenceStepId` ; métadonnées `email_bounced`, `email_clicked` et origine de la plainte : + `sequenceId`, `stepId` ; rebond permanent avec `marked.length > 0` : `exitActiveEnrollmentsInTx(…, { contactId }, "unreachable")` |
+| `src/server/services/email-dispatch.ts` | `dispatchEmails` | étape 0 : `advanceSequences({ workspaceId, now, deadline })` après `reclaimStuck` ; fin : `completeFinishedEnrollments` après `completeFinishedCampaigns` |
+| | `workspacesWithDueMessages`, `claimBatch`, `processOneBatch` (requête `due`) | `LEFT JOIN email_campaigns c … LEFT JOIN email_sequences s …` ; condition `((m.campaign_id IS NOT NULL AND c.status = 'sending') OR (m.sequence_id IS NOT NULL AND s.status = 'active'))` ; tri `(m.sequence_id IS NULL), coalesce(c.launched_at, m.created_at), m.dispatch_batch_id NULLS LAST, m.id` (Séquences d'abord, point 3) |
+| | `claimBatch` | (a) message de Séquence créé depuis plus de 7 jours → `skipped` / `too_late` + re-cadencement de l'inscription ; (b) version : `INSERT INTO email_sequence_step_versions … SELECT … FROM email_sequence_steps WHERE id IN (…) ON CONFLICT DO NOTHING`, puis `sequence_step_version_id = coalesce(sequence_step_version_id, version de la révision courante)` ; (c) message de Séquence `skipped` pour non-éligibilité → `exitActiveEnrollmentsInTx(…, { enrollmentIds }, motif)` ; `ClaimedRow` gagne `sequenceId`, `stepId`, `stepVersionId`, `enrollmentId`, et `campaignId: string \| null` |
+| | `loadCampaigns` → `loadMessageContents` | contenu par Campagne (inchangé) **ou** par version d'e-mail de Séquence, avec la marque courante (`loadBrandSnapshot`) |
+| | `persistOutcomes` | Activité `email_sent` : `content` = objet de la version, `metadata` de l'ADR 009 §10 |
+| `src/server/services/tags.ts` | `deleteTag` | avant `tx.delete(tags)` : `pauseSequencesForDeletedTriggerInTx(tx, ctx.workspaceId, { tagId: id })` ; retour `{ id, removedLinks, pausedSequences }` ; le dialogue de suppression d'Étiquette affiche l'impact (`countSequencesUsingTrigger`) |
+| `src/server/services/quizzes.ts` | `deleteQuiz`, `getQuizDeletionImpact` | même mise en pause ; `QuizDeletionImpact` gagne `pausedSequences` |
+| `src/server/services/email-stats.ts` | `countedMessage` | paramètre `kind` (défaut `campaign` : comportement actuel inchangé) |
+| `src/server/services/email-campaigns.ts` | `listCampaignMessages`, `getSimulatedMessage`, `getCampaign` | typage `campaignId` nullable ; ces requêtes filtrent déjà `campaign_id = :id` (aucun message de Séquence n'y apparaît) |
+| `src/app/(dashboard)/contacts/[id]/_components/activity-helpers.ts` | rendu du fil | `sequence_entered` (« Entrée dans la Séquence X »), `sequence_exited` (« Sortie de la Séquence X : terminée / désinscription / adresse injoignable / consentement inconnu / adresse invalide »), `email_sent` de Séquence (lien vers `/emails/sequences/[id]`) ; libellés dans `src/lib/labels.ts`. À vérifier au passage : `email_sent` lit l'objet dans `metadata.subject` alors que l'exécuteur l'écrit dans `content` |
+| `src/app/(dashboard)/emails/page.tsx` | panneau « Bientôt » | lien vers `/emails/sequences` (au lieu de l'aperçu) ; panneau « Séquences actives » réel au sous-lot 3.1b |
+
+### 13.6 Écrans
+
+- **Emails > Séquences** (`src/app/(dashboard)/emails/sequences/page.tsx`) : en-tête « Séquences » et description de la maquette ; bouton « Nouvelle séquence » (`write`) ; tableau TanStack (Séquence, Déclencheur, E-mails, Inscrits en cours / total, Clics, Statut), **sans colonne Ouvertures** tant que le réglage est désactivé ; statuts « Brouillon », « Active », « En pause », « En pause : déclencheur supprimé » (badge d'alerte) ; état vide (« Aucune Séquence. Une Séquence envoie automatiquement une suite d'e-mails quand un contact reçoit une Étiquette ou termine un quiz. ») ; états chargement et erreur existants.
+- **Parcours d'une Séquence** (`emails/sequences/[id]/page.tsx`), direction de `sequence-flow.tsx` **sans nœud « Action »** : carte Déclencheur (« Une Étiquette est ajoutée » + sélecteur d'Étiquette, ou « Un quiz est terminé » + sélecteur de quiz ; heure d'envoi) ; pour chaque e-mail, la pastille d'attente (`describeDelay`) puis la carte e-mail (objet, Envoyés / Délivrés / Clics / Désinscriptions, « Abandonnés » s'il y en a ; Modifier, Aperçu, Test, Supprimer) ; « Ajouter un e-mail » entre deux cartes et à la fin (brouillon ou pause) ; panneau Inscriptions (en cours, terminées, sorties par motif) ; actions Activer / Mettre en pause / Réactiver (admin), Supprimer (admin, `DeleteConfirmationDialog`) ; bandeau « Séquence active : mettez-la en pause pour la modifier » ; bandeau « L'Étiquette du déclencheur a été supprimée : choisissez un autre déclencheur puis réactivez ». **Dialogue d'activation** : problèmes bloquants (liens « Corriger »), avertissements, et la phrase « Seuls les contacts qui recevront l'Étiquette (ou termineront le quiz) **après** l'activation seront inscrits ».
+- **Éditeur d'un e-mail de Séquence** (`emails/sequences/[id]/e-mails/[stepId]/page.tsx`) : **réutilise** `block-editor.tsx`, `spans-editor.tsx`, `email-preview.tsx`, `test-email-button.tsx` (déplacés dans `src/components/emails/` puisqu'une seconde page les réutilise, règle de `code-style.md`) ; champs Objet, Texte d'aperçu, Délai (« Attendre N jours » / « Immédiatement ») ; enregistrement automatique en brouillon et en pause ; lecture seule si la Séquence est active ; problèmes de cet e-mail issus du même `activationIssues`. « Partir d'un Modèle » : sous-lot 3.1b.
+- **Fiche contact** : Activités d'entrée, de sortie et d'envoi (§13.5).
+- **Navigation** : bouton ou onglet « Séquences » dans l'en-tête des pages Emails (comme « Modèles ») ; l'aperçu `/apercu/emails/sequences` reste une maquette.
+- Mobile : liste et parcours se **lisent** sur téléphone ; la rédaction est pensée pour ordinateur (comme les Campagnes). Vérifier le rendu réel (captures), pas seulement le code.
+
+### 13.7 Tests attendus (agent `qa`)
+
+**Vitest d'intégration** (base `blm_test`, deux workspaces, `FakeTransport`, horloge `now` injectée ; **jamais en même temps que Playwright**) :
+- `sequence-clock.test.ts` : `dueAtSql` en base : délai 0 = point de départ ; 1, 2, 5 jours à 9 h de Paris ; inscription à 23 h 30 de Paris ; passage à l'heure d'été et d'hiver (derniers dimanches de mars et d'octobre) ; heures 6 et 21.
+- `sequence-enrollment.test.ts` : Étiquette ajoutée (fiche, action groupée de 400 contacts, profil de quiz) → une inscription et une Activité `sequence_entered` par contact ; liaison déjà existante → aucune ; Étiquette retirée puis remise → toujours une seule inscription (unicité en base) ; Séquence en brouillon ou en pause → personne ; contacts étiquetés **avant** l'activation → non inscrits ; quiz terminé (deux modes de capture) → inscription ; **isolation** : l'événement d'un workspace n'inscrit personne dans une Séquence d'un autre (Étiquette homonyme) ; la base refuse une inscription mêlant deux workspaces (`23503`).
+- `sequence-scheduler.test.ts` (horloge simulée) : suite J0 / J2 / J5 → messages mis en file aux bonnes échéances, un seul à la fois par inscription ; contact sans consentement, premier e-mail immédiat → inscrit puis sorti `unknown_consent`, **aucun** message ; désinscription au jour 3 → inscription sortie, e-mail de J5 jamais créé ; plafond atteint → e-mail suivant retardé (garde d'ordre) ; pause de 3 jours puis réactivation → au plus un e-mail par inscription, aucune rafale ; pause de 10 jours → `too_late` tracé, e-mail suivant re-cadencé depuis la reprise ; fin de parcours → `completed` + `sequence_exited` (`completed`) **après** le dernier envoi ; deux exécutions simultanées → aucune inscription traitée deux fois, aucun doublon (`dedupe_key`) ; interruption entre deux lots → reprise sans doublon.
+- `email-dispatch.test.ts` (ajouts) : messages de Séquence et de Campagne dans la même file, **Séquences servies d'abord** sous plafond ; Séquence en pause → rien n'est réclamé ; version figée à la première réclamation et identique aux réessais (même `idempotencyKey`, même contenu) ; contenu modifié entre deux inscrits → le second reçoit la nouvelle révision, le premier garde la sienne (deux versions) ; message de Séquence vieux de 8 jours → `too_late` ; Activité `email_sent` avec `sequenceId`, `stepId`, `stepVersionId` et l'objet de la version ; non-régression complète des Campagnes.
+- `email-sequences.test.ts` (service) : création, ajout / suppression / déplacement d'e-mails, limites 20 et 50 ; Séquence active non modifiable (`sequence_active`) sauf le nom ; suppression d'un e-mail programmé → message en file `cancelled` / `step_removed`, inscriptions passées à l'e-mail suivant ; ajout d'un e-mail → appliqué aux inscrits qui n'ont pas atteint sa place, pas aux terminés ; délai ou heure modifiés → `next_due_at` recalculés ; activation : chaque contrôle bloquant (dont emplacements `[…]` et liens `.invalid` de chaque e-mail, Expéditeur incomplet, déclencheur supprimé) et avertissements (texte de quiz non confirmé) ; double activation → `DUPLICATE` ; `deleteTag` du déclencheur → Séquence `paused` / `trigger_deleted`, inscriptions intactes, rien n'est envoyé ; idem `deleteQuiz` ; **suppression d'une Séquence avec inscriptions et messages** acceptée (cascades + `next_step_id` `NO ACTION`), Activités conservées ; **suppression d'un workspace** possédant Séquences, inscriptions et messages acceptée ; suppression d'un contact inscrit → inscription et messages supprimés.
+- **Rôles** : lecture seule refusée partout sauf lecture et aperçu ; éditeur refusé sur activer, mettre en pause, supprimer ; admin autorisé.
+- **Isolation** (`email-sequences-isolation.test.ts`) : liste, détail, modification, activation, statistiques, inscrits d'une Séquence de B → `NOT_FOUND` pour A ; `updateSequenceSettings` avec une Étiquette ou un quiz de B → `NOT_FOUND` ; message, version ou inscription mêlant deux workspaces refusés par la base.
+- **Sorties** : désinscription par le jeton d'un message de Séquence → `unsubscribed_at` sur ce message, inscription `exited` / `unsubscribed`, une Activité ; plainte (webhook) → idem ; rebond permanent → `exited` / `unreachable` ; seconde désinscription → aucune Activité de plus.
+- **Statistiques** : `getSequenceEngagement` cohérent avec `getCampaignEngagement` pour un même jeu de messages (mêmes définitions, taux sur les délivrés, « — » si nul) ; tests et messages simulés exclus selon la même règle ; la vue d'ensemble ne compte pas les Séquences.
+- **Contrôles du schéma qui impliquent une suppression** (impossibles en shell à cause du hook) : suppression d'une Séquence, d'un workspace, d'un contact inscrit (ci-dessus).
+- **Journaux** : aucune adresse, aucun objet ni contenu dans `email.sequence.*`.
+
+**Playwright** (`e2e/email-sequences.spec.ts`, mode simulé) : admin : créer « Bienvenue quiz », déclencheur « Étiquette du profil », trois e-mails (immédiat, 2 jours, 3 jours), activer (problèmes bloquants listés tant qu'un emplacement subsiste) ; une répondante **consentante** termine le quiz public → la fiche montre « Entrée dans la Séquence » puis « E-mail envoyé » (simulé) ; une répondante **sans consentement** → « Entrée » puis « Sortie : consentement inconnu », aucun e-mail ; avancer l'horloge par un appel direct de `dispatchEmails({ now })` depuis l'utilitaire de test (aucune route de test en production, aucune attente réelle) → deuxième e-mail ; se désinscrire depuis le lien du message simulé → « Sortie : désinscription » ; mettre en pause → bandeau, éditeur modifiable ; éditeur : rédige, ne voit pas « Activer » ; lecture seule : aucun bouton. Captures du rendu réel.
+
+### 13.8 Découpage en sous-lots
+
+| Sous-lot | Contenu | Critères couverts |
+|---|---|---|
+| **3.1a — plus petit lot utile** (« la Séquence de bienvenue après le quiz ») | Migration `0007` ; constantes ; services (horloge, inscription, ordonnanceur, CRUD, activation, pause, suppression) ; accroches §13.5 ; liste, parcours avec statistiques par e-mail et décomptes d'inscriptions, éditeur d'e-mail réutilisé, dialogue d'activation ; modification **en pause seulement** ; Activités ; tests §13.7 | PRD §7.4 : tous |
+| **3.1b — confort** | Liste paginée des inscrits (motif, prochaine échéance) ; panneau « Séquences actives » réel de la vue d'ensemble ; « Partir d'un Modèle » pour un e-mail de Séquence (copie, sans compteur) ; « voir l'e-mail tel qu'envoyé » depuis la fiche (rendu de la version) ; dupliquer une Séquence ; **modification en direct** d'une Séquence active (admin, enregistrement explicite, contrôles bloquants à l'enregistrement) si l'utilisateur la veut | PRD §2 F (« suivre qui y est inscrit »), §6.2 (panneau) |
+
+### 13.9 Plan de migration `0007_sequences_emails` (via `/migrate-db`, une transaction)
+
+**Ne générer et n'appliquer qu'après validation de l'ADR 009 par l'utilisateur.** Étapes : écrire `src/db/schema/email-sequences.ts`, modifier `email-messages.ts` et `constants.ts` ; corriger les types (`campaignId: string | null`) jusqu'à `npx tsc --noEmit` vert ; `npm run db:generate` ; **relire le SQL** ; appliquer sur `blm_dev` puis `blm_test`. Jamais de synchronisation directe du schéma (commande interdite par le hook).
+
+**Opérations SQL attendues, dans l'ordre :**
+1. `CREATE TABLE email_sequences` (colonnes §13.1, 9 CHECK, unique `(workspace_id, id)`), FK `organization` (`cascade`) et `user` (`set null` ×2) ; 2 index dont le partiel `WHERE status = 'active'`.
+2. `CREATE TABLE email_sequence_steps` (6 CHECK, unique), FK composite vers `email_sequences` (`cascade`) ; index de position.
+3. `CREATE TABLE email_sequence_step_versions` (4 CHECK, uniques `(workspace_id, id)` et `(workspace_id, step_id, revision)`), FK composite vers les e-mails (`cascade`).
+4. `CREATE TABLE email_sequence_enrollments` (5 CHECK, uniques `(workspace_id, id)` et `(workspace_id, sequence_id, contact_id)`), FK composites vers Séquence (`cascade`), contact (`cascade`), e-mail suivant (`no action`) ; 3 index dont 2 partiels.
+5. `ALTER TABLE email_messages ALTER COLUMN campaign_id DROP NOT NULL`.
+6. `ALTER TABLE email_messages ADD COLUMN` `sequence_id`, `sequence_step_id`, `sequence_step_version_id`, `enrollment_id` (`uuid`, nullables, sans défaut : catalogue seulement).
+7. `ALTER TABLE email_messages ADD CONSTRAINT` les 4 FK composites (`cascade`) ; colonnes toutes nulles : validation immédiate.
+8. `ALTER TABLE email_messages DROP CONSTRAINT email_messages_kind_ck` puis `ADD … CHECK (kind IN ('campaign', 'test', 'sequence'))` ; idem `email_messages_skip_reason_ck` (+ `'too_late'`, `'step_removed'`) ; `ADD CONSTRAINT email_messages_parent_ck`, `email_messages_sequence_shape_ck`.
+9. `CREATE INDEX email_messages_workspace_sequence_step_status_idx … WHERE sequence_id IS NOT NULL` ; `CREATE INDEX email_messages_workspace_enrollment_pending_idx … WHERE enrollment_id IS NOT NULL AND status IN ('queued', 'sending')`.
+
+**À vérifier dans le SQL généré** : aucun `DROP` ni `ALTER` sur une autre table que `email_messages` (et seulement : `campaign_id` nullable, 4 colonnes, 4 FK, 2 CHECK remplacés, 2 ajoutés, 2 index) ; `interactions_type_ck` **non touché** ; listes des CHECK régénérés = ancienne liste puis valeurs nouvelles en fin ; aucun paramètre lié vide ni `;` littéral dans un CHECK ; `[\r\n]` correctement échappé ; `num_nonnulls` présent tel quel ; chaque index partiel porte son `WHERE` ; `ON DELETE no action` sur la FK de `next_step_id`.
+
+**Risque : 🟢 faible.** Quatre tables neuves vides. Sur `email_messages` (quelques centaines de lignes) : `DROP NOT NULL` et colonnes nullables (catalogue, verrou `ACCESS EXCLUSIVE` bref) ; validation des FK et des CHECK par un parcours de la table (toutes les lignes existantes ont `campaign_id` non nul, aucun `sequence_id`, `kind` ∈ `campaign`/`test` : les nouveaux CHECK sont vrais) ; deux index sur une petite table. Aucune donnée modifiée ni supprimée. **Ordre impératif** : migration avant le code ; l'ancien code fonctionne sur le nouveau schéma (aucun message de Séquence tant qu'aucune Séquence n'est active). **Point d'attention** : `campaign_id` devient nullable dans les types Drizzle, `tsc` doit être vert avant la génération.
+
+**Retour arrière** (`drizzle/rollbacks/sequences_emails.sql`, écrit au moment de la migration, ordre inverse). **Sans perte seulement si aucun message de Séquence n'existe** : contrôler d'abord `SELECT count(*) FROM email_messages WHERE sequence_id IS NOT NULL OR campaign_id IS NULL OR kind = 'sequence' OR skip_reason IN ('too_late', 'step_removed')` = 0. Sinon : **pas de retour arrière par un agent** (le hook bloque toute suppression de lignes en shell, et ces lignes sont l'historique d'envoi) ; exporter (`pg_dump` des tables `email_sequence*` et `email_messages`), puis décision humaine.
+1. `DROP INDEX IF EXISTS email_messages_workspace_enrollment_pending_idx, email_messages_workspace_sequence_step_status_idx;`
+2. `ALTER TABLE email_messages DROP CONSTRAINT IF EXISTS email_messages_sequence_shape_ck, DROP CONSTRAINT IF EXISTS email_messages_parent_ck, DROP CONSTRAINT IF EXISTS email_messages_enrollment_fk, DROP CONSTRAINT IF EXISTS email_messages_sequence_step_version_fk, DROP CONSTRAINT IF EXISTS email_messages_sequence_step_fk, DROP CONSTRAINT IF EXISTS email_messages_sequence_fk;`
+3. Rétablir `email_messages_kind_ck` (`'campaign', 'test'`) et `email_messages_skip_reason_ck` (les 5 valeurs d'origine).
+4. `ALTER TABLE email_messages DROP COLUMN IF EXISTS enrollment_id, DROP COLUMN IF EXISTS sequence_step_version_id, DROP COLUMN IF EXISTS sequence_step_id, DROP COLUMN IF EXISTS sequence_id;`
+5. `ALTER TABLE email_messages ALTER COLUMN campaign_id SET NOT NULL;`
+6. `DROP TABLE IF EXISTS email_sequence_enrollments, email_sequence_step_versions, email_sequence_steps, email_sequences;` (**perd les Séquences, leurs e-mails, versions et inscriptions** : exporter avant si une Séquence existe).
+Puis retirer l'entrée `0007` de `drizzle/meta/_journal.json`, son snapshot et sa ligne de `drizzle.__drizzle_migrations`. Les Activités `sequence_entered`, `sequence_exited` et `email_sent` de Séquence éventuelles **restent** (le CHECK les autorise depuis `0005`). Le retour arrière du **code** est distinct.
+
+**Vérifications après migration** :
+- Lecture seule (`psql`) : `\d` des quatre tables neuves et de `email_messages` (colonnes, FK, CHECK, index) ; `count(*)` de `email_messages` et `interactions` inchangés ; `SELECT count(*) FROM email_messages WHERE campaign_id IS NULL` = 0 ; quatre tables neuves vides.
+- En transaction annulée (`BEGIN … ROLLBACK`, insertions seulement) : message sans parent refusé ; message à deux parents refusé ; message `kind = 'sequence'` sans inscription refusé ; `kind = 'foo'` refusé ; `skip_reason = 'too_late'` sur un `skipped` accepté ; Séquence `active` sans déclencheur refusée ; déclencheur `tag_added` avec un quiz refusé ; `send_hour = 3` refusé ; deux inscriptions identiques (workspace, Séquence, contact) refusées ; inscription `exited` sans motif refusée ; inscription d'un contact d'un autre workspace refusée (FK composite) ; deux versions de même révision refusées.
+- Contrôles impliquant une suppression (Séquence avec inscriptions, workspace, contact inscrit) : **en Vitest** (§13.7), le hook `pre-tool-call.sh` bloquant ces commandes en shell.
+- `npx tsc --noEmit`, `npm run test`, puis `npm run test:e2e` (jamais simultanément).
+
+### 13.10 Points à valider par l'utilisateur
+
+Les 6 points de la fin de l'ADR 009 : rythme et heure d'envoi ; retard de plus de 7 jours ; priorité des Séquences dans le plafond ; modification d'une Séquence active ; totaux de la vue d'ensemble ; avertissement non bloquant sur le texte de consentement du quiz.

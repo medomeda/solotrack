@@ -134,7 +134,8 @@ export const EMAIL_TARGET_MODES = ["segment", "tags", "selection", "all"] as con
 export type EmailTargetMode = (typeof EMAIL_TARGET_MODES)[number];
 export const EMAIL_TARGET_TAGS_MAX = 20;
 
-export const EMAIL_MESSAGE_KINDS = ["campaign", "test"] as const;
+// `sequence` (lot 3, ADR 009) : ajouté EN FIN pour ne pas réordonner le CHECK `email_messages_kind_ck`
+export const EMAIL_MESSAGE_KINDS = ["campaign", "test", "sequence"] as const;
 export type EmailMessageKind = (typeof EMAIL_MESSAGE_KINDS)[number];
 
 // queued -> sending -> sent (accepté par le transport) -> delivered | bounced | complained (webhooks) ;
@@ -161,6 +162,9 @@ export const EMAIL_SKIP_REASONS = [
   "unreachable",
   "invalid_email",
   "campaign_cancelled",
+  // Lot 3 (ADR 009), ajoutés EN FIN : e-mail de Séquence en retard de plus de 7 jours ; e-mail de Séquence supprimé
+  "too_late",
+  "step_removed",
 ] as const;
 export type EmailSkipReason = (typeof EMAIL_SKIP_REASONS)[number];
 
@@ -188,3 +192,39 @@ export const EMAIL_CAMPAIGN_NAME_MAX_LENGTH = 120;
 export const EMAIL_TEMPLATE_NAME_MAX_LENGTH = 120;
 export const EMAIL_TEMPLATES_MAX = 100;
 export const EMAIL_SENDER_NAME_MAX_LENGTH = 80;
+
+/* -------------------------------------------------------------------------- */
+/* Phase 3 — Séquences automatisées (ADR 009)                                 */
+/* -------------------------------------------------------------------------- */
+
+export const EMAIL_SEQUENCE_STATUSES = ["draft", "active", "paused"] as const;
+export type EmailSequenceStatus = (typeof EMAIL_SEQUENCE_STATUSES)[number];
+
+// Motif d'une Séquence en pause : par l'utilisateur, ou automatiquement (Étiquette ou quiz du déclencheur supprimé)
+export const EMAIL_SEQUENCE_PAUSE_REASONS = ["manual", "trigger_deleted"] as const;
+export type EmailSequencePauseReason = (typeof EMAIL_SEQUENCE_PAUSE_REASONS)[number];
+
+export const EMAIL_SEQUENCE_TRIGGER_TYPES = ["tag_added", "quiz_completed"] as const;
+export type EmailSequenceTriggerType = (typeof EMAIL_SEQUENCE_TRIGGER_TYPES)[number];
+
+export const EMAIL_ENROLLMENT_STATUSES = ["active", "completed", "exited"] as const;
+export type EmailEnrollmentStatus = (typeof EMAIL_ENROLLMENT_STATUSES)[number];
+
+export const EMAIL_ENROLLMENT_EXIT_REASONS = [
+  "unsubscribed",
+  "unreachable",
+  "unknown_consent",
+  "invalid_email",
+] as const;
+export type EmailEnrollmentExitReason = (typeof EMAIL_ENROLLMENT_EXIT_REASONS)[number];
+
+export const EMAIL_SEQUENCE_NAME_MAX_LENGTH = 120;
+// Heure d'envoi, heure de Paris (ADR 009 §3)
+export const EMAIL_SEQUENCE_SEND_HOUR_MIN = 6;
+export const EMAIL_SEQUENCE_SEND_HOUR_MAX = 21;
+export const EMAIL_SEQUENCE_SEND_HOUR_DEFAULT = 9;
+export const EMAIL_SEQUENCE_DELAY_DAYS_MAX = 365;
+export const EMAIL_SEQUENCE_STEPS_MAX = 20;
+export const EMAIL_SEQUENCES_MAX = 50;
+// Au-delà de ce retard, l'e-mail n'est pas envoyé (`too_late`) et le suivant est re-cadencé
+export const EMAIL_SEQUENCE_MAX_LATENESS_DAYS = 7;

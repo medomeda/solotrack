@@ -50,6 +50,13 @@
       "when": 1796292828638,
       "tag": "0006_modeles_emails",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796313538423,
+      "tag": "0007_sequences_emails",
+      "breakpoints": true
     }
   ]
 }

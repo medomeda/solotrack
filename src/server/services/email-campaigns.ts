@@ -173,6 +173,8 @@ async function progressOf(workspaceId: string, campaignIds: string[]): Promise<M
     )
     .groupBy(emailMessages.campaignId, emailMessages.status);
   for (const row of rows) {
+    // Toujours présent (filtre `kind = 'campaign'`, CHECK `email_messages_parent_ck`) : garde de typage seulement
+    if (row.campaignId === null) continue;
     const progress = map.get(row.campaignId) ?? { ...ZERO_PROGRESS };
     if (row.status in progress) progress[row.status as EmailMessageStatus] = row.total;
     map.set(row.campaignId, progress);
@@ -673,6 +675,8 @@ async function countCandidates(executor: Pick<typeof db, "select">, where: SQL):
       unreachable: row?.unreachable ?? 0,
       invalid_email: row?.invalid_email ?? 0,
       campaign_cancelled: 0,
+      too_late: 0,
+      step_removed: 0,
     },
   };
 }

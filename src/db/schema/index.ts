@@ -5,6 +5,7 @@ export * from "./contact-tags";
 export * from "./contacts";
 export * from "./email-campaigns";
 export * from "./email-messages";
+export * from "./email-sequences";
 export * from "./email-settings";
 export * from "./email-templates";
 export * from "./interactions";
