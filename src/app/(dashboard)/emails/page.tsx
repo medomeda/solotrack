@@ -27,6 +27,7 @@ import { getFirstContactDay } from "@/server/services/dashboard";
 import { listCampaigns } from "@/server/services/email-campaigns";
 import { effectiveLimits, getEmailSettings, loadEmailSettingsRow } from "@/server/services/email-settings";
 import { getEmailOverviewStats } from "@/server/services/email-stats";
+import { listTemplates } from "@/server/services/email-templates";
 import { getUsageSummary } from "@/server/services/email-usage";
 import { countByMarketingState } from "@/server/services/marketing-eligibility";
 import { can } from "@/server/services/permissions";
@@ -55,15 +56,17 @@ export default async function Page({
 
   const today = todayInParis();
   const period = parseDashboardPeriod(await searchParams, today, await getFirstContactDay(ctx));
-  const [consent, settings, settingsRow, campaigns, overview] = await Promise.all([
+  const canWrite = can(ctx.role, "write");
+  const [consent, settings, settingsRow, campaigns, overview, templates] = await Promise.all([
     countByMarketingState(ctx.workspaceId),
     getEmailSettings(ctx),
     loadEmailSettingsRow(ctx.workspaceId),
     listCampaigns(ctx),
     getEmailOverviewStats(ctx, period),
+    canWrite ? listTemplates(ctx) : Promise.resolve([]),
   ]);
   const usage = await getUsageSummary(ctx.workspaceId, effectiveLimits(settingsRow));
-  const canWrite = can(ctx.role, "write");
+  const templateChoices = templates.map(({ id, name, usageCount }) => ({ id, name, usageCount }));
   const canConfigure = can(ctx.role, "configure");
   const { totals } = overview;
   const total = Math.max(consent.total, 1);
@@ -77,9 +80,12 @@ export default async function Page({
           actions={
             <>
               <Button asChild variant="outline" className="cursor-pointer">
+                <Link href="/emails/modeles">Modèles</Link>
+              </Button>
+              <Button asChild variant="outline" className="cursor-pointer">
                 <Link href="/emails/campagnes">Toutes les campagnes</Link>
               </Button>
-              {canWrite ? <NewCampaignButton /> : null}
+              {canWrite ? <NewCampaignButton templates={templateChoices} /> : null}
             </>
           }
         />
@@ -160,7 +166,7 @@ export default async function Page({
                 </EmptyHeader>
                 {canWrite ? (
                   <EmptyContent>
-                    <NewCampaignButton />
+                    <NewCampaignButton templates={templateChoices} />
                   </EmptyContent>
                 ) : null}
               </Empty>
@@ -328,10 +334,7 @@ export default async function Page({
           description="Prévus dans les prochains lots, visibles en aperçu avec des données fictives"
         >
           <ul className="flex flex-wrap gap-x-6 gap-y-1 text-sm">
-            {[
-              { href: "/apercu/emails/sequences", label: "Séquences automatiques" },
-              { href: "/apercu/emails/modeles", label: "Modèles" },
-            ].map((item) => (
+            {[{ href: "/apercu/emails/sequences", label: "Séquences automatiques" }].map((item) => (
               <li key={item.href}>
                 <Link
                   href={item.href}

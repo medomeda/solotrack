@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 
-import { ArrowLeft, CircleAlert, Lock, UserRound } from "lucide-react";
+import { ArrowLeft, BookmarkPlus, CircleAlert, Lock, UserRound } from "lucide-react";
 
 import { SaveIndicator } from "@/app/(dashboard)/lead-magnets/quiz/[id]/_components/save-indicator";
 import {
@@ -43,6 +43,7 @@ import type { SelectionContact } from "@/server/services/email-campaign-selectio
 import type { CampaignDetail } from "@/server/services/email-campaigns";
 import type { EmailSettingsView } from "@/server/services/email-settings";
 
+import { SaveAsTemplateDialog } from "../../_components/save-as-template-dialog";
 import { BlockEditor } from "./block-editor";
 import { EmailPreview } from "./email-preview";
 import { RecipientsStep, type TargetSnapshot } from "./recipients-step";
@@ -106,6 +107,7 @@ export function CampaignEditor({
   }));
   const hasTarget = targetSnapshot.hasTarget;
   const [pendingFocusId, setPendingFocusId] = useState<string | null>(null);
+  const [isSaveTemplateOpen, setIsSaveTemplateOpen] = useState(false);
   const subjectRef = useRef<HTMLInputElement>(null);
   const isReadOnly = !canWrite;
 
@@ -213,7 +215,25 @@ export function CampaignEditor({
             </div>
           </div>
           {canWrite ? (
-            <TestEmailButton campaignId={campaign.id} flush={flush} isDisabled={!settings.isComplete} />
+            <div className="flex flex-wrap items-start gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                className="cursor-pointer"
+                onClick={() => setIsSaveTemplateOpen(true)}
+              >
+                <BookmarkPlus />
+                Enregistrer comme Modèle
+              </Button>
+              <TestEmailButton campaignId={campaign.id} flush={flush} isDisabled={!settings.isComplete} />
+              <SaveAsTemplateDialog
+                campaignId={campaign.id}
+                defaultName={name.trim() || campaign.name}
+                open={isSaveTemplateOpen}
+                onOpenChange={setIsSaveTemplateOpen}
+                savePending={flush}
+              />
+            </div>
           ) : null}
         </header>
       </div>

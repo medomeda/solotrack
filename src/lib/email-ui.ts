@@ -142,6 +142,11 @@ export function formatDateTime(iso: string | null): string {
   return iso ? dateTimeFormat.format(new Date(iso)) : "—";
 }
 
+/** Instant ISO en jour de Paris : « 3 décembre 2026 ». */
+export function formatDate(iso: string): string {
+  return dateFormat.format(new Date(iso));
+}
+
 /** « AAAA-MM-JJ » (jour de Paris) en « 3 décembre 2026 ». */
 export function formatDay(day: string): string {
   const [year, month, date] = day.split("-").map(Number);
@@ -200,6 +205,38 @@ export function describeEmailError(result: Extract<Result<unknown>, { success: f
       return "Ajoutez du contenu valide avant d'envoyer un test.";
     case "target_not_selection":
       return "Cette Campagne cible déjà un Segment, des Étiquettes ou tous les contacts : choisissez un autre brouillon ou un nouveau.";
+    default:
+      return result.error;
+  }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Modèles                                                                    */
+/* -------------------------------------------------------------------------- */
+
+/** « Utilisé dans 3 campagnes » ; « Pas encore utilisé » à 0. */
+export function templateUsageLabel(usageCount: number): string {
+  if (usageCount === 0) return "Pas encore utilisé";
+  return `Utilisé dans ${formatNumber(usageCount)} ${plural(usageCount, "campagne", "campagnes")}`;
+}
+
+/**
+ * Message français d'un échec d'action sur un Modèle. Le serveur donne déjà un texte précis pour `content_empty`,
+ * `content_invalid` et `template_limit` ; seuls les codes génériques sont reformulés.
+ */
+export function describeTemplateError(
+  result: Extract<Result<unknown>, { success: false }>,
+  notFoundMessage = "Ce Modèle n'existe plus : rechargez la page.",
+): string {
+  switch (result.code) {
+    case "NAME_TAKEN":
+      return "Un Modèle porte déjà ce nom : choisissez-en un autre.";
+    case "NOT_FOUND":
+      return notFoundMessage;
+    case "FORBIDDEN":
+      return "Votre rôle ne permet pas cette action.";
+    case "INTERNAL":
+      return "Une erreur est survenue : réessayez dans un instant.";
     default:
       return result.error;
   }

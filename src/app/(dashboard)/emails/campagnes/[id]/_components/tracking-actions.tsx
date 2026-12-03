@@ -4,7 +4,7 @@ import { useState } from "react";
 
 import { useRouter } from "next/navigation";
 
-import { Ban, Copy, RotateCcw, Send, Trash2 } from "lucide-react";
+import { Ban, BookmarkPlus, Copy, RotateCcw, Send, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
 import { DeleteConfirmationDialog } from "@/components/delete-confirmation-dialog";
@@ -19,6 +19,7 @@ import {
 } from "@/server/actions/email-campaigns";
 
 import { deletionDescription, useCampaignActions } from "../../_components/campaign-row-actions";
+import { SaveAsTemplateDialog } from "../../_components/save-as-template-dialog";
 
 type TrackingActionsProps = {
   campaignId: string;
@@ -47,6 +48,7 @@ export function TrackingActions({
   const router = useRouter();
   const actions = useCampaignActions({ id: campaignId, name, status });
   const [isCancelOpen, setIsCancelOpen] = useState(false);
+  const [isSaveTemplateOpen, setIsSaveTemplateOpen] = useState(false);
   const [isBusy, setIsBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -116,6 +118,12 @@ export function TrackingActions({
           Dupliquer
         </Button>
       ) : null}
+      {canWrite ? (
+        <Button type="button" variant="outline" className="cursor-pointer" onClick={() => setIsSaveTemplateOpen(true)}>
+          <BookmarkPlus />
+          Enregistrer comme Modèle
+        </Button>
+      ) : null}
       {canSend && failedCount > 0 && status !== "cancelled" ? (
         <Button
           type="button"
@@ -180,6 +188,14 @@ export function TrackingActions({
         errorMessage={actions.error}
         onConfirm={() => void actions.confirmDelete("/emails/campagnes")}
       />
+      {canWrite ? (
+        <SaveAsTemplateDialog
+          campaignId={campaignId}
+          defaultName={name}
+          open={isSaveTemplateOpen}
+          onOpenChange={setIsSaveTemplateOpen}
+        />
+      ) : null}
     </div>
   );
 }

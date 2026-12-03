@@ -10,6 +10,7 @@ import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTi
 import { CAMPAIGN_FILTERS, campaignFilterHref, filterCampaigns, parseCampaignFilter } from "@/lib/email-ui";
 import { cn } from "@/lib/utils";
 import { listCampaigns } from "@/server/services/email-campaigns";
+import { listTemplates } from "@/server/services/email-templates";
 import { can } from "@/server/services/permissions";
 import { getWorkspaceContext } from "@/server/services/workspace-context";
 
@@ -27,9 +28,10 @@ export default async function Page({
   if (!ctx) redirect("/connexion");
 
   const filter = parseCampaignFilter((await searchParams).statut);
-  const all = await listCampaigns(ctx);
-  const campaigns = filterCampaigns(all, filter);
   const canWrite = can(ctx.role, "write");
+  const [all, templates] = await Promise.all([listCampaigns(ctx), canWrite ? listTemplates(ctx) : Promise.resolve([])]);
+  const campaigns = filterCampaigns(all, filter);
+  const templateChoices = templates.map(({ id, name, usageCount }) => ({ id, name, usageCount }));
   const canAdmin = can(ctx.role, "delete");
 
   return (
@@ -37,7 +39,14 @@ export default async function Page({
       <PageHeader
         title="Campagnes"
         description="Un envoi ponctuel à un Segment, des Étiquettes, une sélection de contacts ou tous les contacts éligibles. Seuls les contacts au consentement valide sont destinataires."
-        actions={canWrite ? <NewCampaignButton /> : null}
+        actions={
+          <>
+            <Button asChild variant="outline" className="cursor-pointer">
+              <Link href="/emails/modeles">Modèles</Link>
+            </Button>
+            {canWrite ? <NewCampaignButton templates={templateChoices} /> : null}
+          </>
+        }
       />
 
       <nav aria-label="Filtrer par statut" className="flex gap-1 overflow-x-auto border-b">
@@ -90,7 +99,7 @@ export default async function Page({
           </EmptyHeader>
           {canWrite ? (
             <EmptyContent>
-              <NewCampaignButton />
+              <NewCampaignButton templates={templateChoices} />
             </EmptyContent>
           ) : null}
         </Empty>

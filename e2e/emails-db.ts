@@ -10,6 +10,8 @@ export async function resetEmails(email: string): Promise<void> {
     const ws = await workspaceIdOf(pool, email);
     await pool.query(`DELETE FROM email_messages WHERE workspace_id = $1`, [ws]);
     await pool.query(`DELETE FROM email_campaigns WHERE workspace_id = $1`, [ws]);
+    // Après les Campagnes : la clé `email_campaigns_template_fk` (NO ACTION) refuse un Modèle encore référencé
+    await pool.query(`DELETE FROM email_templates WHERE workspace_id = $1`, [ws]);
     await pool.query(`DELETE FROM email_usage WHERE workspace_id = $1`, [ws]);
     await pool.query(`UPDATE contacts SET consent_attestation_id = NULL WHERE workspace_id = $1`, [ws]);
     await pool.query(`DELETE FROM consent_attestations WHERE workspace_id = $1`, [ws]);
@@ -68,6 +70,39 @@ export async function unsubscribeTokenOf(email: string, contactEmail: string): P
     );
     const match = rows[0]?.header?.match(/\/([A-Za-z0-9._-]+)>$/);
     return match?.[1] ?? null;
+  });
+}
+
+export type CampaignSnapshot = {
+  name: string;
+  status: string;
+  subject: string;
+  content: unknown;
+  templateId: string | null;
+  updatedAt: string;
+};
+
+/** État d'une Campagne du workspace de test (contrôle « Campagne intacte »), `null` si absente. */
+export async function campaignSnapshot(email: string, campaignId: string): Promise<CampaignSnapshot | null> {
+  return withPool(async (pool) => {
+    const ws = await workspaceIdOf(pool, email);
+    const { rows } = await pool.query<CampaignSnapshot>(
+      `SELECT name, status, subject, content, template_id AS "templateId", updated_at::text AS "updatedAt"
+       FROM email_campaigns WHERE workspace_id = $1 AND id = $2`,
+      [ws, campaignId],
+    );
+    return rows[0] ?? null;
+  });
+}
+
+export async function countTemplates(email: string): Promise<number> {
+  return withPool(async (pool) => {
+    const ws = await workspaceIdOf(pool, email);
+    const { rows } = await pool.query<{ n: number }>(
+      `SELECT count(*)::int AS n FROM email_templates WHERE workspace_id = $1`,
+      [ws],
+    );
+    return rows[0]?.n ?? 0;
   });
 }
 

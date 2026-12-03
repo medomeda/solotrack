@@ -37,6 +37,10 @@ export async function seedEmailContacts(): Promise<void> {
 export async function createCampaignDraft(page: Page, name: string, subject: string): Promise<string> {
   await page.goto("/emails");
   await page.getByRole("button", { name: "Nouvelle campagne" }).first().click();
+  // S'il existe des Modèles, un choix s'ouvre : on part d'une page vierge
+  const blank = page.getByRole("button", { name: "Partir d'une page vierge" });
+  await expect(blank.or(page.getByLabel("Nom de la campagne"))).toBeVisible();
+  if (await blank.isVisible()) await blank.click();
   await expect(page).toHaveURL(/\/emails\/campagnes\/[0-9a-f-]{36}/);
   const id = page.url().match(/campagnes\/([0-9a-f-]{36})/)?.[1] ?? "";
   await page.getByLabel("Nom de la campagne").fill(name);

@@ -5,7 +5,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 
-import { Copy, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
+import { BookmarkPlus, Copy, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
 import { DeleteConfirmationDialog } from "@/components/delete-confirmation-dialog";
@@ -20,6 +20,8 @@ import {
 import { describeEmailError } from "@/lib/email-ui";
 import { deleteCampaignAction, duplicateCampaignAction } from "@/server/actions/email-campaigns";
 import type { CampaignSummary } from "@/server/services/email-campaigns";
+
+import { SaveAsTemplateDialog } from "./save-as-template-dialog";
 
 /** Texte d'impact d'une suppression (annoncé avant de confirmer). */
 export function deletionDescription(name: string, isDraft: boolean): string {
@@ -88,6 +90,7 @@ export function CampaignRowActions({
   canAdmin: boolean;
 }) {
   const actions = useCampaignActions(campaign);
+  const [isSaveTemplateOpen, setIsSaveTemplateOpen] = useState(false);
   const canDelete = canAdmin && campaign.status !== "sending";
 
   return (
@@ -120,6 +123,12 @@ export function CampaignRowActions({
               Dupliquer
             </DropdownMenuItem>
           ) : null}
+          {canWrite ? (
+            <DropdownMenuItem className="cursor-pointer max-md:min-h-11" onSelect={() => setIsSaveTemplateOpen(true)}>
+              <BookmarkPlus />
+              Enregistrer comme Modèle
+            </DropdownMenuItem>
+          ) : null}
           {canDelete ? (
             <>
               <DropdownMenuSeparator />
@@ -145,6 +154,14 @@ export function CampaignRowActions({
         errorMessage={actions.error}
         onConfirm={() => void actions.confirmDelete()}
       />
+      {canWrite ? (
+        <SaveAsTemplateDialog
+          campaignId={campaign.id}
+          defaultName={campaign.name}
+          open={isSaveTemplateOpen}
+          onOpenChange={setIsSaveTemplateOpen}
+        />
+      ) : null}
     </>
   );
 }
