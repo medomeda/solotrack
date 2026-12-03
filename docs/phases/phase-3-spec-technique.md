@@ -3,7 +3,7 @@
 **Statut :** proposée le 2026-12-01 par l'agent `architect`, **ADR 008 proposée** (les 3 points de sa fin restent à valider avant la migration). **Une migration `0005_envoi_emails`, non générée.**
 **Documents liés :** `docs/phases/phase-3-prd.md` (règles et critères, qui font foi), `docs/adr/008-envoi-emails.md` (décisions et alternatives), `docs/TASKS.md` (backlog Phase 3), `docs/phases/phase-2-spec-technique.md` (modèle de structure), `docs/phases/phase-1-spec-technique.md` (conventions).
 **Schéma Drizzle :** `src/db/schema/consent-attestations.ts`, `email-settings.ts`, `email-campaigns.ts`, `email-messages.ts`, colonnes ajoutées à `contacts.ts` ; constantes dans `src/db/constants.ts`.
-**Hors lot 1 mais prévu par le modèle :** statistiques (3.4 : colonnes `first_clicked_at`, `first_opened_at`, table `email_events`), Modèles (3.3 : table et colonne additives), Séquences (3.1 : tables additives, `campaign_id` de `email_messages` relâché), « Programmer » (`scheduled_at`, statut `scheduled`).
+**Hors lot 1 mais prévu par le modèle :** statistiques (3.4 : colonnes `first_clicked_at`, `first_opened_at`, table `email_events`), Modèles (3.3 : table et colonne additives, **spécifiés au §12**, lot 2), Séquences (3.1 : tables additives, `campaign_id` de `email_messages` relâché), « Programmer » (`scheduled_at`, statut `scheduled`).
 
 > Conventions inchangées : identifiants anglais, interface et URLs en français, `workspace_id` sur toute table métier, clés étrangères composites `(workspace_id, id)`, valeurs énumérées en `text` + CHECK généré depuis `src/db/constants.ts`, `select` explicite, `Result` de `src/lib/result.ts`, Server Actions via `runAction`, `getWorkspaceContext()` d'abord.
 
@@ -172,3 +172,110 @@ Puis retirer l'entrée `0005` de `drizzle/meta/_journal.json` et son snapshot, e
 - **Journaux** : aucune adresse, aucun objet ni jeton dans les lignes émises pendant un envoi et un webhook.
 - **Playwright** : rédiger, tester, envoyer en simulé à un Segment puis à une sélection de 1, retrouver l'Activité sur la fiche, ouvrir le message simulé, se désinscrire depuis son lien ; proxy : `/desinscription/…` accessible sans session.
 - **Recette de préproduction (manuelle)** : envoi réel vers les adresses de test de Resend (livré, rebond, plainte) ; chaque événement appliqué une seule fois.
+
+---
+
+## 12. Lot 2 — Épic 3.3 Modèles réutilisables
+
+**Statut :** proposée le 2026-12-02 par l'agent `architect`, **validée le 2026-12-03** (les 5 points du §12.7 acceptés) ; décisions dans l'**ADR 008, amendement du 2026-12-02 (épic 3.3), §18**. Schéma Drizzle écrit et migration `0006_modeles_emails` appliquée sur `blm_dev` et `blm_test` le 2026-12-03. Critère visé : PRD de phase §5.2 (dernier point) et §5.5 (dernier critère).
+
+### 12.1 Schéma de données
+
+**Nouvelle table `email_templates`** (fichier `src/db/schema/email-templates.ts`, exporté par `index.ts`) :
+
+| Colonne | Type | Contrainte |
+|---|---|---|
+| `id` | `uuid` | PK, `defaultRandom()` |
+| `workspace_id` | `uuid NOT NULL` | FK `organization.id` `ON DELETE cascade` |
+| `name` | `text NOT NULL` | CHECK `email_templates_name_ck` : `char_length(btrim(name)) BETWEEN 1 AND 120 AND char_length(name) <= 120` |
+| `subject` | `text NOT NULL DEFAULT ''` | CHECK `email_templates_subject_ck` : `≤ 200` et `!~ '[\r\n]'` (copie de `email_campaigns_subject_ck`) |
+| `preview_text` | `text NULL` | CHECK `email_templates_preview_ck` : nul ou `≤ 150` |
+| `content` | `jsonb NOT NULL` | CHECK `email_templates_content_object_ck` : `jsonb_typeof(content) = 'object'` (le schéma Zod est la vraie validation) |
+| `created_by` | `uuid NULL` | FK `user.id` `ON DELETE set null` |
+| `created_at`, `updated_at` | `timestamptz NOT NULL DEFAULT now()` | `updated_at` avec `$onUpdate` |
+
+Contraintes et index : `unique email_templates_workspace_id_uq (workspace_id, id)` (cible de la clé composite) ; `uniqueIndex email_templates_workspace_name_lower_uq (workspace_id, lower(name))` (nom unique sans casse, comme `segments`). Pas d'autre index : ≤ 100 lignes par workspace, l'index unique en tête `workspace_id` sert la liste.
+
+**Colonne ajoutée à `email_campaigns`** : `template_id uuid NULL` ; clé étrangère composite `email_campaigns_template_fk (workspace_id, template_id) → email_templates (workspace_id, id)` **`ON DELETE no action`** (défaut Drizzle ; `MATCH SIMPLE`, non évaluée si `template_id` est nul) ; index partiel `email_campaigns_workspace_template_idx (workspace_id, template_id) WHERE template_id IS NOT NULL` (comptage et détachement).
+
+**Constantes** (`src/db/constants.ts`) : `EMAIL_TEMPLATE_NAME_MAX_LENGTH = 120`, `EMAIL_TEMPLATES_MAX = 100`.
+
+Aucune nouvelle Activité, aucun changement de `interactions_type_ck`, aucune modification de données existantes.
+
+### 12.2 Schémas Zod (`src/server/schemas/email-templates.ts`)
+
+Réutilise `campaignNameSchema` (ou son équivalent `templateNameSchema` aux mêmes règles), `emailSubjectSchema`, `emailPreviewTextSchema`, `emailContentSchema` : **aucune règle de contenu propre aux Modèles**.
+
+```ts
+templateIdSchema            = z.object({ templateId: z.uuid() });
+saveCampaignAsTemplateSchema = z.object({ campaignId: z.uuid(), name: templateNameSchema });
+renameTemplateSchema        = z.object({ templateId: z.uuid(), name: templateNameSchema });
+// createCampaignFromTemplate : templateIdSchema ; deleteTemplate : templateIdSchema ; listTemplates : aucune entrée
+```
+
+### 12.3 Service (`src/server/services/email-templates.ts`) et Server Actions (`src/server/actions/email-templates.ts`)
+
+Actions via `runAction` (contexte → Zod → droit → logique → `revalidatePath`), `PATHS = ["/emails/modeles", "/emails/campagnes"]`, retour `Result` de `src/lib/result.ts`.
+
+| Action (service) | Entrée | Droit | Retour | Comportement |
+|---|---|---|---|---|
+| `listTemplatesAction` (`listTemplates`) | — | `read` | `Result<TemplateSummary[]>` : `{ id, name, subject, blockTypes: string[], usageCount, updatedAt }` | Select explicite filtré `workspace_id` ; `usageCount` par sous-requête `count(*)` sur `email_campaigns` **du même workspace** groupée par `template_id` ; `blockTypes` (types des blocs, pour la silhouette) extraits côté serveur, jamais de HTML ; tri `updated_at desc` |
+| `saveCampaignAsTemplateAction` (`saveCampaignAsTemplate`) | `{ campaignId, name }` | `write` | `Result<{ id }>` | Transaction : Campagne relue **dans le workspace** (sinon `NOT_FOUND`), tout statut accepté ; `parseStoredEmailContent` (illisible → `VALIDATION`) ; aucun bloc → `VALIDATION` « Ajoutez au moins un bloc avant d'enregistrer un Modèle » ; `count(*)` des Modèles ≥ 100 → `VALIDATION` « 100 Modèles au maximum : supprimez-en un » ; insertion (copie de `subject`, `preview_text`, `content`) ; violation `23505` sur l'index du nom → `NAME_TAKEN` |
+| `createCampaignFromTemplateAction` (`createCampaignFromTemplate`) | `{ templateId }` | `write` | `Result<{ id }>` (l'interface ouvre `/emails/campagnes/[id]`) | Modèle relu dans le workspace (`NOT_FOUND`) ; contenu illisible → `VALIDATION` ; insertion d'un brouillon : `name` = nom du Modèle, `subject`, `preview_text`, `content` copiés, `template_id` = Modèle, ciblage vide, `created_by` |
+| `renameTemplateAction` (`renameTemplate`) | `{ templateId, name }` | `write` | `Result<{ id }>` | `UPDATE … WHERE workspace_id AND id RETURNING` (aucune ligne → `NOT_FOUND`) ; `23505` → `NAME_TAKEN` |
+| `deleteTemplateAction` (`deleteTemplate`) | `{ templateId }` | `delete` (admin) | `Result<{ id, detachedCount }>` | Transaction : `UPDATE email_campaigns SET template_id = NULL, updated_at = updated_at WHERE workspace_id = :ws AND template_id = :id` (l'`updated_at` des Campagnes est conservé : expression `sql\`${emailCampaigns.updatedAt}\`` pour neutraliser `$onUpdate`), puis suppression du Modèle `WHERE workspace_id AND id RETURNING` (aucune ligne → `NOT_FOUND`, transaction annulée) ; journal `email.template.deleted` |
+
+À **ne pas** modifier : `createCampaign`, `updateCampaign`, `duplicateCampaign` (ce dernier ne copie pas `template_id`, comportement voulu, à couvrir par un test). `getCampaign` peut exposer le nom du Modèle d'origine (« Créée depuis le Modèle X ») : coupable.
+
+### 12.4 Écrans
+
+- **Emails > Modèles** (`src/app/(dashboard)/emails/modeles/page.tsx`, remplace le lien vers `/apercu/emails/modeles` de `emails/page.tsx` et l'onglet correspondant) : grille de la maquette **sans catégorie**. Par Modèle : silhouette calculée depuis `blockTypes` (composant pur, sans rendu HTML), nom, objet en clair s'il existe, « Utilisé dans N campagnes » (« Pas encore utilisé » à 0), date de mise à jour. Actions : **Utiliser** (éditeur, admin) → nouveau brouillon ouvert dans l'éditeur ; **Renommer** (dialogue) ; **Supprimer** (admin, `DeleteConfirmationDialog` : « Utilisé dans N campagnes : elles ne seront pas modifiées »). **Pas de bouton « Nouveau modèle »** ; état vide : « Aucun Modèle pour l'instant. Ouvrez une Campagne et choisissez « Enregistrer comme Modèle ». » États chargement et erreur existants (`emails/loading.tsx`, `error.tsx`). Lecture seule : liste sans actions.
+- **« Enregistrer comme Modèle »** : dans le menu d'actions d'une Campagne (liste `campaign-row-actions.tsx` et en-tête de l'éditeur ou de la page de suivi), **quel que soit son statut** (une newsletter envoyée est la source naturelle) ; dialogue avec le nom prérempli par le nom de la Campagne ; brouillon modifié non enregistré : enregistrer d'abord (le service lit la version en base). Succès : toast avec lien « Voir les Modèles ».
+- **« Utiliser un Modèle » à la création** : `NewCampaignButton` ouvre, **s'il existe au moins un Modèle**, un dialogue « Partir d'une page vierge » ou choix d'un Modèle (liste nom + nombre d'utilisations) ; sans Modèle, comportement actuel inchangé (brouillon vide direct).
+- **Édition du contenu d'un Modèle : non au lot 2** (recommandation, voir ADR §18) : renommer et supprimer seulement.
+- **Aperçu d'un Modèle** (rendu complet dans un dialogue via le rendu existant `renderCampaignPreview`) : coupable, hors critère.
+
+### 12.5 Tests attendus (agent `qa`)
+
+**Vitest d'intégration** (`src/server/services/email-templates.test.ts`, base `blm_test`, deux workspaces) :
+- Enregistrer : copie exacte de l'objet, du texte d'aperçu et du contenu ; Campagne envoyée acceptée ; contenu vide refusé ; nom en double sans tenir compte de la casse → `NAME_TAKEN` ; 101e Modèle refusé.
+- Utiliser : brouillon créé avec le contenu du Modèle, `template_id` posé, ciblage vide ; modifier ensuite la Campagne ne change pas le Modèle ; renommer ou supprimer le Modèle ne change ni le contenu ni l'`updated_at` de la Campagne ; suppression → `template_id` nul, Campagne intacte.
+- Comptage : N Campagnes créées depuis le Modèle → `usageCount = N` ; une Campagne supprimée sort du compte ; une Campagne **dupliquée** n'est pas comptée (`template_id` non copié).
+- **Isolation** : la liste de A ne contient aucun Modèle de B ; enregistrer depuis une Campagne de B, utiliser, renommer ou supprimer un Modèle de B → `NOT_FOUND` sans effet ; le compteur de A ignore les Campagnes de B ; **la base refuse** une Campagne de A dont `template_id` est un Modèle de B (insertion directe, erreur de clé étrangère `23503`).
+- **Rôles** : lecture seule refusée sur enregistrer, utiliser, renommer, supprimer (`FORBIDDEN`) mais autorisée à lister ; éditeur refusé sur supprimer.
+- **Aucune Activité** : `count(*)` de `interactions` inchangé après chaque opération.
+- Zod : `templateId` non UUID, nom vide ou trop long → `VALIDATION`.
+
+**Playwright** (`e2e/email-templates.spec.ts`) : connecté admin, ouvrir une Campagne existante → « Enregistrer comme Modèle » → le Modèle apparaît dans Emails > Modèles avec « Pas encore utilisé » → « Utiliser » → l'éditeur s'ouvre sur un brouillon avec le même objet et les mêmes blocs → retour à Modèles : « Utilisé dans 1 campagne » ; puis « Nouvelle campagne » propose le Modèle ; supprimer le Modèle (confirmation) laisse la Campagne intacte. Vérifier le rendu réel (capture), pas seulement le code.
+
+### 12.6 Plan de migration `0006_modeles_emails` (via `/migrate-db`, une transaction)
+
+**Ne générer et n'appliquer qu'après validation de l'amendement par l'utilisateur.** Étapes : écrire `src/db/schema/email-templates.ts`, la colonne et la clé de `email_campaigns.ts`, les constantes ; `npx tsc --noEmit` ; `npm run db:generate` ; relire le SQL ; appliquer sur `blm_dev` puis `blm_test`. **Jamais de `drizzle-kit push`.**
+
+**Opérations SQL attendues, dans l'ordre** :
+1. `CREATE TABLE email_templates` (colonnes §12.1, 4 CHECK, unique `(workspace_id, id)`), FK `organization` (cascade) et `user` (set null).
+2. `CREATE UNIQUE INDEX email_templates_workspace_name_lower_uq ON email_templates (workspace_id, lower(name))`.
+3. `ALTER TABLE email_campaigns ADD COLUMN template_id uuid` (nullable, sans défaut : catalogue seulement).
+4. `ALTER TABLE email_campaigns ADD CONSTRAINT email_campaigns_template_fk FOREIGN KEY (workspace_id, template_id) REFERENCES email_templates (workspace_id, id) ON DELETE no action` (toutes les lignes ont `template_id` nul : validation instantanée).
+5. `CREATE INDEX email_campaigns_workspace_template_idx ON email_campaigns (workspace_id, template_id) WHERE template_id IS NOT NULL`.
+
+**À vérifier dans le SQL généré** : aucun `DROP` ni `ALTER` sur une autre table que `email_campaigns` (colonne, FK, index) ; aucun paramètre lié vide dans les CHECK ; l'expression `[\r\n]` correctement échappée ; l'index partiel porte son `WHERE` ; l'index unique porte `lower(name)`.
+
+**Risque : 🟢 faible.** Une table neuve vide ; une colonne nullable sans défaut (verrou `ACCESS EXCLUSIVE` bref sur `email_campaigns`, quelques lignes) ; une FK validée sur des valeurs toutes nulles ; un index sur une table de quelques lignes. Aucune donnée modifiée ni supprimée. L'ancien code ignore la colonne et la table (ordre libre, mais migration avant le code qui les lit).
+
+**Retour arrière** (`drizzle/rollbacks/modeles_emails.sql`, à écrire au moment de la migration, ordre inverse) :
+1. `DROP INDEX IF EXISTS email_campaigns_workspace_template_idx;`
+2. `ALTER TABLE email_campaigns DROP CONSTRAINT IF EXISTS email_campaigns_template_fk;`
+3. `ALTER TABLE email_campaigns DROP COLUMN IF EXISTS template_id;` (perd seulement le lien « créée depuis » : le contenu des Campagnes est intact)
+4. `DROP TABLE IF EXISTS email_templates;` (**perd les Modèles enregistrés** : exporter avant si des Modèles existent, `pg_dump -t email_templates`)
+Puis retirer l'entrée `0006` de `drizzle/meta/_journal.json`, son snapshot, et sa ligne de `drizzle.__drizzle_migrations`. Retour arrière sans perte tant qu'aucun Modèle n'a été créé.
+
+**Vérifications après migration** : `\d email_templates` et `\d email_campaigns` (colonne, FK, index) ; `count(*)` de `email_campaigns` inchangé, `template_id` nul partout ; en transaction annulée : Modèle au nom vide refusé, objet avec retour à la ligne refusé, deux noms ne différant que par la casse dans un workspace refusés (acceptés dans deux workspaces), Campagne de A pointant un Modèle de B refusée (FK), suppression d'un Modèle encore référencé refusée (`NO ACTION`), **suppression d'un workspace possédant un Modèle utilisé par une Campagne acceptée** (les deux cascades dans la même instruction) ; `npx tsc --noEmit`, `npm run test`, `npm run test:e2e`.
+
+### 12.7 Points à valider par l'utilisateur (recommandation entre parenthèses)
+
+1. **Contenu d'un Modèle** : objet, texte d'aperçu et blocs, sans description ni catégorie (oui).
+2. **Nom unique par workspace**, sans tenir compte de la casse (oui).
+3. **Rôles** : l'éditeur enregistre, utilise et renomme ; seul l'admin supprime (oui, comme les Campagnes).
+4. **Pas d'édition du contenu d'un Modèle au lot 2** : renommer, supprimer, et « utiliser puis réenregistrer » pour le changer (oui ; l'éditeur de Modèle est additif plus tard).
+5. **Compteur** = Campagnes existantes créées depuis le Modèle, la duplication d'une Campagne n'en étant pas une utilisation (oui).

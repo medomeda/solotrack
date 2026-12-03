@@ -6,6 +6,7 @@ export * from "./contacts";
 export * from "./email-campaigns";
 export * from "./email-messages";
 export * from "./email-settings";
+export * from "./email-templates";
 export * from "./interactions";
 export * from "./pipeline-stages";
 export * from "./public-rate-limits";

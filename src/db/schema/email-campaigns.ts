@@ -24,6 +24,7 @@ import {
 
 import { organization, user } from "./auth";
 import { contacts } from "./contacts";
+import { emailTemplates } from "./email-templates";
 
 const inList = (values: readonly string[]) => sql.raw(values.map((v) => `'${v}'`).join(", "));
 
@@ -66,6 +67,9 @@ export const emailCampaigns = pgTable(
     launchedBy: uuid("launched_by").references(() => user.id, { onDelete: "set null" }),
     completedAt: timestamp("completed_at", { withTimezone: true }),
     cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
+    // Modèle d'origine (ADR 008 §18) : sert seulement à compter les utilisations. Le contenu a été COPIÉ à la création.
+    // « Dupliquer » ne le recopie pas. Supprimer le Modèle détache d'abord ses Campagnes (même transaction).
+    templateId: uuid("template_id"),
     createdBy: uuid("created_by").references(() => user.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true })
@@ -76,6 +80,13 @@ export const emailCampaigns = pgTable(
   (t) => [
     // Cible des clés étrangères composites
     unique("email_campaigns_workspace_id_uq").on(t.workspaceId, t.id),
+    // Composite : une Campagne ne peut pas pointer le Modèle d'un autre workspace. NO ACTION et non SET NULL : un SET NULL
+    // composite viderait aussi `workspace_id` (NOT NULL) ; le service détache les Campagnes avant de supprimer le Modèle.
+    foreignKey({
+      name: "email_campaigns_template_fk",
+      columns: [t.workspaceId, t.templateId],
+      foreignColumns: [emailTemplates.workspaceId, emailTemplates.id],
+    }).onDelete("no action"),
     check(
       "email_campaigns_name_ck",
       sql`char_length(btrim(${t.name})) between 1 and ${sql.raw(String(EMAIL_CAMPAIGN_NAME_MAX_LENGTH))} and char_length(${t.name}) <= ${sql.raw(String(EMAIL_CAMPAIGN_NAME_MAX_LENGTH))}`,
@@ -106,6 +117,10 @@ export const emailCampaigns = pgTable(
     check("email_campaigns_counts_ck", sql`${t.recipientCount} is null or ${t.recipientCount} >= 0`),
     index("email_campaigns_workspace_status_updated_idx").on(t.workspaceId, t.status, t.updatedAt.desc()),
     index("email_campaigns_workspace_created_at_idx").on(t.workspaceId, t.createdAt.desc()),
+    // Comptage des utilisations d'un Modèle et détachement à sa suppression
+    index("email_campaigns_workspace_template_idx")
+      .on(t.workspaceId, t.templateId)
+      .where(sql`${t.templateId} is not null`),
   ],
 );
 

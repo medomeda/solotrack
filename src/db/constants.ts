@@ -184,4 +184,7 @@ export const EMAIL_DEFAULT_MONTHLY_LIMIT = 10_000;
 export const EMAIL_SUBJECT_MAX_LENGTH = 200;
 export const EMAIL_PREVIEW_MAX_LENGTH = 150;
 export const EMAIL_CAMPAIGN_NAME_MAX_LENGTH = 120;
+// Modèles (ADR 008 §18) : nom aux mêmes règles qu'une Campagne, au plus 100 par workspace
+export const EMAIL_TEMPLATE_NAME_MAX_LENGTH = 120;
+export const EMAIL_TEMPLATES_MAX = 100;
 export const EMAIL_SENDER_NAME_MAX_LENGTH = 80;

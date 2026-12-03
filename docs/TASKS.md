@@ -318,8 +318,10 @@
 
 | User story | Tâches | Statut |
 |---|---|---|
-| En tant que coach, je veux réutiliser une mise en page | [backend] Enregistrer une Campagne comme Modèle, utiliser un Modèle, compter ses utilisations | ⬜ |
-| | [frontend] Emails > Modèles réel (direction de la maquette, sans catégorie « Transactionnel ») ; choix d'un Modèle à la création d'une Campagne | ⬜ |
+| Préalable *(tâches ajoutées le 2026-12-02, voir Journal)* | [architect] Conception : ADR 008 amendement du 2026-12-02 (§18) et `phase-3-spec-technique.md` §12 (table `email_templates`, colonne `email_campaigns.template_id`, services, écrans, tests) ; 5 points validés par l'utilisateur le 2026-12-03 (spec §12.7) | ✅ |
+| | [backend] Schéma Drizzle et migration `0006_modeles_emails` via `/migrate-db` (plan, confirmation, rollback `drizzle/rollbacks/modeles_emails.sql`) selon la spec §12.6 | ✅ (appliquée sur `blm_dev` et `blm_test` le 2026-12-03) |
+| En tant que coach, je veux réutiliser une mise en page | [backend] Enregistrer une Campagne comme Modèle, utiliser un Modèle, compter ses utilisations ; renommer, supprimer (admin, détache les Campagnes sans les modifier) — spec §12.3 | ⬜ |
+| | [frontend] Emails > Modèles réel (direction de la maquette, sans catégorie « Transactionnel » ni « Nouveau modèle ») ; « Enregistrer comme Modèle » sur une Campagne ; choix d'un Modèle à la création d'une Campagne — spec §12.4 | ⬜ |
 | Qualité et sécurité | [qa] Vitest et isolation ; Playwright : enregistrer puis réutiliser un Modèle | ⬜ |
 
 **Critère de fin d'épic :** un Modèle enregistré depuis une Campagne sert à en créer une autre ; critères du PRD de phase §5.5 (Modèles) vérifiés.

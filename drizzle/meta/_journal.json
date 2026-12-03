@@ -43,6 +43,13 @@
       "when": 1796130043566,
       "tag": "0005_envoi_emails",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796292828638,
+      "tag": "0006_modeles_emails",
+      "breakpoints": true
     }
   ]
 }
