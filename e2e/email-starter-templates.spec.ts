@@ -3,7 +3,7 @@
 // « Nouvelle campagne » ; lecture seule sans « Utiliser ».
 import { test as base, expect, type Page } from "@playwright/test";
 
-import { campaignSnapshot, countMessages, resetEmails, setSender } from "./emails-db";
+import { campaignSnapshot, countCampaigns, countMessages, resetEmails, setSender } from "./emails-db";
 import {
   chooseAllContacts,
   createCampaignDraft,
@@ -189,6 +189,59 @@ test.describe("Modèles de départ", () => {
     await expect(page.getByLabel("Objet de l'e-mail")).toHaveValue("Atelier le [date] – [Titre de l'atelier]");
   });
 
+  test("aperçu d'un Modèle de départ : rien n'est créé à l'ouverture, « Utiliser ce Modèle » crée le brouillon", async ({
+    page,
+  }, testInfo) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/emails/modeles");
+    await expect(page.getByRole("button", { name: /^Aperçu de / })).toHaveCount(7);
+    const previewButton = starterCard(page, "Newsletter mensuelle").getByRole("button", {
+      name: "Aperçu de Newsletter mensuelle",
+    });
+    await previewButton.click();
+
+    // Vue « Ordinateur » : objet, titre et prénom d'exemple rendus dans le cadre isolé
+    const dialog = page.getByRole("dialog", { name: "Newsletter mensuelle" });
+    await expect(dialog.getByText("Aperçu avec un prénom d'exemple.", { exact: false })).toBeVisible();
+    await expect(page.getByTestId("template-preview-subject")).toContainText(
+      "Les nouvelles de [mois], et un conseil pour vous",
+    );
+    const desktopFrame = page.locator('iframe[title="Aperçu de Newsletter mensuelle sur ordinateur"]');
+    await expect(desktopFrame).toHaveAttribute("sandbox", "");
+    const desktop = page.frameLocator('iframe[title="Aperçu de Newsletter mensuelle sur ordinateur"]');
+    await expect(desktop.getByText("Les nouvelles de [mois]", { exact: true })).toBeVisible();
+    await expect(desktop.getByText(/Bonjour Awa,/).first()).toBeVisible();
+    await expect(dialog.getByRole("radio", { name: "Ordinateur" })).toHaveAttribute("aria-checked", "true");
+    // Le cadre occupe la hauteur disponible : entre lui et le pied du dialogue, seulement la marge (16 px) et la bordure
+    const frameBox = await desktopFrame.boundingBox();
+    const footerBox = await dialog.locator('[data-slot="dialog-footer"]').boundingBox();
+    expect(frameBox && footerBox ? footerBox.y - (frameBox.y + frameBox.height) : -1).toBeLessThanOrEqual(24);
+    await page.screenshot({ path: testInfo.outputPath("apercu-depart-ordinateur.png"), animations: "disabled" });
+
+    // Vue « Mobile »
+    await dialog.getByRole("radio", { name: "Mobile" }).click();
+    const mobile = page.frameLocator('iframe[title="Aperçu de Newsletter mensuelle sur téléphone"]');
+    await expect(mobile.getByText(/Bonjour Awa,/).first()).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath("apercu-depart-mobile.png"), animations: "disabled" });
+
+    // « Fermer » : aucun brouillon, le focus revient au bouton « Aperçu »
+    await dialog.getByRole("button", { name: "Fermer" }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(previewButton).toBeFocused();
+    expect(await countCampaigns(email())).toBe(0);
+
+    // Depuis le dialogue, « Utiliser ce Modèle » crée le brouillon et ouvre l'éditeur
+    await previewButton.click();
+    await expect(desktop.getByText(/Bonjour Awa,/).first()).toBeVisible();
+    await dialog.getByRole("button", { name: "Utiliser ce Modèle" }).click();
+    await expect(toast(page, "Brouillon créé depuis le Modèle de départ « Newsletter mensuelle »")).toBeVisible();
+    await expect(page).toHaveURL(/\/emails\/campagnes\/[0-9a-f-]{36}$/);
+    await expect(page.getByLabel("Nom de la campagne")).toHaveValue("Newsletter mensuelle");
+    const campaignId = page.url().match(/campagnes\/([0-9a-f-]{36})/)?.[1] ?? "";
+    expect(await campaignSnapshot(email(), campaignId)).toMatchObject({ status: "draft" });
+    expect(await countCampaigns(email())).toBe(1);
+  });
+
   test("lecture seule : Modèles de départ visibles, sans « Utiliser »", async ({ page }) => {
     await setRole(email(), "viewer");
     await page.goto("/emails/modeles");
@@ -198,5 +251,23 @@ test.describe("Modèles de départ", () => {
       "Après une séance : remerciement, points clés, action et prochain rendez-vous.",
     );
     await expect(page.getByRole("button", { name: /Utiliser/ })).toHaveCount(0);
+
+    // « Aperçu » reste disponible en lecture seule, sans « Utiliser ce Modèle »
+    await expect(page.getByRole("button", { name: /^Aperçu de / })).toHaveCount(7);
+    const previewButton = page.getByRole("button", { name: "Aperçu de Merci après une séance" });
+    await previewButton.click();
+    const dialog = page.getByRole("dialog", { name: "Merci après une séance" });
+    await expect(
+      page
+        .frameLocator('iframe[title="Aperçu de Merci après une séance sur ordinateur"]')
+        .getByText(/Bonjour Awa,/)
+        .first(),
+    ).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Fermer" })).toBeVisible();
+    await expect(dialog.getByRole("button", { name: /Utiliser/ })).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    await expect(previewButton).toBeFocused();
+    expect(await countCampaigns(email())).toBe(0);
   });
 });

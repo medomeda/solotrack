@@ -12,6 +12,7 @@ import {
   createCampaignFromTemplate,
   deleteTemplate,
   listTemplates,
+  previewTemplate,
   renameTemplate,
   saveCampaignAsTemplate,
 } from "@/server/services/email-templates";
@@ -438,5 +439,23 @@ describe("Modèles de départ (ADR 008 §19)", () => {
     );
     expect(result).toMatchObject({ success: false, code: "VALIDATION" });
     expect(await countRows("email_campaigns", sql`workspace_id = ${a.workspaceId}`)).toBe(before);
+  });
+});
+
+describe("aperçu d'un Modèle (service)", () => {
+  it("clé de départ inconnue (appel direct du service, hors Zod) : VALIDATION, rien créé", async () => {
+    const before = await countRows("email_campaigns", sql`workspace_id = ${a.workspaceId}`);
+    expect(
+      await previewTemplate(a.ctx(), { starterKey: "starter:inconnu" as (typeof STARTER_TEMPLATE_KEYS)[number] }),
+    ).toMatchObject({ success: false, code: "VALIDATION" });
+    expect(await countRows("email_campaigns", sql`workspace_id = ${a.workspaceId}`)).toBe(before);
+  });
+
+  it("Modèle du workspace rendu sans toucher le Modèle (updated_at inchangé)", async () => {
+    const { templateId } = await seedTemplate(a);
+    const before = await templateRow(templateId);
+    const result = await previewTemplate(a.ctx(), { templateId });
+    expect(result.success && result.data.text).toContain("Bonjour Awa,");
+    expect((await templateRow(templateId))?.updatedAt).toEqual(before?.updatedAt);
   });
 });

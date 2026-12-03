@@ -7,13 +7,12 @@ import Link from "next/link";
 import { FlaskConical, Send } from "lucide-react";
 import { toast } from "sonner";
 
+import { HtmlFrame } from "@/components/emails/html-frame";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Spinner } from "@/components/ui/spinner";
 import { describeEmailError } from "@/lib/email-ui";
 import { sendTestEmailAction } from "@/server/actions/email-campaigns";
-
-import { HtmlFrame } from "./email-preview";
 
 type SimulatedResult = { recipientMasked: string; subject: string; html: string };
 

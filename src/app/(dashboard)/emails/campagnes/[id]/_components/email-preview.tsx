@@ -2,12 +2,13 @@
 
 import { useEffect, useRef, useState } from "react";
 
-import { CircleAlert, Monitor, ShieldCheck, Smartphone } from "lucide-react";
+import { CircleAlert, ShieldCheck } from "lucide-react";
 
 import { PhoneFrame } from "@/app/(dashboard)/lead-magnets/quiz/[id]/_components/phone-frame";
+import { HtmlFrame } from "@/components/emails/html-frame";
+import { type PreviewDevice, PreviewDeviceToggle } from "@/components/emails/preview-device-toggle";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { sanitizeEmailContent } from "@/lib/email-blocks";
 import { describeEmailError } from "@/lib/email-ui";
 import { cn } from "@/lib/utils";
@@ -16,22 +17,7 @@ import { type EmailContent, emailContentSchema } from "@/server/schemas/email-co
 
 const PREVIEW_DELAY_MS = 600;
 
-export type PreviewDevice = "desktop" | "mobile";
-
 type Rendered = { subject: string; html: string };
-
-/** Rendu HTML d'un e-mail dans un cadre isolé : sans script, sans accès à l'application (sandbox vide), jamais injecté dans la page. */
-export function HtmlFrame({ html, title, className }: { html: string; title: string; className?: string }) {
-  return (
-    <iframe
-      title={title}
-      sandbox=""
-      referrerPolicy="no-referrer"
-      srcDoc={html}
-      className={cn("block w-full border-0 bg-card", className)}
-    />
-  );
-}
 
 type EmailPreviewProps = {
   subject: string;
@@ -85,33 +71,7 @@ export function EmailPreview({ subject, previewText, content, isAvailable }: Ema
     <div className="space-y-3">
       <div className="flex items-center justify-between gap-3">
         <h2 className="font-semibold text-base leading-6">Aperçu</h2>
-        <div className="inline-flex items-center rounded-md bg-muted p-0.5">
-          <ToggleGroup
-            type="single"
-            spacing={0}
-            value={device}
-            onValueChange={(value) => (value ? setDevice(value as PreviewDevice) : undefined)}
-            aria-label="Format de l'aperçu"
-            className="gap-0.5"
-          >
-            <ToggleGroupItem
-              value="desktop"
-              aria-label="Ordinateur"
-              className="h-11 cursor-pointer gap-1.5 px-3 text-xs data-[state=on]:bg-card data-[state=on]:ring-1 data-[state=on]:ring-border sm:h-7 sm:px-2.5"
-            >
-              <Monitor className="size-3.5" strokeWidth={1.75} aria-hidden />
-              Ordinateur
-            </ToggleGroupItem>
-            <ToggleGroupItem
-              value="mobile"
-              aria-label="Mobile"
-              className="h-11 cursor-pointer gap-1.5 px-3 text-xs data-[state=on]:bg-card data-[state=on]:ring-1 data-[state=on]:ring-border sm:h-7 sm:px-2.5"
-            >
-              <Smartphone className="size-3.5" strokeWidth={1.75} aria-hidden />
-              Mobile
-            </ToggleGroupItem>
-          </ToggleGroup>
-        </div>
+        <PreviewDeviceToggle value={device} onValueChange={setDevice} />
       </div>
 
       {!isAvailable ? (

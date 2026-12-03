@@ -19,6 +19,16 @@ export const saveCampaignAsTemplateSchema = z.object({ campaignId: uuid, name: t
 /** Modèle de départ (ADR 008 §19) : clé connue seulement ; inconnue ou absente = `VALIDATION`. */
 export const starterKeySchema = z.object({ starterKey: z.enum(STARTER_TEMPLATE_KEYS) });
 
+/**
+ * Aperçu d'un Modèle : EXACTEMENT l'un des deux champs (objets stricts : les deux à la fois, aucun, ou un champ en trop
+ * = `VALIDATION`). Un UUID ne peut pas être pris pour une clé `starter:…` ni l'inverse.
+ */
+export const previewTemplateSchema = z.union([
+  z.strictObject({ templateId: uuid }),
+  z.strictObject({ starterKey: z.enum(STARTER_TEMPLATE_KEYS) }),
+]);
+export type PreviewTemplateData = z.output<typeof previewTemplateSchema>;
+
 export const renameTemplateSchema = z.object({ templateId: uuid, name: templateNameSchema });
 export type RenameTemplateData = z.output<typeof renameTemplateSchema>;
 export type SaveCampaignAsTemplateData = z.output<typeof saveCampaignAsTemplateSchema>;

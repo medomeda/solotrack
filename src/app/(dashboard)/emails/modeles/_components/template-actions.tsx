@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 
 import { useRouter } from "next/navigation";
 
@@ -18,9 +18,10 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Spinner } from "@/components/ui/spinner";
 import { describeTemplateError, formatNumber, plural } from "@/lib/email-ui";
-import { createCampaignFromTemplateAction, deleteTemplateAction } from "@/server/actions/email-templates";
+import { deleteTemplateAction } from "@/server/actions/email-templates";
 
 import { RenameTemplateDialog } from "./rename-template-dialog";
+import { useCreateFromTemplate } from "./use-create-from-template";
 
 /** Impact d'une suppression, annoncé avant de confirmer : les Campagnes créées depuis le Modèle restent intactes. */
 export function templateDeletionDescription(name: string, usageCount: number): string {
@@ -31,33 +32,23 @@ export function templateDeletionDescription(name: string, usageCount: number): s
   return `Le Modèle « ${name} » sera supprimé définitivement. ${impact}`;
 }
 
-/** « Utiliser » (éditeur, admin), puis Renommer (éditeur, admin) et Supprimer (admin) dans un menu. Le parent masque le tout en lecture seule. */
+/** « Utiliser » (éditeur, admin), l'éventuel « Aperçu » passé en enfant, puis Renommer (éditeur, admin) et Supprimer (admin) dans un menu. Le parent masque le tout en lecture seule. */
 export function TemplateActions({
   template,
   canDelete,
+  children,
 }: {
   template: { id: string; name: string; usageCount: number };
   canDelete: boolean;
+  /** Actions supplémentaires placées après « Utiliser » (bouton « Aperçu »). */
+  children?: ReactNode;
 }) {
   const router = useRouter();
-  const [isUsing, setIsUsing] = useState(false);
+  const { isUsing, use } = useCreateFromTemplate({ kind: "template", id: template.id, name: template.name });
   const [isRenameOpen, setIsRenameOpen] = useState(false);
   const [isDeleteOpen, setIsDeleteOpen] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
-
-  async function use() {
-    if (isUsing) return;
-    setIsUsing(true);
-    const result = await createCampaignFromTemplateAction({ templateId: template.id });
-    if (result.success) {
-      toast.success(`Brouillon créé depuis le Modèle « ${template.name} »`);
-      router.push(`/emails/campagnes/${result.data.id}`);
-      return;
-    }
-    setIsUsing(false);
-    toast.error(describeTemplateError(result));
-  }
 
   async function confirmDelete() {
     setIsDeleting(true);
@@ -74,7 +65,7 @@ export function TemplateActions({
   }
 
   return (
-    <div className="flex shrink-0 items-center gap-1">
+    <div className="flex flex-wrap items-center gap-1">
       <Button
         type="button"
         variant="outline"
@@ -87,6 +78,7 @@ export function TemplateActions({
         {isUsing ? <Spinner aria-label="Création du brouillon en cours" /> : <SquarePen />}
         Utiliser
       </Button>
+      {children}
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button

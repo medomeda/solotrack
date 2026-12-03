@@ -106,6 +106,17 @@ export async function countTemplates(email: string): Promise<number> {
   });
 }
 
+export async function countCampaigns(email: string): Promise<number> {
+  return withPool(async (pool) => {
+    const ws = await workspaceIdOf(pool, email);
+    const { rows } = await pool.query<{ n: number }>(
+      `SELECT count(*)::int AS n FROM email_campaigns WHERE workspace_id = $1`,
+      [ws],
+    );
+    return rows[0]?.n ?? 0;
+  });
+}
+
 export async function countMessages(email: string, status?: string): Promise<number> {
   return withPool(async (pool) => {
     const ws = await workspaceIdOf(pool, email);

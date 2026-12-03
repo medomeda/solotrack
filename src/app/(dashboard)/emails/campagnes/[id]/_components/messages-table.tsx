@@ -7,6 +7,7 @@ import Link from "next/link";
 import { type ColumnDef, useTable } from "@tanstack/react-table";
 import { Eye } from "lucide-react";
 
+import { HtmlFrame } from "@/components/emails/html-frame";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -17,8 +18,6 @@ import { describeEmailError, displayName, formatDateTime } from "@/lib/email-ui"
 import { cn } from "@/lib/utils";
 import { getSimulatedMessageAction } from "@/server/actions/email-campaigns";
 import type { CampaignMessageItem } from "@/server/services/email-campaigns";
-
-import { HtmlFrame } from "./email-preview";
 
 const STATUS_TONES: Partial<Record<CampaignMessageItem["status"], string>> = {
   sent: "bg-success-subtle text-success",

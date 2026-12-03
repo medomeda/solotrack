@@ -15,7 +15,12 @@ import { fail, ok, type Result } from "@/lib/result";
 import { getStarterTemplate, type StarterKey } from "@/server/email/starter-templates";
 import type { EmailBlock, EmailContent } from "@/server/schemas/email-content";
 import { emailContentSchema, parseStoredEmailContent } from "@/server/schemas/email-content";
-import type { RenameTemplateData, SaveCampaignAsTemplateData } from "@/server/schemas/email-templates";
+import type {
+  PreviewTemplateData,
+  RenameTemplateData,
+  SaveCampaignAsTemplateData,
+} from "@/server/schemas/email-templates";
+import { type RenderedPreview, renderPreviewEmail } from "@/server/services/email-test";
 import type { WorkspaceContext } from "@/server/services/workspace-context";
 
 export type TemplateSummary = {
@@ -85,6 +90,61 @@ export async function listTemplates(ctx: WorkspaceContext): Promise<TemplateSumm
     usageCount: usageById.get(row.id) ?? 0,
     updatedAt: row.updatedAt.toISOString(),
   }));
+}
+
+/** Prénom d'exemple de l'aperçu d'un Modèle : montre où la variable {{prenom}} est remplacée. */
+export const PREVIEW_SAMPLE_FIRST_NAME = "Awa";
+
+/**
+ * Aperçu d'un Modèle du workspace OU d'un Modèle de départ, SANS créer de brouillon : rendu complet (Profil de marque,
+ * pied de page légal) avec le prénom d'exemple. LECTURE SEULE : ni Campagne, ni Modèle, ni Activité, ni message, ni
+ * compteur de plafond. Modèle inconnu ou d'un autre workspace : `NOT_FOUND` ; contenu illisible : `VALIDATION` /
+ * `content_invalid` ; clé de départ inconnue (appel direct, hors Zod) : `VALIDATION`.
+ */
+export async function previewTemplate(
+  ctx: WorkspaceContext,
+  data: PreviewTemplateData,
+): Promise<Result<RenderedPreview>> {
+  try {
+    let source: { subject: string; previewText: string | null; content: unknown };
+    if ("templateId" in data) {
+      const [template] = await db
+        .select({
+          subject: emailTemplates.subject,
+          previewText: emailTemplates.previewText,
+          content: emailTemplates.content,
+        })
+        .from(emailTemplates)
+        .where(and(eq(emailTemplates.workspaceId, ctx.workspaceId), eq(emailTemplates.id, data.templateId)))
+        .limit(1);
+      if (!template) return fail("NOT_FOUND");
+      source = template;
+    } else {
+      const starter = getStarterTemplate(data.starterKey);
+      if (!starter) return fail("VALIDATION");
+      // Copie profonde : la constante gelée n'est jamais transmise telle quelle
+      source = {
+        subject: starter.subject,
+        previewText: starter.previewText || null,
+        content: structuredClone(starter.content),
+      };
+    }
+
+    const content = parseStoredEmailContent(source.content);
+    if (!content) return fail("VALIDATION", { reason: "content_invalid" }, UNREADABLE_TEMPLATE_MESSAGE);
+
+    return ok(
+      await renderPreviewEmail(ctx, {
+        subject: source.subject,
+        previewText: source.previewText,
+        content,
+        contact: { firstName: PREVIEW_SAMPLE_FIRST_NAME },
+      }),
+    );
+  } catch (e) {
+    logFailure("email.template.preview_failed", ctx, e);
+    return fail("INTERNAL");
+  }
 }
 
 /* -------------------------------------------------------------------------- */

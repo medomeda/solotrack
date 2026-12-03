@@ -5,6 +5,7 @@ import { z } from "zod";
 import { ok, type Result } from "@/lib/result";
 import { runAction } from "@/server/actions/run-action";
 import {
+  previewTemplateSchema,
   renameTemplateSchema,
   saveCampaignAsTemplateSchema,
   starterKeySchema,
@@ -15,16 +16,28 @@ import {
   createCampaignFromTemplate,
   deleteTemplate,
   listTemplates,
+  previewTemplate,
   renameTemplate,
   saveCampaignAsTemplate,
   type TemplateSummary,
 } from "@/server/services/email-templates";
+import type { RenderedPreview } from "@/server/services/email-test";
 
 const PATHS = ["/emails/modeles", "/emails/campagnes"] as const;
 
 /** Tous les rôles. Sortie : `TemplateSummary[]` (`blockTypes` pour la silhouette, `usageCount`), du plus récent au plus ancien. */
 export async function listTemplatesAction(input?: unknown): Promise<Result<TemplateSummary[]>> {
   return runAction(input ?? {}, z.object({}), "read", async (ctx) => ok(await listTemplates(ctx)));
+}
+
+/**
+ * Entrée : `{ templateId }` OU `{ starterKey }` (exactement l'un des deux). Tous les rôles (lecture seule comprise).
+ * Rendu complet du Modèle (Profil de marque, pied de page légal, prénom d'exemple « Awa ») SANS créer de brouillon :
+ * aucune écriture, aucune revalidation. Erreurs : `NOT_FOUND` (Modèle inconnu ou d'un autre workspace) ;
+ * `VALIDATION` (entrée invalide, clé inconnue, ou `details.reason = "content_invalid"`). Sortie : `{ subject, html, text }`.
+ */
+export async function previewTemplateAction(input: unknown): Promise<Result<RenderedPreview>> {
+  return runAction(input, previewTemplateSchema, "read", (ctx, data) => previewTemplate(ctx, data));
 }
 
 /**

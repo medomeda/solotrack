@@ -173,6 +173,42 @@ export async function sendTestEmail(
 }
 
 /**
+ * Rendu d'aperçu commun (éditeur de Campagne, aperçu d'un Modèle) : même rendu que l'envoi, Profil de marque et
+ * pied de page légal de l'Expéditeur (valeurs indicatives s'il est incomplet), jeton de désinscription de test
+ * (inopérant). LECTURE SEULE : aucune écriture en base, aucun compteur de plafond. `content` doit être déjà validé.
+ */
+export async function renderPreviewEmail(
+  ctx: WorkspaceContext,
+  data: {
+    subject: string;
+    previewText: string | null;
+    content: EmailContent;
+    contact: { firstName: string | null } | null;
+  },
+): Promise<RenderedPreview> {
+  const settings = await loadEmailSettingsRow(ctx.workspaceId);
+  const rendered = await renderCampaignEmail({
+    content: data.content,
+    subject: data.subject,
+    previewText: data.previewText,
+    contact: data.contact,
+    sender: {
+      legalName: settings.legalName ?? "Raison sociale à renseigner",
+      legalAddress: settings.legalAddress ?? "Adresse à renseigner",
+    },
+    brand: await brandFor(ctx.workspaceId),
+    unsubscribeToken: signUnsubscribeToken({
+      workspaceId: ctx.workspaceId,
+      contactId: NIL_UUID,
+      messageId: NIL_UUID,
+    }),
+    consentSource: null,
+    isTest: false,
+  });
+  return { subject: rendered.subject, html: rendered.html, text: rendered.text };
+}
+
+/**
  * Aperçu de l'éditeur : contenu NON enregistré, contact réel du workspace ou fictif. Passe par le même rendu que l'envoi ;
  * le lien de désinscription de l'aperçu est un jeton de test (inopérant).
  */
@@ -193,31 +229,13 @@ export async function renderCampaignPreview(
       if (!row) return fail("NOT_FOUND");
       contact = row;
     }
-    const settings = await loadEmailSettingsRow(ctx.workspaceId);
-    const rendered = await renderCampaignEmail({
-      content: parsed.data,
+    const rendered = await renderPreviewEmail(ctx, {
       subject: data.subject,
       previewText: data.previewText,
+      content: parsed.data,
       contact,
-      sender: {
-        legalName: settings.legalName ?? "Raison sociale à renseigner",
-        legalAddress: settings.legalAddress ?? "Adresse à renseigner",
-      },
-      brand: await brandFor(ctx.workspaceId),
-      unsubscribeToken: signUnsubscribeToken({
-        workspaceId: ctx.workspaceId,
-        contactId: NIL_UUID,
-        messageId: NIL_UUID,
-      }),
-      consentSource: null,
-      isTest: false,
     });
-    return ok({
-      subject: rendered.subject,
-      html: rendered.html,
-      text: rendered.text,
-      transport: getEmailTransportInfo(),
-    });
+    return ok({ ...rendered, transport: getEmailTransportInfo() });
   } catch (e) {
     log("error", "email.preview.failed", {
       workspaceId: ctx.workspaceId,

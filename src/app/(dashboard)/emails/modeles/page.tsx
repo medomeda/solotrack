@@ -14,7 +14,7 @@ import { can } from "@/server/services/permissions";
 import { getWorkspaceContext } from "@/server/services/workspace-context";
 
 import { TemplateActions } from "./_components/template-actions";
-import { TemplateSketch } from "./_components/template-sketch";
+import { TemplatePreview, TemplatePreviewButton, TemplatePreviewSketch } from "./_components/template-preview";
 import { UseStarterButton } from "./_components/use-starter-button";
 
 export const metadata: Metadata = { title: "Modèles" };
@@ -67,8 +67,8 @@ export default async function Page() {
         <ul className="grid gap-x-8 gap-y-10 sm:grid-cols-2 xl:grid-cols-3" aria-label="Modèles de départ">
           {starters.map((starter) => (
             <li key={starter.key} className="min-w-0 space-y-3" data-testid="starter-card">
-              <TemplateSketch blockTypes={starter.blockTypes} />
-              <div className="flex items-start justify-between gap-3">
+              <TemplatePreview source={{ kind: "starter", key: starter.key, name: starter.name }} canWrite={canWrite}>
+                <TemplatePreviewSketch blockTypes={starter.blockTypes} />
                 <div className="min-w-0 space-y-0.5">
                   <h3 className="break-words font-medium text-sm">{starter.name}</h3>
                   <p className="text-muted-foreground text-xs">{starter.description}</p>
@@ -76,8 +76,11 @@ export default async function Page() {
                     Objet : {starter.subject}
                   </p>
                 </div>
-                {canWrite ? <UseStarterButton starter={{ key: starter.key, name: starter.name }} /> : null}
-              </div>
+                <div className="flex flex-wrap items-center gap-1">
+                  {canWrite ? <UseStarterButton starter={{ key: starter.key, name: starter.name }} /> : null}
+                  <TemplatePreviewButton />
+                </div>
+              </TemplatePreview>
             </li>
           ))}
         </ul>
@@ -106,8 +109,11 @@ export default async function Page() {
           <ul className="grid gap-x-8 gap-y-10 sm:grid-cols-2 xl:grid-cols-3" aria-label="Vos Modèles">
             {templates.map((template) => (
               <li key={template.id} className="min-w-0 space-y-3" data-testid="template-card">
-                <TemplateSketch blockTypes={template.blockTypes} />
-                <div className="flex items-start justify-between gap-3">
+                <TemplatePreview
+                  source={{ kind: "template", id: template.id, name: template.name }}
+                  canWrite={canWrite}
+                >
+                  <TemplatePreviewSketch blockTypes={template.blockTypes} />
                   <div className="min-w-0 space-y-0.5">
                     <h3 className="break-words font-medium text-sm">{template.name}</h3>
                     {template.subject.trim() ? (
@@ -122,9 +128,13 @@ export default async function Page() {
                     <TemplateActions
                       template={{ id: template.id, name: template.name, usageCount: template.usageCount }}
                       canDelete={canDelete}
-                    />
-                  ) : null}
-                </div>
+                    >
+                      <TemplatePreviewButton />
+                    </TemplateActions>
+                  ) : (
+                    <TemplatePreviewButton />
+                  )}
+                </TemplatePreview>
               </li>
             ))}
           </ul>

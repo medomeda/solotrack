@@ -1,13 +1,14 @@
 // Actions des Modèles d'e-mails : session, validation Zod, rôles, revalidation, isolation par le contexte.
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { WorkspaceRole } from "@/db/constants";
 import { emailCampaigns, emailTemplates } from "@/db/schema";
 import { db } from "@/lib/db";
+import { STARTER_TEMPLATE_KEYS } from "@/server/email/starter-templates";
 import type { WorkspaceContext } from "@/server/services/workspace-context";
-import { createReadyCampaign } from "@/test/email-fixtures";
-import { cleanup, createTestWorkspace, type TestWorkspace, uniqueSuffix } from "@/test/helpers";
+import { createReadyCampaign, setupSender } from "@/test/email-fixtures";
+import { cleanup, count as countRows, createTestWorkspace, type TestWorkspace, uniqueSuffix } from "@/test/helpers";
 
 const { getWorkspaceContext, revalidatePath } = vi.hoisted(() => ({
   getWorkspaceContext: vi.fn<() => Promise<WorkspaceContext | null>>(),
@@ -21,6 +22,7 @@ import {
   createCampaignFromTemplateAction,
   deleteTemplateAction,
   listTemplatesAction,
+  previewTemplateAction,
   renameTemplateAction,
   saveCampaignAsTemplateAction,
 } from "./email-templates";
@@ -260,5 +262,118 @@ describe("Modèles de départ : createCampaignFromStarterAction", () => {
         .from(emailCampaigns)
         .where(eq(emailCampaigns.workspaceId, b.workspaceId)),
     ).toEqual([]);
+  });
+});
+
+describe("Aperçu d'un Modèle : previewTemplateAction (aucune écriture)", () => {
+  const TABLES = ["email_campaigns", "email_templates", "interactions", "email_messages", "email_usage"] as const;
+  /** Nombre de lignes des deux workspaces dans chaque table susceptible d'être écrite par erreur. */
+  const snapshot = async () =>
+    Promise.all(
+      TABLES.map((table) => countRows(table, sql`workspace_id in (${a.workspaceId}::uuid, ${b.workspaceId}::uuid)`)),
+    );
+
+  it("Modèle du workspace : objet, titre, « Bonjour Awa, », pied de page légal ; rien écrit ni revalidé", async () => {
+    const templateId = await seedTemplate(a, "Newsletter");
+    await setupSender(a);
+    actAs(a, "editor");
+    revalidatePath.mockReset();
+    const before = await snapshot();
+    const result = await previewTemplateAction({ templateId });
+    expect(result.success).toBe(true);
+    if (!result.success) return;
+    expect(Object.keys(result.data).sort()).toEqual(["html", "subject", "text"]);
+    expect(result.data.subject).toBe("Bonjour Awa, nos nouvelles");
+    expect(result.data.html).toContain("Notre newsletter");
+    expect(result.data.html).toContain("<span>Bonjour </span><span>Awa</span><span>, voici les nouvelles.</span>");
+    expect(result.data.html).toContain("BLM Consulting SAS");
+    expect(result.data.text).toContain("Bonjour Awa, voici les nouvelles.");
+    expect(await snapshot()).toEqual(before);
+    expect(revalidatePath).not.toHaveBeenCalled();
+  });
+
+  it("Modèle de départ : rendu de la constante avec le prénom d'exemple ; aucun brouillon créé", async () => {
+    actAs(a, "admin");
+    const before = await snapshot();
+    const result = await previewTemplateAction({ starterKey: "starter:newsletter-mensuelle" });
+    expect(result.success).toBe(true);
+    if (!result.success) return;
+    expect(result.data.subject).toBe("Les nouvelles de [mois], et un conseil pour vous");
+    expect(result.data.html).toContain("Les nouvelles de [mois]");
+    expect(result.data.html).toContain("<span>Awa</span>");
+    expect(result.data.text).toContain("Bonjour Awa,");
+    // Expéditeur non renseigné : pied de page indicatif, l'aperçu reste possible
+    expect(result.data.html).toContain("Raison sociale à renseigner");
+    expect(await snapshot()).toEqual(before);
+  });
+
+  it("chaque Modèle de départ publié a un aperçu", async () => {
+    actAs(a, "viewer");
+    for (const starterKey of STARTER_TEMPLATE_KEYS) {
+      expect(await previewTemplateAction({ starterKey })).toMatchObject({ success: true });
+    }
+  });
+
+  it("isolation : un Modèle de B donne NOT_FOUND à A (workspaceId glissé dans l'entrée refusé) ; inconnu : NOT_FOUND", async () => {
+    const foreign = await seedTemplate(b, "Modèle de B");
+    actAs(a, "admin");
+    const before = await snapshot();
+    expect(await previewTemplateAction({ templateId: foreign })).toMatchObject({ success: false, code: "NOT_FOUND" });
+    expect(await previewTemplateAction({ templateId: crypto.randomUUID() })).toMatchObject({
+      success: false,
+      code: "NOT_FOUND",
+    });
+    expect(await previewTemplateAction({ templateId: foreign, workspaceId: b.workspaceId })).toMatchObject({
+      success: false,
+      code: "VALIDATION",
+    });
+    expect(await snapshot()).toEqual(before);
+  });
+
+  it("rôles : lecture seule autorisée ; session absente : UNAUTHORIZED", async () => {
+    const templateId = await seedTemplate(a);
+    actAs(a, "viewer");
+    expect(await previewTemplateAction({ templateId })).toMatchObject({ success: true });
+    expect(await previewTemplateAction({ starterKey: "starter:bienvenue-quiz" })).toMatchObject({ success: true });
+    actAs(null);
+    expect(await previewTemplateAction({ templateId })).toMatchObject({ success: false, code: "UNAUTHORIZED" });
+    expect(await previewTemplateAction({ starterKey: "starter:bienvenue-quiz" })).toMatchObject({
+      success: false,
+      code: "UNAUTHORIZED",
+    });
+  });
+
+  it("Zod : entrée vide, deux champs à la fois, UUID invalide, clé inconnue : VALIDATION", async () => {
+    const templateId = await seedTemplate(a);
+    actAs(a, "admin");
+    for (const input of [
+      {},
+      null,
+      undefined,
+      { templateId, starterKey: "starter:bienvenue-quiz" },
+      { templateId: "pas-un-uuid" },
+      { templateId: 42 },
+      { starterKey: "starter:inconnu" },
+      { starterKey: templateId },
+      { templateId: "starter:bienvenue-quiz" },
+    ]) {
+      expect(await previewTemplateAction(input)).toMatchObject({ success: false, code: "VALIDATION" });
+    }
+  });
+
+  it("contenu stocké illisible : VALIDATION / content_invalid, rien écrit", async () => {
+    const templateId = await seedTemplate(a);
+    await db
+      .update(emailTemplates)
+      .set({ content: { version: 2 } })
+      .where(eq(emailTemplates.id, templateId));
+    actAs(a, "editor");
+    const before = await snapshot();
+    expect(await previewTemplateAction({ templateId })).toMatchObject({
+      success: false,
+      code: "VALIDATION",
+      details: { reason: "content_invalid" },
+    });
+    expect(await snapshot()).toEqual(before);
   });
 });

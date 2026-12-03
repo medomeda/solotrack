@@ -330,6 +330,9 @@
 | | [backend] Typographie française : `cleanPunctuation` (`src/lib/email-variables.ts`) ne retire plus l'espace devant `; : ! ?` (seulement devant `,` et `.`) ; test mis à jour — validé par l'utilisateur le 2026-12-03 (spec §12 bis.7) | ✅ |
 | | [frontend] Section « Modèles de départ » dans Emails > Modèles ; Modèles de départ dans le dialogue « Nouvelle campagne » (toujours ouvert) ; aide « lien à remplacer » sous l'adresse d'un bouton — spec §12 bis.4 | ✅ |
 | Qualité et sécurité | [qa] Vitest : chaque Modèle de départ valide et rendu sans erreur, garde-fou et parité client/serveur, action et rôles ; Playwright : utiliser un Modèle de départ, voir les emplacements à remplacer, corriger, envoyer en simulé — spec §12 bis.6 | ✅ |
+| Aperçu d'un Modèle *(tâches ajoutées le 2026-12-03 à la demande de l'utilisateur, voir Journal ; option prévue par la spec §12.4)* | [backend] `previewTemplateAction` : rend un Modèle du workspace ou un Modèle de départ via le rendu existant, avec un prénom d'exemple, **sans aucune écriture** (droit `read`, workspace du contexte) | ✅ |
+| | [frontend] Bouton « Aperçu » sur chaque carte (Modèles de départ et Vos Modèles), dialogue ordinateur / mobile, bouton « Utiliser ce Modèle » dans le dialogue (éditeur, admin) ; aucun brouillon créé à l'ouverture | ✅ |
+| | [qa] Vitest (aucune écriture, isolation, rôles) ; Playwright : ouvrir l'aperçu ne crée aucune Campagne, « Utiliser ce Modèle » en crée une | ✅ |
 
 **Critère de fin d'épic :** un Modèle enregistré depuis une Campagne sert à en créer une autre ; critères du PRD de phase §5.5 (Modèles) vérifiés. **Ajout du 2026-12-03 :** un Modèle de départ sert à créer un brouillon qui ne peut pas être envoyé tant qu'un emplacement ou un lien à remplacer subsiste.
 
@@ -357,7 +360,7 @@
 | 3.5 Conformité RGPD | 🟨 (codé et validé par QA ; reste la revue du texte de consentement du quiz et l'attestation de la base de Medo) |
 | 3.2 Campagnes ponctuelles (avec 3.3 minimal) | 🟨 (codé et validé par QA, mode simulé ; « Programmer l'envoi » reporté ; reste l'envoi réel de bout en bout) |
 | 3.4 Statistiques d'engagement | 🟨 (codé et validé par QA ; reste à vérifier les clics avec de vrais événements Resend en préproduction : webhook public + vrai secret) |
-| 3.3 Modèles réutilisables | ✅ (Modèles enregistrés et 7 Modèles de départ avec garde-fou ; validé par QA le 2026-12-03 : Vitest 1509, Playwright 145) |
+| 3.3 Modèles réutilisables | ✅ (Modèles enregistrés, 7 Modèles de départ avec garde-fou, aperçu sans brouillon ; validé par QA le 2026-12-03 : Vitest 1518, Playwright 147) |
 | 3.1 Séquences automatisées | ⬜ |
 
 **Phase 3 terminée quand :** tous les épics ci-dessus sont ✅ et leurs critères d'acceptation (`docs/phases/phase-3-prd.md`) validés par Medo en conditions réelles (envoi réel depuis le domaine vérifié). Écart assumé : démarrée avant la clôture de la Phase 2 (Journal du 2026-12-01).

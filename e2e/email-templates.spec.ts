@@ -2,7 +2,7 @@
 // une autre, compteur d'utilisations, choix à la création, renommer, supprimer sans toucher les Campagnes ; rôles.
 import { test as base, expect, type Page } from "@playwright/test";
 
-import { campaignSnapshot, countTemplates, resetEmails, setSender } from "./emails-db";
+import { campaignSnapshot, countCampaigns, countTemplates, resetEmails, setSender } from "./emails-db";
 import { createCampaignDraft, email } from "./emails-flow";
 import { AUTH_STATE_PATH, resetContacts } from "./helpers";
 import { setRole } from "./segmentation-db";
@@ -156,6 +156,52 @@ test.describe("Modèles d'e-mails", () => {
     await expect(page.getByLabel("Texte du titre")).toHaveValue("Bonjour à toutes et à tous");
   });
 
+  test("aperçu d'un Modèle du workspace : rien n'est créé à l'ouverture, « Utiliser ce Modèle » crée le brouillon", async ({
+    page,
+  }, testInfo) => {
+    await createSourceCampaign(page);
+    await saveAsTemplate(page, "Newsletter type");
+    expect(await countCampaigns(email())).toBe(1);
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/emails/modeles");
+    const previewButton = card(page, "Newsletter type").getByRole("button", { name: "Aperçu de Newsletter type" });
+    await previewButton.click();
+    const dialog = page.getByRole("dialog", { name: "Newsletter type" });
+    await expect(page.getByTestId("template-preview-subject")).toContainText("Bonjour Awa, les nouvelles de décembre");
+    const desktop = page.frameLocator('iframe[title="Aperçu de Newsletter type sur ordinateur"]');
+    await expect(desktop.getByText("Bonjour à toutes et à tous", { exact: true })).toBeVisible();
+    await expect(desktop.getByText("BLM Consulting SAS", { exact: false }).first()).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath("apercu-modele-ordinateur.png"), animations: "disabled" });
+
+    await dialog.getByRole("radio", { name: "Mobile" }).click();
+    await expect(dialog.getByText("Bonjour Awa, les nouvelles de décembre").last()).toBeVisible();
+    await expect(
+      page
+        .frameLocator('iframe[title="Aperçu de Newsletter type sur téléphone"]')
+        .getByText("Bonjour à toutes et à tous", { exact: true }),
+    ).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath("apercu-modele-mobile.png"), animations: "disabled" });
+
+    // Fermer : aucune Campagne de plus, Modèle toujours « Pas encore utilisé », focus rendu au bouton
+    await dialog.getByRole("button", { name: "Fermer" }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(previewButton).toBeFocused();
+    expect(await countCampaigns(email())).toBe(1);
+    await page.reload();
+    await expect(card(page, "Newsletter type")).toContainText("Pas encore utilisé");
+
+    // « Utiliser ce Modèle » depuis le dialogue : brouillon lié au Modèle
+    await card(page, "Newsletter type").getByRole("button", { name: "Aperçu de Newsletter type" }).click();
+    await expect(desktop.getByText("Bonjour à toutes et à tous", { exact: true })).toBeVisible();
+    await dialog.getByRole("button", { name: "Utiliser ce Modèle" }).click();
+    await expect(toast(page, "Brouillon créé depuis le Modèle « Newsletter type »")).toBeVisible();
+    await expect(page).toHaveURL(/\/emails\/campagnes\/[0-9a-f-]{36}$/);
+    const usedId = page.url().match(/campagnes\/([0-9a-f-]{36})/)?.[1] ?? "";
+    expect((await campaignSnapshot(email(), usedId))?.templateId).toBeTruthy();
+    expect(await countCampaigns(email())).toBe(2);
+  });
+
   test("état vide : aucun Modèle, l'invitation à partir d'une Campagne", async ({ page }) => {
     await page.goto("/emails/modeles");
     await expect(page.getByText("Aucun Modèle pour l'instant")).toBeVisible();
@@ -195,6 +241,21 @@ test.describe("Modèles d'e-mails", () => {
     await expect(template).toContainText("Pas encore utilisé");
     await expect(page.getByRole("button", { name: /^Utiliser le Modèle/ })).toHaveCount(0);
     await expect(page.getByRole("button", { name: /^Autres actions sur/ })).toHaveCount(0);
+
+    // « Aperçu » disponible en lecture seule, sans « Utiliser ce Modèle »
+    const previewButton = template.getByRole("button", { name: "Aperçu de Modèle consultable" });
+    await previewButton.click();
+    const dialog = page.getByRole("dialog", { name: "Modèle consultable" });
+    await expect(page.getByTestId("template-preview-subject")).toContainText("Bonjour Awa, les nouvelles de décembre");
+    await expect(
+      page
+        .frameLocator('iframe[title="Aperçu de Modèle consultable sur ordinateur"]')
+        .getByText("Bonjour à toutes et à tous", { exact: true }),
+    ).toBeVisible();
+    await expect(dialog.getByRole("button", { name: /Utiliser/ })).toHaveCount(0);
+    await dialog.getByRole("button", { name: "Fermer" }).click();
+    await expect(previewButton).toBeFocused();
+    expect(await countCampaigns(email())).toBe(1);
 
     // Ni « Enregistrer comme Modèle » sur la Campagne, ni « Nouvelle campagne »
     await page.goto(`/emails/campagnes/${sourceId}`);
