@@ -161,6 +161,13 @@ test.describe("Modèles d'e-mails", () => {
     await expect(page.getByText("Aucun Modèle pour l'instant")).toBeVisible();
     await expect(page.getByText("Ouvrez une Campagne et choisissez « Enregistrer comme Modèle ».")).toBeVisible();
     await expect(page.getByRole("button", { name: /Nouveau modèle/i })).toHaveCount(0);
+    // Le chemin de création est guidé : en-tête et état vide mènent aux Campagnes
+    await expect(page.getByRole("link", { name: "Créer depuis une Campagne" })).toHaveAttribute(
+      "href",
+      "/emails/campagnes",
+    );
+    await page.getByRole("link", { name: "Ouvrir les Campagnes" }).click();
+    await expect(page).toHaveURL(/\/emails\/campagnes$/);
   });
 
   test("éditeur : utilise et renomme, mais ne voit pas « Supprimer »", async ({ page }) => {

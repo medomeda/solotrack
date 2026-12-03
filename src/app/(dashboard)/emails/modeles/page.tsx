@@ -5,7 +5,8 @@ import { ArrowLeft, LayoutTemplate } from "lucide-react";
 import type { Metadata } from "next";
 
 import { PageHeader } from "@/components/page-header";
-import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
+import { Button } from "@/components/ui/button";
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { formatDate, templateUsageLabel } from "@/lib/email-ui";
 import { listTemplates } from "@/server/services/email-templates";
 import { can } from "@/server/services/permissions";
@@ -38,6 +39,13 @@ export default async function Page() {
         <PageHeader
           title="Modèles"
           description="Des mises en page réutilisables, pour gagner du temps et garder la même voix dans tous vos envois. Un Modèle se crée depuis une Campagne ; l'utiliser crée un nouveau brouillon, le Modèle ne change pas."
+          actions={
+            canWrite ? (
+              <Button asChild variant="outline" className="cursor-pointer">
+                <Link href="/emails/campagnes">Créer depuis une Campagne</Link>
+              </Button>
+            ) : null
+          }
         />
       </div>
 
@@ -50,6 +58,11 @@ export default async function Page() {
             <EmptyTitle>Aucun Modèle pour l'instant</EmptyTitle>
             <EmptyDescription>Ouvrez une Campagne et choisissez « Enregistrer comme Modèle ».</EmptyDescription>
           </EmptyHeader>
+          <EmptyContent>
+            <Button asChild variant="outline" className="cursor-pointer">
+              <Link href="/emails/campagnes">Ouvrir les Campagnes</Link>
+            </Button>
+          </EmptyContent>
         </Empty>
       ) : (
         <ul className="grid gap-x-8 gap-y-10 sm:grid-cols-2 xl:grid-cols-3" aria-label="Modèles">
