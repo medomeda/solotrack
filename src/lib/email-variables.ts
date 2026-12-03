@@ -14,11 +14,14 @@ export function resolveFirstName(firstName: string | null | undefined, fallback:
   return squash(firstName ?? "") || squash(fallback ?? "");
 }
 
-/** « Bonjour , » -> « Bonjour, » ; espaces doublés réduits ; espace avant ponctuation retiré. */
+/**
+ * « Bonjour , » -> « Bonjour, » ; espaces doublés réduits ; espace retirée devant `,` et `.` seulement. L'espace devant
+ * `; : ! ?` est conservée (typographie française : « ravie ! »).
+ */
 export function cleanPunctuation(text: string): string {
   return text
     .replace(/[ \t]{2,}/g, " ")
-    .replace(/ +([,.;:!?])/g, "$1")
+    .replace(/ +([,.])/g, "$1")
     .replace(/^[ \t]+|[ \t]+$/gm, "");
 }
 

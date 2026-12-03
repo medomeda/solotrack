@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { WorkspaceRole } from "@/db/constants";
-import { emailTemplates } from "@/db/schema";
+import { emailCampaigns, emailTemplates } from "@/db/schema";
 import { db } from "@/lib/db";
 import type { WorkspaceContext } from "@/server/services/workspace-context";
 import { createReadyCampaign } from "@/test/email-fixtures";
@@ -17,6 +17,7 @@ vi.mock("@/server/services/workspace-context", () => ({ getWorkspaceContext }));
 vi.mock("next/cache", () => ({ revalidatePath }));
 
 import {
+  createCampaignFromStarterAction,
   createCampaignFromTemplateAction,
   deleteTemplateAction,
   listTemplatesAction,
@@ -170,5 +171,94 @@ describe("isolation par le contexte", () => {
       code: "NAME_TAKEN",
       error: "Ce nom est déjà utilisé",
     });
+  });
+});
+
+describe("Modèles de départ : createCampaignFromStarterAction", () => {
+  const campaignOf = async (id: string) =>
+    (
+      await db
+        .select({
+          workspaceId: emailCampaigns.workspaceId,
+          name: emailCampaigns.name,
+          templateId: emailCampaigns.templateId,
+        })
+        .from(emailCampaigns)
+        .where(eq(emailCampaigns.id, id))
+    )[0] ?? null;
+
+  it("admin et éditeur : brouillon créé dans le workspace de la session ; revalide Modèles et Campagnes", async () => {
+    for (const role of ["admin", "editor"] as const) {
+      actAs(a, role);
+      revalidatePath.mockReset();
+      const result = await createCampaignFromStarterAction({ starterKey: "starter:invitation-atelier" });
+      expect(result.success).toBe(true);
+      if (!result.success) return;
+      expect(await campaignOf(result.data.id)).toEqual({
+        workspaceId: a.workspaceId,
+        name: "Invitation à un atelier",
+        templateId: null,
+      });
+      expect(revalidatePath).toHaveBeenCalledWith("/emails/modeles");
+      expect(revalidatePath).toHaveBeenCalledWith("/emails/campagnes");
+    }
+  });
+
+  it("clé inconnue, absente ou mal typée : VALIDATION, rien créé", async () => {
+    actAs(a, "admin");
+    for (const input of [
+      { starterKey: "starter:inconnu" },
+      { starterKey: "newsletter-mensuelle" },
+      { starterKey: crypto.randomUUID() },
+      { starterKey: 42 },
+      {},
+      null,
+    ]) {
+      expect(await createCampaignFromStarterAction(input)).toMatchObject({ success: false, code: "VALIDATION" });
+    }
+    expect(
+      await db
+        .select({ id: emailCampaigns.id })
+        .from(emailCampaigns)
+        .where(eq(emailCampaigns.workspaceId, a.workspaceId)),
+    ).toEqual([]);
+  });
+
+  it("lecture seule : FORBIDDEN, rien créé ni revalidé ; non connecté : UNAUTHORIZED", async () => {
+    actAs(a, "viewer");
+    revalidatePath.mockReset();
+    expect(await createCampaignFromStarterAction({ starterKey: "starter:bienvenue-quiz" })).toMatchObject({
+      success: false,
+      code: "FORBIDDEN",
+    });
+    expect(revalidatePath).not.toHaveBeenCalled();
+    actAs(null);
+    expect(await createCampaignFromStarterAction({ starterKey: "starter:bienvenue-quiz" })).toMatchObject({
+      success: false,
+      code: "UNAUTHORIZED",
+    });
+    expect(
+      await db
+        .select({ id: emailCampaigns.id })
+        .from(emailCampaigns)
+        .where(eq(emailCampaigns.workspaceId, a.workspaceId)),
+    ).toEqual([]);
+  });
+
+  it("isolation : un workspaceId glissé dans l'entrée est ignoré ; le brouillon appartient au workspace de la session", async () => {
+    actAs(a, "editor");
+    const result = await createCampaignFromStarterAction({
+      starterKey: "starter:merci-apres-seance",
+      workspaceId: b.workspaceId,
+    });
+    expect(result.success).toBe(true);
+    if (!result.success) return;
+    expect((await campaignOf(result.data.id))?.workspaceId).toBe(a.workspaceId);
+    expect(
+      await db
+        .select({ id: emailCampaigns.id })
+        .from(emailCampaigns)
+        .where(eq(emailCampaigns.workspaceId, b.workspaceId)),
+    ).toEqual([]);
   });
 });

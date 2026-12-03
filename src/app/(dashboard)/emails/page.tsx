@@ -22,6 +22,7 @@ import {
   formatRate,
   SENDER_FIELD_LABELS,
 } from "@/lib/email-ui";
+import { listStarterTemplateSummaries } from "@/server/email/starter-templates";
 import { parseDashboardPeriod, todayInParis } from "@/server/schemas/dashboard-period";
 import { getFirstContactDay } from "@/server/services/dashboard";
 import { listCampaigns } from "@/server/services/email-campaigns";
@@ -67,6 +68,9 @@ export default async function Page({
   ]);
   const usage = await getUsageSummary(ctx.workspaceId, effectiveLimits(settingsRow));
   const templateChoices = templates.map(({ id, name, usageCount }) => ({ id, name, usageCount }));
+  const starterChoices = canWrite
+    ? listStarterTemplateSummaries().map(({ key, name, description }) => ({ key, name, description }))
+    : [];
   const canConfigure = can(ctx.role, "configure");
   const { totals } = overview;
   const total = Math.max(consent.total, 1);
@@ -85,7 +89,7 @@ export default async function Page({
               <Button asChild variant="outline" className="cursor-pointer">
                 <Link href="/emails/campagnes">Toutes les campagnes</Link>
               </Button>
-              {canWrite ? <NewCampaignButton templates={templateChoices} /> : null}
+              {canWrite ? <NewCampaignButton templates={templateChoices} starters={starterChoices} /> : null}
             </>
           }
         />
@@ -166,7 +170,7 @@ export default async function Page({
                 </EmptyHeader>
                 {canWrite ? (
                   <EmptyContent>
-                    <NewCampaignButton templates={templateChoices} />
+                    <NewCampaignButton templates={templateChoices} starters={starterChoices} />
                   </EmptyContent>
                 ) : null}
               </Empty>

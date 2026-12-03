@@ -13,8 +13,23 @@ describe("variable prénom", () => {
   });
 
   it("nettoie la ponctuation : « Bonjour , » devient « Bonjour, »", () => {
-    expect(cleanPunctuation("Bonjour , ravie !")).toBe("Bonjour, ravie!");
+    expect(cleanPunctuation("Bonjour , ravie !")).toBe("Bonjour, ravie !");
     expect(cleanPunctuation("Bonjour  ,")).toBe("Bonjour,");
+    expect(cleanPunctuation("Merci .")).toBe("Merci.");
+  });
+
+  it("conserve l'espace devant ; : ! ? (typographie française)", () => {
+    expect(cleanPunctuation("Bonjour , une question ?")).toBe("Bonjour, une question ?");
+    expect(cleanPunctuation("Au programme : trois ateliers ; une date !")).toBe(
+      "Au programme : trois ateliers ; une date !",
+    );
+    expect(cleanPunctuation("Bonjour  !")).toBe("Bonjour !");
+  });
+
+  it("objet sans prénom : la virgule se recolle, les autres signes gardent leur espace", () => {
+    expect(resolveSubject("Bonjour {{prenom}}, une question ?", null, "")).toBe("Bonjour, une question ?");
+    expect(resolveSubject("Bonjour {{prenom}} !", null, "")).toBe("Bonjour !");
+    expect(resolveSubject("Bonjour {{prenom}} !", "Awa", "")).toBe("Bonjour Awa !");
   });
 
   it("objet : jeton remplacé, sans retour à la ligne, valeur vide sans trace du jeton", () => {

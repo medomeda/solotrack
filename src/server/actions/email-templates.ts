@@ -4,8 +4,14 @@ import { z } from "zod";
 
 import { ok, type Result } from "@/lib/result";
 import { runAction } from "@/server/actions/run-action";
-import { renameTemplateSchema, saveCampaignAsTemplateSchema, templateIdSchema } from "@/server/schemas/email-templates";
 import {
+  renameTemplateSchema,
+  saveCampaignAsTemplateSchema,
+  starterKeySchema,
+  templateIdSchema,
+} from "@/server/schemas/email-templates";
+import {
+  createCampaignFromStarter,
   createCampaignFromTemplate,
   deleteTemplate,
   listTemplates,
@@ -46,6 +52,21 @@ export async function createCampaignFromTemplateAction(input: unknown): Promise<
     templateIdSchema,
     "write",
     (ctx, data) => createCampaignFromTemplate(ctx, data.templateId),
+    PATHS,
+  );
+}
+
+/**
+ * Entrée : `{ starterKey }` (clé `starter:…` d'un Modèle de départ ; inconnue ou absente = `VALIDATION`).
+ * Rôle : admin ou éditeur. Crée un brouillon copié du Modèle de départ (ciblage vide, sans lien vers `email_templates`).
+ * Sortie : `{ id }` de la Campagne (ouvrir `/emails/campagnes/[id]`).
+ */
+export async function createCampaignFromStarterAction(input: unknown): Promise<Result<{ id: string }>> {
+  return runAction(
+    input,
+    starterKeySchema,
+    "write",
+    (ctx, data) => createCampaignFromStarter(ctx, data.starterKey),
     PATHS,
   );
 }

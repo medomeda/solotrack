@@ -8,21 +8,27 @@ import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { formatDate, templateUsageLabel } from "@/lib/email-ui";
+import { listStarterTemplateSummaries } from "@/server/email/starter-templates";
 import { listTemplates } from "@/server/services/email-templates";
 import { can } from "@/server/services/permissions";
 import { getWorkspaceContext } from "@/server/services/workspace-context";
 
 import { TemplateActions } from "./_components/template-actions";
 import { TemplateSketch } from "./_components/template-sketch";
+import { UseStarterButton } from "./_components/use-starter-button";
 
 export const metadata: Metadata = { title: "Modèles" };
 
-/** Emails > Modèles (épic 3.3, spec Phase 3 §12.4) : grille des Modèles du workspace, actions selon le rôle. */
+/**
+ * Emails > Modèles (épic 3.3, spec Phase 3 §12.4 et §12 bis.4) : « Modèles de départ » fournis par la plateforme,
+ * puis « Vos Modèles » (ceux du workspace), actions selon le rôle.
+ */
 export default async function Page() {
   const ctx = await getWorkspaceContext();
   if (!ctx) redirect("/connexion");
 
   const templates = await listTemplates(ctx);
+  const starters = listStarterTemplateSummaries();
   const canWrite = can(ctx.role, "write");
   const canDelete = can(ctx.role, "delete");
 
@@ -38,7 +44,7 @@ export default async function Page() {
         </Link>
         <PageHeader
           title="Modèles"
-          description="Des mises en page réutilisables, pour gagner du temps et garder la même voix dans tous vos envois. Un Modèle se crée depuis une Campagne ; l'utiliser crée un nouveau brouillon, le Modèle ne change pas."
+          description="Des mises en page réutilisables, pour gagner du temps et garder la même voix dans tous vos envois. Partez d'un Modèle de départ ou créez le vôtre depuis une Campagne ; l'utiliser crée un nouveau brouillon, le Modèle ne change pas."
           actions={
             canWrite ? (
               <Button asChild variant="outline" className="cursor-pointer">
@@ -49,48 +55,81 @@ export default async function Page() {
         />
       </div>
 
-      {templates.length === 0 ? (
-        <Empty className="border border-dashed">
-          <EmptyHeader>
-            <EmptyMedia variant="icon">
-              <LayoutTemplate />
-            </EmptyMedia>
-            <EmptyTitle>Aucun Modèle pour l'instant</EmptyTitle>
-            <EmptyDescription>Ouvrez une Campagne et choisissez « Enregistrer comme Modèle ».</EmptyDescription>
-          </EmptyHeader>
-          <EmptyContent>
-            <Button asChild variant="outline" className="cursor-pointer">
-              <Link href="/emails/campagnes">Ouvrir les Campagnes</Link>
-            </Button>
-          </EmptyContent>
-        </Empty>
-      ) : (
-        <ul className="grid gap-x-8 gap-y-10 sm:grid-cols-2 xl:grid-cols-3" aria-label="Modèles">
-          {templates.map((template) => (
-            <li key={template.id} className="min-w-0 space-y-3" data-testid="template-card">
-              <TemplateSketch blockTypes={template.blockTypes} />
+      <section aria-labelledby="starters-heading" className="space-y-5">
+        <div className="space-y-1">
+          <h2 id="starters-heading" className="font-semibold text-base">
+            Modèles de départ
+          </h2>
+          <p className="text-muted-foreground text-sm">
+            Des points de départ rédigés pour vous. Remplacez les passages entre crochets avant d'envoyer.
+          </p>
+        </div>
+        <ul className="grid gap-x-8 gap-y-10 sm:grid-cols-2 xl:grid-cols-3" aria-label="Modèles de départ">
+          {starters.map((starter) => (
+            <li key={starter.key} className="min-w-0 space-y-3" data-testid="starter-card">
+              <TemplateSketch blockTypes={starter.blockTypes} />
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0 space-y-0.5">
-                  <h2 className="break-words font-medium text-sm">{template.name}</h2>
-                  {template.subject.trim() ? (
-                    <p className="truncate text-muted-foreground text-xs" title={template.subject}>
-                      Objet : {template.subject}
-                    </p>
-                  ) : null}
-                  <p className="text-muted-foreground text-xs">{templateUsageLabel(template.usageCount)}</p>
-                  <p className="text-muted-foreground text-xs">Mis à jour le {formatDate(template.updatedAt)}</p>
+                  <h3 className="break-words font-medium text-sm">{starter.name}</h3>
+                  <p className="text-muted-foreground text-xs">{starter.description}</p>
+                  <p className="truncate text-muted-foreground text-xs" title={starter.subject}>
+                    Objet : {starter.subject}
+                  </p>
                 </div>
-                {canWrite ? (
-                  <TemplateActions
-                    template={{ id: template.id, name: template.name, usageCount: template.usageCount }}
-                    canDelete={canDelete}
-                  />
-                ) : null}
+                {canWrite ? <UseStarterButton starter={{ key: starter.key, name: starter.name }} /> : null}
               </div>
             </li>
           ))}
         </ul>
-      )}
+      </section>
+
+      <section aria-labelledby="templates-heading" className="space-y-5 border-t pt-8">
+        <h2 id="templates-heading" className="font-semibold text-base">
+          Vos Modèles
+        </h2>
+        {templates.length === 0 ? (
+          <Empty className="border border-dashed">
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                <LayoutTemplate />
+              </EmptyMedia>
+              <EmptyTitle>Aucun Modèle pour l'instant</EmptyTitle>
+              <EmptyDescription>Ouvrez une Campagne et choisissez « Enregistrer comme Modèle ».</EmptyDescription>
+            </EmptyHeader>
+            <EmptyContent>
+              <Button asChild variant="outline" className="cursor-pointer">
+                <Link href="/emails/campagnes">Ouvrir les Campagnes</Link>
+              </Button>
+            </EmptyContent>
+          </Empty>
+        ) : (
+          <ul className="grid gap-x-8 gap-y-10 sm:grid-cols-2 xl:grid-cols-3" aria-label="Vos Modèles">
+            {templates.map((template) => (
+              <li key={template.id} className="min-w-0 space-y-3" data-testid="template-card">
+                <TemplateSketch blockTypes={template.blockTypes} />
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0 space-y-0.5">
+                    <h3 className="break-words font-medium text-sm">{template.name}</h3>
+                    {template.subject.trim() ? (
+                      <p className="truncate text-muted-foreground text-xs" title={template.subject}>
+                        Objet : {template.subject}
+                      </p>
+                    ) : null}
+                    <p className="text-muted-foreground text-xs">{templateUsageLabel(template.usageCount)}</p>
+                    <p className="text-muted-foreground text-xs">Mis à jour le {formatDate(template.updatedAt)}</p>
+                  </div>
+                  {canWrite ? (
+                    <TemplateActions
+                      template={{ id: template.id, name: template.name, usageCount: template.usageCount }}
+                      canDelete={canDelete}
+                    />
+                  ) : null}
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
     </div>
   );
 }

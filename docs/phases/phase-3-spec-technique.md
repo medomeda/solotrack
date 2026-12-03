@@ -279,3 +279,216 @@ Puis retirer l'entrée `0006` de `drizzle/meta/_journal.json`, son snapshot, et 
 3. **Rôles** : l'éditeur enregistre, utilise et renomme ; seul l'admin supprime (oui, comme les Campagnes).
 4. **Pas d'édition du contenu d'un Modèle au lot 2** : renommer, supprimer, et « utiliser puis réenregistrer » pour le changer (oui ; l'éditeur de Modèle est additif plus tard).
 5. **Compteur** = Campagnes existantes créées depuis le Modèle, la duplication d'une Campagne n'en étant pas une utilisation (oui).
+
+---
+
+## 12 bis. Épic 3.3 — Modèles de départ (fournis par la plateforme)
+
+**Statut :** décidée par l'utilisateur le 2026-12-03, conçue par l'agent `architect` le même jour ; décisions dans l'**ADR 008, amendement du 2026-12-03, §19**. **Aucune migration, aucune écriture en base pour les définir.** Complète le §12 sans le modifier, sauf deux points signalés ci-dessous (dialogue « Nouvelle campagne » toujours ouvert, liste des problèmes enrichie).
+
+### 12 bis.1 Fichiers
+
+| Fichier | Contenu |
+|---|---|
+| `src/server/email/starter-templates.ts` (nouveau) | `STARTER_TEMPLATE_KEYS` (tuple `as const` des 7 clés), `type StarterKey`, `type StarterTemplate = { key: StarterKey; name: string; description: string; subject: string; previewText: string; content: EmailContent }`, constantes en français, `getStarterTemplates(locale: "fr" = "fr"): readonly StarterTemplate[]`, `getStarterTemplate(key)`, `listStarterTemplateSummaries(): StarterTemplateSummary[]` (`{ key, name, description, subject, blockTypes }`, jamais de HTML). Objets gelés (`Object.freeze` profond ou `as const`). Identifiants de blocs stables et lisibles (`nl-1`, `nl-2`…), uniques dans chaque Modèle. `firstNameFallback: ""` partout. |
+| `src/lib/email-placeholders.ts` (nouveau, pur, importable côté client et serveur) | `findPlaceholders(text): string[]`, `isPlaceholderUrl(url): boolean`, `placeholderIssues({ subject, previewText, content }): PlaceholderIssue[]` avec `PlaceholderIssue = { zone: "subject" \| "previewText" \| "content" \| "links"; message: string }` |
+| `src/server/schemas/email-templates.ts` | `starterKeySchema = z.object({ starterKey: z.enum(STARTER_TEMPLATE_KEYS) })` |
+| `src/server/services/email-templates.ts` | `createCampaignFromStarter(ctx, starterKey)` |
+| `src/server/actions/email-templates.ts` | `createCampaignFromStarterAction(input)` |
+| `src/server/services/email-campaigns.ts` | `launchIssues` : `campaign` devient `Pick<CampaignRow, "name" \| "subject" \| "previewText" \| "content">` (vérifier que `loadCampaignRow` sélectionne `previewText`) ; ajoute les messages de `placeholderIssues` |
+| `src/lib/email-ui.ts` | `DraftState` gagne `previewText` ; `draftIssues` ajoute les mêmes messages (champ « Corriger » : `subject`, `previewText` ou `blocks` selon la zone) |
+
+### 12 bis.2 Service et Server Action
+
+| Action (service) | Entrée | Droit | Retour | Comportement |
+|---|---|---|---|---|
+| `createCampaignFromStarterAction` (`createCampaignFromStarter`) | `{ starterKey }` (`starterKeySchema` ; clé inconnue → `VALIDATION`) | `write` | `Result<{ id }>` (l'interface ouvre `/emails/campagnes/[id]`) | Via `runAction` (contexte → Zod → droit → logique → `revalidatePath(PATHS)`). Lit la constante, la **revalide** par `emailContentSchema.parse` (copie profonde, la constante n'est jamais partagée ni mutée) ; insère un brouillon `{ workspaceId: ctx.workspaceId, name, subject, previewText, content, templateId: null, createdBy: ctx.userId }`, ciblage vide ; journal `email.starter.used` (`workspaceId`, `userId`, `starterKey`, `campaignId`, jamais le contenu) ; aucune Activité. Erreur inattendue → `INTERNAL` journalisé `email.starter.use_failed`. |
+
+Pas d'action de liste : les pages (composants serveur) appellent `listStarterTemplateSummaries()` directement (données publiques de la plateforme, pas de donnée de workspace) **après** `getWorkspaceContext()` comme le reste de la page. `listTemplates`, `createCampaignFromTemplate`, `renameTemplate`, `deleteTemplate` : inchangés.
+
+### 12 bis.3 Garde-fou « emplacement à remplacer » (ADR 008 §19)
+
+- **Motif** : `/\[([^\[\]\r\n]{1,200})\]/gu`, retenu seulement si le contenu entre crochets contient une lettre (`/\p{L}/u`). Résultat dédoublonné, dans l'ordre du document, crochets compris (`[Date de l'atelier]`).
+- **Zones analysées** : objet ; texte d'aperçu ; `firstNameFallback` ; texte des blocs `heading` ; chaque paragraphe et chaque élément de liste des blocs `text`, empans `{ text }` **concaténés** (les empans `{ variable }` comptent pour une chaîne vide) ; libellé des blocs `button`. Non analysés : nom de la Campagne, nom d'un Modèle.
+- **Liens** : `isPlaceholderUrl(url)` vrai si `new URL(url).hostname` se termine par `.invalid` (comparaison en minuscules ; URL illisible → faux, déjà refusée ailleurs). Analysés : `url` des boutons et `href` des empans.
+- **Messages** (identiques client et serveur ; au plus 3 emplacements cités puis « … ») :
+  - `L'objet contient un emplacement à remplacer : [mois].` / `L'objet contient 2 emplacements à remplacer : [mois], [sujet].`
+  - `Le texte d'aperçu contient un emplacement à remplacer : […].` (même forme)
+  - `Le contenu contient 5 emplacements à remplacer : [Date de l'atelier], [heure de début], [heure de fin]…`
+  - `Le bouton « Je m'inscris » pointe vers un lien à remplacer.` (un message par bouton, au plus 3, puis `Et 2 autres liens à remplacer.`) ; pour un lien dans le texte : `Un lien du texte est à remplacer (« <texte du lien, 40 caractères> »).`
+- **Effets** : bloquant pour `launchCampaign` (dans `launchIssues`, donc `VALIDATION` / `launch_blocked` / `details.issues`, aucun message créé) ; affiché par `draftIssues` dans l'étape Envoi (bouton « Envoyer » désactivé, liens « Corriger ») ; **non bloquant** pour l'e-mail de test et l'aperçu ; sans effet sur l'enregistrement automatique, « Enregistrer comme Modèle », « Dupliquer ».
+- **Éditeur** : sous le champ « Adresse du lien » d'un bouton dont l'URL est un lien à remplacer, aide visible « Remplacez ce lien par votre propre adresse » (`aria-invalid`), sans autre changement de l'éditeur.
+
+### 12 bis.4 Écrans
+
+- **Emails > Modèles** : nouvelle section **« Modèles de départ »** **au-dessus** de « Vos Modèles » (titre de section `h2` ajouté pour les Modèles du workspace). Grille identique à celle des Modèles (silhouette `TemplateSketch` depuis `blockTypes`, nom, description d'une ligne, objet en clair) ; pas de compteur, pas de date, pas de renommer ni supprimer ; bouton **« Utiliser »** (`write`) qui appelle `createCampaignFromStarterAction` puis ouvre l'éditeur ; lecture seule : cartes sans bouton. Phrase d'introduction : « Des points de départ rédigés pour vous. Remplacez les passages entre crochets avant d'envoyer. » L'état vide de « Vos Modèles » reste celui du §12.4 (la page n'est donc plus jamais vide).
+- **Dialogue « Nouvelle campagne »** (`new-campaign-button.tsx`) : **change** par rapport au §12.4 : comme il existe toujours au moins un Modèle de départ, le dialogue **s'ouvre toujours**. Ordre : « Partir d'une page vierge », puis « Vos Modèles » (s'il y en a), puis « Modèles de départ » (nom + description). Le composant reçoit `starters: StarterChoice[]` (`key`, `name`, `description`) en plus de `templates` ; `pendingChoice` accepte la clé `starter:…` (les clés et les UUID ne peuvent pas se confondre).
+- **Éditeur** : rien de nouveau hors liste des problèmes et aide du lien (§12 bis.3).
+
+### 12 bis.5 Contenu des 7 Modèles de départ
+
+**Notation** (pour la rédaction seulement ; dans le code, tout est en blocs typés, **jamais de Markdown**) : `LOGO` = bloc `logo` ; `TITRE` = `heading` ; `§` = paragraphe d'un bloc `text` (les paragraphes consécutifs d'un même passage peuvent être regroupés dans un seul bloc `text`) ; `•` = élément d'une liste à puces (`bullets`) ; `{prénom}` = empan `{ variable: "firstName" }` ; `**…**` = empan `bold: true` ; `_…_` = empan `italic: true` ; `BOUTON` = `button` (libellé → URL) ; `———` = `divider`. Vouvoiement ; `firstNameFallback: ""` (« Bonjour {prénom}, » devient « Bonjour, »). Chaque Modèle contient au moins l'emplacement `[Votre prénom]` : aucun ne peut partir tel quel. Les objets n'utilisent `{{prenom}}` qu'à une place où une valeur vide se lit bien, et évitent `:`, `?` et `!` (voir remarque §12 bis.7).
+
+#### 1. Newsletter mensuelle — `starter:newsletter-mensuelle`
+- **Description** : Les nouvelles du mois : un conseil, une actualité, un rendez-vous.
+- **Objet** : `Les nouvelles de [mois], et un conseil pour vous`
+- **Aperçu** : `Un conseil à appliquer cette semaine, et ce qui arrive ce mois-ci.`
+- **Blocs** :
+  - `LOGO`
+  - `TITRE` Les nouvelles de [mois]
+  - `§` Bonjour {prénom},
+  - `§` Voici ce que je souhaitais partager avec vous ce mois-ci : un conseil à mettre en pratique, une actualité et un rendez-vous à noter.
+  - `———`
+  - `TITRE` Le conseil du mois
+  - `§` [Votre conseil en deux ou trois phrases : une idée simple, un exemple concret, une action à faire cette semaine.]
+  - `TITRE` Ce qui se passe en ce moment
+  - `•` [Actualité 1 : un nouveau programme, une date, une ressource]
+  - `•` [Actualité 2]
+  - `TITRE` À noter dans votre agenda
+  - `§` [Date et nature du prochain rendez-vous : atelier, direct, séance de questions-réponses.]
+  - `BOUTON` En savoir plus → `https://lien-a-remplacer.invalid/en-savoir-plus`
+  - `———`
+  - `§` Merci de me lire. Si une question vous trotte dans la tête, répondez simplement à cet e-mail : je lis chaque réponse.
+  - `§` À très bientôt,
+  - `§` [Votre prénom]
+
+#### 2. Bienvenue après le quiz — `starter:bienvenue-quiz`
+- **Description** : Pour les contacts d'un même résultat de quiz : merci, résultat, appel découverte.
+- **Objet** : `Bonjour {{prenom}}, votre résultat et la prochaine étape`
+- **Aperçu** : `Merci d'avoir répondu au quiz. Voici ce que votre résultat dit de vous.`
+- **Blocs** :
+  - `LOGO`
+  - `TITRE` Merci d'avoir répondu au quiz
+  - `§` Bonjour {prénom},
+  - `§` Merci d'avoir pris quelques minutes pour répondre à « [Nom du quiz] ». C'est un premier pas, et il compte.
+  - `TITRE` Votre résultat : [Nom du résultat]
+  - `§` [En deux ou trois phrases, ce que ce résultat révèle : la force sur laquelle vous appuyer, le point qui vous freine aujourd'hui.]
+  - `TITRE` La prochaine étape
+  - `§` Le plus utile maintenant : en parler ensemble pendant 30 minutes. Lors de cet appel découverte, nous faisons le point sur votre situation et je vous indique la piste la plus adaptée. C'est **gratuit et sans engagement**.
+  - `BOUTON` Réserver mon appel découverte → `https://lien-a-remplacer.invalid/prise-de-rendez-vous`
+  - `§` Vous préférez d'abord poser une question ? Répondez à cet e-mail, je vous réponds personnellement.
+  - `§` À très vite,
+  - `§` [Votre prénom]
+
+#### 3. Invitation à un atelier — `starter:invitation-atelier`
+- **Description** : Inviter à un atelier ou un webinaire : date, programme, inscription.
+- **Objet** : `Atelier le [date] – [Titre de l'atelier]`
+- **Aperçu** : `Une heure pour avancer concrètement, avec du temps pour vos questions.`
+- **Blocs** :
+  - `LOGO`
+  - `TITRE` [Titre de l'atelier]
+  - `§` Bonjour {prénom},
+  - `§` J'organise un atelier et j'aimerais beaucoup vous y retrouver.
+  - `•` **Quand :** [Date de l'atelier], de [heure de début] à [heure de fin]
+  - `•` **Où :** [En ligne, ou adresse du lieu]
+  - `•` **Pour qui :** [Public visé]
+  - `•` **Tarif :** [Gratuit, ou prix]
+  - `TITRE` Ce que vous allez en retirer
+  - `•` [Bénéfice 1]
+  - `•` [Bénéfice 2]
+  - `•` [Bénéfice 3]
+  - `BOUTON` Je m'inscris → `https://lien-a-remplacer.invalid/inscription-atelier`
+  - `§` Les places sont limitées à [nombre] participants, pour garder du temps pour vos questions.
+  - `§` Au plaisir de vous y voir,
+  - `§` [Votre prénom]
+
+#### 4. Relance appel découverte — `starter:relance-appel-decouverte`
+- **Description** : Reprendre contact avec un prospect et lui proposer un appel découverte.
+- **Objet** : `Bonjour {{prenom}}, et si on prenait 30 minutes pour en parler`
+- **Aperçu** : `Un échange gratuit et sans engagement pour faire le point.`
+- **Blocs** (ton de message personnel, sans titre) :
+  - `LOGO`
+  - `§` Bonjour {prénom},
+  - `§` Il y a quelque temps, vous vous êtes intéressé(e) à [sujet : le quiz, l'atelier, le programme]. Je voulais prendre de vos nouvelles.
+  - `§` Si la question est toujours d'actualité pour vous, je vous propose un appel découverte de 30 minutes. L'idée est simple :
+  - `•` faire le point sur votre situation actuelle ;
+  - `•` clarifier ce que vous voulez vraiment ;
+  - `•` repartir avec une première piste concrète, que nous travaillions ensemble ou non.
+  - `BOUTON` Choisir un créneau → `https://lien-a-remplacer.invalid/prise-de-rendez-vous`
+  - `§` C'est gratuit et sans engagement. Et si ce n'est pas le bon moment, répondez simplement « plus tard » : je comprendrai très bien.
+  - `§` Belle journée,
+  - `§` [Votre prénom]
+
+#### 5. Annonce d'une offre — `starter:annonce-offre`
+- **Description** : Annoncer l'ouverture d'un programme ou d'une offre d'accompagnement.
+- **Objet** : `[Nom du programme] ouvre ses portes`
+- **Aperçu** : `Les inscriptions sont ouvertes. Tout ce qu'il faut savoir en deux minutes.`
+- **Blocs** :
+  - `LOGO`
+  - `TITRE` [Nom du programme] : les inscriptions sont ouvertes
+  - `§` Bonjour {prénom},
+  - `§` Depuis plusieurs mois, beaucoup d'entre vous me parlent de [difficulté fréquente]. J'ai conçu [Nom du programme] pour y répondre.
+  - `TITRE` Pour qui
+  - `§` Pour vous si [situation de la personne] et que vous voulez [résultat visé].
+  - `TITRE` Ce que comprend le programme
+  - `•` [Élément 1 : nombre de séances, durée]
+  - `•` [Élément 2 : supports, exercices]
+  - `•` [Élément 3 : suivi entre les séances]
+  - `TITRE` Les informations pratiques
+  - `•` **Démarrage :** [date]
+  - `•` **Durée :** [durée]
+  - `•` **Tarif :** [prix et facilités de paiement]
+  - `•` **Places :** [nombre]
+  - `BOUTON` Découvrir le programme → `https://lien-a-remplacer.invalid/programme`
+  - `§` Une question avant de vous décider ? Répondez à cet e-mail ou réservez un appel découverte : nous verrons ensemble si c'est le bon moment pour vous.
+  - `§` Bien à vous,
+  - `§` [Votre prénom]
+
+#### 6. Témoignage client — `starter:temoignage-client`
+- **Description** : Raconter le parcours d'un client, avec son accord, et inviter à un échange.
+- **Objet** : `Comment [Prénom du client] a [résultat obtenu]`
+- **Aperçu** : `Une histoire vraie, partagée avec l'accord de la personne.`
+- **Blocs** :
+  - `LOGO`
+  - `TITRE` L'histoire de [Prénom du client]
+  - `§` Bonjour {prénom},
+  - `§` Aujourd'hui, je laisse la parole à [Prénom du client], que j'ai accompagné(e) pendant [durée]. Je partage son histoire avec son accord.
+  - `TITRE` Le point de départ
+  - `§` [Sa situation avant l'accompagnement, en deux phrases.]
+  - `TITRE` Ce que nous avons travaillé
+  - `§` [Les deux ou trois étapes clés de l'accompagnement.]
+  - `TITRE` Aujourd'hui
+  - `§` _« [Citation du client, avec ses propres mots.] »_
+  - `§` – [Prénom du client], [métier ou situation]
+  - `———`
+  - `§` Si son histoire vous parle, parlons de la vôtre.
+  - `BOUTON` Réserver un appel découverte → `https://lien-a-remplacer.invalid/prise-de-rendez-vous`
+  - `§` À bientôt,
+  - `§` [Votre prénom]
+
+#### 7. Merci après une séance — `starter:merci-apres-seance`
+- **Description** : Après une séance : remerciement, points clés, action et prochain rendez-vous.
+- **Objet** : `Merci {{prenom}} pour notre séance`
+- **Aperçu** : `Ce que nous avons vu ensemble et votre prochaine étape.`
+- **Blocs** :
+  - `LOGO`
+  - `TITRE` Merci pour cette séance
+  - `§` Bonjour {prénom},
+  - `§` Merci pour votre confiance et pour la qualité de nos échanges du [date de la séance].
+  - `TITRE` Ce que nous avons vu
+  - `•` [Point clé 1]
+  - `•` [Point clé 2]
+  - `•` [Point clé 3]
+  - `TITRE` Votre action pour les prochains jours
+  - `§` [Une action simple et concrète à réaliser avant notre prochaine séance.]
+  - `§` Notre prochaine séance : **[date et heure]**.
+  - `BOUTON` Réserver ma prochaine séance → `https://lien-a-remplacer.invalid/prise-de-rendez-vous`
+  - `§` Entre deux séances, vous pouvez me répondre ici si une question se présente.
+  - `§` À très bientôt,
+  - `§` [Votre prénom]
+
+Usage prévu de ce dernier : une Campagne à un seul destinataire (sélection d'un contact depuis la Liste, chemin existant « Envoyer une campagne »).
+
+### 12 bis.6 Tests attendus (agent `qa`)
+
+**Vitest** :
+- `src/server/email/starter-templates.test.ts` (pur, sans base) : 7 Modèles ; clés uniques au format `^starter:[a-z0-9-]+$` ; noms uniques sans tenir compte de la casse ; chaque Modèle passe `campaignNameSchema` (nom), `emailSubjectSchema`, `emailPreviewTextSchema`, `emailContentSchema` (identifiants de blocs uniques dans le Modèle) ; chaque Modèle **se rend sans erreur** par `renderCampaignEmail` (marque et jeton de test, prénom présent **et** absent) ; le HTML et le texte rendus ne contiennent ni `{{`, ni « Bonjour , » ; `resolveSubject(subject, null, "")` ne commence pas par une ponctuation ; **chaque Modèle a au moins un emplacement** (`placeholderIssues` non vide) ; **toutes** les URL (boutons et `href`) sont des liens à remplacer (`isPlaceholderUrl` vrai) : aucune adresse réelle inventée.
+- `src/lib/email-placeholders.test.ts` (pur) : détecte `[Date de l'atelier]` dans chaque zone (objet, aperçu, valeur de remplacement, titre, paragraphe, élément de liste, libellé de bouton) ; détecte un emplacement coupé entre deux empans (gras) ; ignore `[1]`, `[]`, `[ ]`, crochets sur deux lignes, plus de 200 caractères, nom de la Campagne ; `isPlaceholderUrl` vrai pour `https://lien-a-remplacer.invalid/x` et `https://EXEMPLE.INVALID`, faux pour `https://exemple.fr` et une chaîne illisible ; format exact des messages (singulier, pluriel, troncature à 3) ; **parité** : `draftIssues` et `launchIssues` produisent les mêmes messages d'emplacement pour un même contenu.
+- `src/server/services/email-templates.test.ts` (intégration, `blm_test`) : `createCampaignFromStarter` crée un brouillon du workspace du contexte avec nom, objet, aperçu et contenu égaux à la constante, `template_id` nul, ciblage vide, `created_by` ; modifier ensuite la Campagne ne change pas la constante (comparaison avec un clone pris avant) ; `count(*)` de `email_templates` et de `interactions` inchangé ; clé inconnue ou absente → `VALIDATION` ; lecture seule → `FORBIDDEN` ; éditeur et admin → succès ; la Campagne créée n'est pas visible depuis un autre workspace (`NOT_FOUND`).
+- `src/server/services/email-campaigns.test.ts` : lancement d'un brouillon issu d'un Modèle de départ (ciblage et Expéditeur valides) → `VALIDATION`, `launch_blocked`, `details.issues` contient les messages d'emplacement et de lien, **aucun** `email_messages` créé ; après remplacement des emplacements et du lien (`updateCampaign`) → lancement accepté ; `sendTestEmail` sur le brouillon non corrigé → succès.
+
+**Playwright** (`e2e/email-starter-templates.spec.ts`, mode simulé) : connecté admin, Emails > Modèles → la section « Modèles de départ » montre 7 cartes → « Utiliser » sur « Invitation à un atelier » → l'éditeur s'ouvre sur un brouillon nommé « Invitation à un atelier » → choisir les destinataires → étape Envoi : « Envoyer » désactivé, la liste montre « Le contenu contient … emplacements à remplacer » et « Le bouton « Je m'inscris » pointe vers un lien à remplacer » → remplacer le titre, l'objet, les textes entre crochets et le lien par `https://exemple.fr/atelier` → les problèmes disparaissent, l'envoi simulé aboutit. Second parcours : « Nouvelle campagne » sans aucun Modèle du workspace ouvre le dialogue et propose les Modèles de départ ; lecture seule : section visible, aucun bouton « Utiliser ». Vérifier le rendu réel (capture).
+
+### 12 bis.7 Remarque transmise (hors périmètre, non tranchée ici)
+
+`cleanPunctuation` (`src/lib/email-variables.ts`), appliquée à l'objet et au texte brut des e-mails, retire l'espace placée **avant** `; : ! ?` (« Bonjour, ravie ! » devient « ravie! », comportement figé par un test). C'est contraire à la typographie française et touche **toutes** les Campagnes. Correctif proposé : ne retirer l'espace que devant `,` et `.`. Les objets des Modèles de départ évitent `: ? !` en attendant ; les textes des blocs (HTML) ne sont pas concernés.

@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { CAMPAIGN_FILTERS, campaignFilterHref, filterCampaigns, parseCampaignFilter } from "@/lib/email-ui";
 import { cn } from "@/lib/utils";
+import { listStarterTemplateSummaries } from "@/server/email/starter-templates";
 import { listCampaigns } from "@/server/services/email-campaigns";
 import { listTemplates } from "@/server/services/email-templates";
 import { can } from "@/server/services/permissions";
@@ -32,6 +33,9 @@ export default async function Page({
   const [all, templates] = await Promise.all([listCampaigns(ctx), canWrite ? listTemplates(ctx) : Promise.resolve([])]);
   const campaigns = filterCampaigns(all, filter);
   const templateChoices = templates.map(({ id, name, usageCount }) => ({ id, name, usageCount }));
+  const starterChoices = canWrite
+    ? listStarterTemplateSummaries().map(({ key, name, description }) => ({ key, name, description }))
+    : [];
   const canAdmin = can(ctx.role, "delete");
 
   return (
@@ -44,7 +48,7 @@ export default async function Page({
             <Button asChild variant="outline" className="cursor-pointer">
               <Link href="/emails/modeles">Modèles</Link>
             </Button>
-            {canWrite ? <NewCampaignButton templates={templateChoices} /> : null}
+            {canWrite ? <NewCampaignButton templates={templateChoices} starters={starterChoices} /> : null}
           </>
         }
       />
@@ -99,7 +103,7 @@ export default async function Page({
           </EmptyHeader>
           {canWrite ? (
             <EmptyContent>
-              <NewCampaignButton templates={templateChoices} />
+              <NewCampaignButton templates={templateChoices} starters={starterChoices} />
             </EmptyContent>
           ) : null}
         </Empty>

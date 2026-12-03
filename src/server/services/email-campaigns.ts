@@ -17,6 +17,7 @@ import {
   tags,
 } from "@/db/schema";
 import { db } from "@/lib/db";
+import { placeholderIssues } from "@/lib/email-placeholders";
 import { findForbiddenTokens } from "@/lib/email-variables";
 import { log } from "@/lib/logger";
 import { fail, ok, type Result } from "@/lib/result";
@@ -734,9 +735,12 @@ class Abort extends Error {
   }
 }
 
-/** Contrôles bloquants avant lancement (liste affichée comme les contrôles de publication du quiz). */
+/**
+ * Contrôles bloquants avant lancement (liste affichée comme les contrôles de publication du quiz). Inclut le garde-fou
+ * « emplacement à remplacer » (ADR 008 §19) : mêmes messages que `draftIssues` côté éditeur (`placeholderIssues`).
+ */
 export function launchIssues(
-  campaign: Pick<CampaignRow, "name" | "subject" | "content">,
+  campaign: Pick<CampaignRow, "name" | "subject" | "previewText" | "content">,
   settings: Parameters<typeof completeSender>[0],
 ): string[] {
   const issues: string[] = [];
@@ -748,6 +752,9 @@ export function launchIssues(
   const content = parseStoredEmailContent(campaign.content);
   if (!content) issues.push("Le contenu est invalide : vérifiez les blocs et les liens (http ou https seulement).");
   else if (content.blocks.length === 0) issues.push("Ajoutez au moins un bloc de contenu.");
+  for (const issue of placeholderIssues({ subject: campaign.subject, previewText: campaign.previewText, content })) {
+    issues.push(issue.message);
+  }
   if (!completeSender(settings)) {
     issues.push("L'Expéditeur est incomplet : renseignez-le dans Paramètres > Expéditeur.");
   }

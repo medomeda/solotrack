@@ -155,7 +155,7 @@ export function CampaignEditor({
 
   /* Contrôles ---------------------------------------------------------------------------------------------------- */
 
-  const issues = draftIssues({ name, subject, content, hasTarget, senderComplete: settings.isComplete });
+  const issues = draftIssues({ name, subject, previewText, content, hasTarget, senderComplete: settings.isComplete });
   const issueCountByStep = (key: Step) => issues.filter((issue) => issue.step === key).length;
 
   function goToStep(next: Step) {

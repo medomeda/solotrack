@@ -323,8 +323,15 @@
 | En tant que coach, je veux réutiliser une mise en page | [backend] Enregistrer une Campagne comme Modèle, utiliser un Modèle, compter ses utilisations ; renommer, supprimer (admin, détache les Campagnes sans les modifier) — spec §12.3 | ✅ |
 | | [frontend] Emails > Modèles réel (direction de la maquette, sans catégorie « Transactionnel » ni « Nouveau modèle ») ; « Enregistrer comme Modèle » sur une Campagne ; choix d'un Modèle à la création d'une Campagne — spec §12.4 | ✅ |
 | Qualité et sécurité | [qa] Vitest et isolation ; Playwright : enregistrer puis réutiliser un Modèle | ✅ |
+| Modèles de départ *(tâches ajoutées le 2026-12-03 à la demande de l'utilisateur, voir Journal)* | [architect] Conception : ADR 008 amendement du 2026-12-03 (§19) et `phase-3-spec-technique.md` §12 bis (contenu des 7 Modèles, garde-fou, écrans, tests) ; aucune migration | ✅ |
+| En tant que coach, je veux partir d'un e-mail déjà rédigé | [backend] `src/server/email/starter-templates.ts` : les 7 Modèles de départ (constantes typées, clés `starter:…`) — spec §12 bis.1 et §12 bis.5 | ✅ |
+| | [backend] `createCampaignFromStarterAction({ starterKey })` (`write`, brouillon copié, `template_id` nul, journal `email.starter.used`) — spec §12 bis.2 | ✅ |
+| | [backend] Garde-fou « emplacement à remplacer » : `src/lib/email-placeholders.ts`, ajouté à `launchIssues` (bloquant) et à `draftIssues` (liste des problèmes) ; e-mail de test non bloqué — spec §12 bis.3 | ✅ |
+| | [backend] Typographie française : `cleanPunctuation` (`src/lib/email-variables.ts`) ne retire plus l'espace devant `; : ! ?` (seulement devant `,` et `.`) ; test mis à jour — validé par l'utilisateur le 2026-12-03 (spec §12 bis.7) | ✅ |
+| | [frontend] Section « Modèles de départ » dans Emails > Modèles ; Modèles de départ dans le dialogue « Nouvelle campagne » (toujours ouvert) ; aide « lien à remplacer » sous l'adresse d'un bouton — spec §12 bis.4 | ✅ |
+| Qualité et sécurité | [qa] Vitest : chaque Modèle de départ valide et rendu sans erreur, garde-fou et parité client/serveur, action et rôles ; Playwright : utiliser un Modèle de départ, voir les emplacements à remplacer, corriger, envoyer en simulé — spec §12 bis.6 | ✅ |
 
-**Critère de fin d'épic :** un Modèle enregistré depuis une Campagne sert à en créer une autre ; critères du PRD de phase §5.5 (Modèles) vérifiés.
+**Critère de fin d'épic :** un Modèle enregistré depuis une Campagne sert à en créer une autre ; critères du PRD de phase §5.5 (Modèles) vérifiés. **Ajout du 2026-12-03 :** un Modèle de départ sert à créer un brouillon qui ne peut pas être envoyé tant qu'un emplacement ou un lien à remplacer subsiste.
 
 ## Épic 3.1 — Séquences automatisées
 
@@ -350,7 +357,7 @@
 | 3.5 Conformité RGPD | 🟨 (codé et validé par QA ; reste la revue du texte de consentement du quiz et l'attestation de la base de Medo) |
 | 3.2 Campagnes ponctuelles (avec 3.3 minimal) | 🟨 (codé et validé par QA, mode simulé ; « Programmer l'envoi » reporté ; reste l'envoi réel de bout en bout) |
 | 3.4 Statistiques d'engagement | 🟨 (codé et validé par QA ; reste à vérifier les clics avec de vrais événements Resend en préproduction : webhook public + vrai secret) |
-| 3.3 Modèles réutilisables | ✅ (codé et validé par QA le 2026-12-03 : Vitest 1396, Playwright 142) |
+| 3.3 Modèles réutilisables | ✅ (Modèles enregistrés et 7 Modèles de départ avec garde-fou ; validé par QA le 2026-12-03 : Vitest 1509, Playwright 145) |
 | 3.1 Séquences automatisées | ⬜ |
 
 **Phase 3 terminée quand :** tous les épics ci-dessus sont ✅ et leurs critères d'acceptation (`docs/phases/phase-3-prd.md`) validés par Medo en conditions réelles (envoi réel depuis le domaine vérifié). Écart assumé : démarrée avant la clôture de la Phase 2 (Journal du 2026-12-01).

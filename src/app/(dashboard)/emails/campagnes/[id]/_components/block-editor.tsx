@@ -21,6 +21,7 @@ import {
   type TextBlock,
   type TextItem,
 } from "@/lib/email-blocks";
+import { isPlaceholderUrl } from "@/lib/email-placeholders";
 import { CAMPAIGN_FIELD_IDS } from "@/lib/email-ui";
 import { cn } from "@/lib/utils";
 import type { EmailBlock } from "@/server/schemas/email-content";
@@ -173,6 +174,9 @@ function BlockBody({
       );
     case "button": {
       const error = linkError(block.url);
+      // Lien d'un Modèle de départ (hôte en `.invalid`) : valide pour l'enregistrement, mais bloque l'envoi (ADR 008 §19)
+      const isPlaceholder = error === null && isPlaceholderUrl(block.url);
+      const urlHelpId = `${baseId}-url-help`;
       return (
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="space-y-1.5">
@@ -196,12 +200,17 @@ function BlockBody({
               maxLength={2000}
               disabled={isReadOnly}
               placeholder="https://exemple.fr/page"
-              aria-invalid={error !== null || block.url.trim() === ""}
+              aria-invalid={error !== null || block.url.trim() === "" || isPlaceholder}
+              aria-describedby={error !== null || isPlaceholder ? urlHelpId : undefined}
               onChange={(event) => onChange({ ...block, url: event.target.value })}
             />
             {error ? (
-              <p role="alert" className="text-destructive text-xs">
+              <p id={urlHelpId} role="alert" className="text-destructive text-xs">
                 {error}
+              </p>
+            ) : isPlaceholder ? (
+              <p id={urlHelpId} className="text-destructive text-xs">
+                Remplacez ce lien par votre propre adresse
               </p>
             ) : null}
           </div>

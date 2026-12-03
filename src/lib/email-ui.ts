@@ -4,6 +4,7 @@
  */
 import type { EmailMessageStatus, EmailSkipReason } from "@/db/constants";
 import { sanitizeEmailContent } from "@/lib/email-blocks";
+import { type PlaceholderZone, placeholderIssues } from "@/lib/email-placeholders";
 import type { Result } from "@/lib/result";
 import { type EmailContent, emailContentSchema } from "@/server/schemas/email-content";
 import type { CampaignProgress, CampaignSummary } from "@/server/services/email-campaigns";
@@ -260,9 +261,19 @@ export const CAMPAIGN_FIELD_IDS = {
 export type DraftState = {
   name: string;
   subject: string;
+  /** Texte d'aperçu tel que saisi (chaîne vide = aucun). */
+  previewText: string;
   content: EmailContent;
   hasTarget: boolean;
   senderComplete: boolean;
+};
+
+/** Champ à corriger pour chaque zone du garde-fou « emplacement à remplacer ». */
+const PLACEHOLDER_FIELD_IDS: Record<PlaceholderZone, string> = {
+  subject: CAMPAIGN_FIELD_IDS.subject,
+  previewText: CAMPAIGN_FIELD_IDS.previewText,
+  content: CAMPAIGN_FIELD_IDS.blocks,
+  links: CAMPAIGN_FIELD_IDS.blocks,
 };
 
 /** Même logique que `launchIssues` du serveur (qui reste l'arbitre) : la liste affichée avant l'envoi. */
@@ -286,6 +297,14 @@ export function draftIssues(draft: DraftState): DraftIssue[] {
       step: "contenu",
       fieldId: CAMPAIGN_FIELD_IDS.blocks,
     });
+  }
+  // Garde-fou « emplacement à remplacer » (ADR 008 §19) : mêmes messages que `launchIssues`
+  for (const issue of placeholderIssues({
+    subject: draft.subject,
+    previewText: draft.previewText,
+    content: draft.content,
+  })) {
+    issues.push({ message: issue.message, step: "contenu", fieldId: PLACEHOLDER_FIELD_IDS[issue.zone] });
   }
   if (!draft.hasTarget) {
     issues.push({

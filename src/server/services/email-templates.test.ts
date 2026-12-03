@@ -5,8 +5,10 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { EMAIL_TEMPLATES_MAX } from "@/db/constants";
 import { emailCampaigns, emailTemplates, organization } from "@/db/schema";
 import { db } from "@/lib/db";
-import { deleteCampaign, duplicateCampaign, updateCampaign } from "@/server/services/email-campaigns";
+import { getStarterTemplate, STARTER_TEMPLATE_KEYS } from "@/server/email/starter-templates";
+import { deleteCampaign, duplicateCampaign, getCampaign, updateCampaign } from "@/server/services/email-campaigns";
 import {
+  createCampaignFromStarter,
   createCampaignFromTemplate,
   deleteTemplate,
   listTemplates,
@@ -358,5 +360,83 @@ describe("aucune Activité", () => {
         .from(emailTemplates)
         .where(and(eq(emailTemplates.workspaceId, a.workspaceId), eq(emailTemplates.id, templateId))),
     ).toEqual([]);
+  });
+});
+
+describe("Modèles de départ (ADR 008 §19)", () => {
+  it("crée un brouillon du workspace du contexte, copie exacte de la constante, template_id nul, ciblage vide", async () => {
+    const starter = getStarterTemplate("starter:invitation-atelier");
+    if (!starter) throw new Error("Modèle de départ absent");
+    const created = await createCampaignFromStarter(a.ctx("editor"), "starter:invitation-atelier");
+    expect(created.success).toBe(true);
+    if (!created.success) return;
+    const row = await campaignRow(created.data.id);
+    expect(row).toMatchObject({
+      workspaceId: a.workspaceId,
+      name: "Invitation à un atelier",
+      subject: starter.subject,
+      previewText: starter.previewText,
+      content: starter.content,
+      status: "draft",
+      templateId: null,
+      targetMode: null,
+      targetSegmentId: null,
+      targetTagIds: [],
+      createdBy: a.userId,
+    });
+    expect((await getCampaign(a.ctx(), created.data.id))?.selectionCount).toBe(0);
+  });
+
+  it("chaque clé publiée crée un brouillon lisible", async () => {
+    for (const key of STARTER_TEMPLATE_KEYS) {
+      const created = await createCampaignFromStarter(a.ctx(), key);
+      expect(created.success).toBe(true);
+      if (!created.success) continue;
+      expect((await getCampaign(a.ctx(), created.data.id))?.isContentInvalid).toBe(false);
+    }
+  });
+
+  it("copie, jamais de lien vivant : modifier la Campagne ne change pas la constante", async () => {
+    const starter = getStarterTemplate("starter:newsletter-mensuelle");
+    const snapshot = structuredClone(starter);
+    const created = await createCampaignFromStarter(a.ctx(), "starter:newsletter-mensuelle");
+    if (!created.success) throw new Error("brouillon non créé");
+    const updated = await updateCampaign(a.ctx(), {
+      campaignId: created.data.id,
+      name: "Ma newsletter de mars",
+      subject: "Les nouvelles de mars",
+      content: SAMPLE_CONTENT,
+    });
+    expect(updated.success).toBe(true);
+    expect(getStarterTemplate("starter:newsletter-mensuelle")).toEqual(snapshot);
+  });
+
+  it("aucun Modèle ni Activité créé ; deux utilisations = deux brouillons indépendants", async () => {
+    const templatesBefore = await countRows("email_templates", sql`workspace_id = ${a.workspaceId}`);
+    const activitiesBefore = await activities(a);
+    const first = await createCampaignFromStarter(a.ctx(), "starter:annonce-offre");
+    const second = await createCampaignFromStarter(a.ctx(), "starter:annonce-offre");
+    expect(first.success && second.success && first.data.id !== second.data.id).toBe(true);
+    expect(await countRows("email_templates", sql`workspace_id = ${a.workspaceId}`)).toBe(templatesBefore);
+    expect(await activities(a)).toBe(activitiesBefore);
+  });
+
+  it("isolation : le brouillon n'existe que dans le workspace du contexte (NOT_FOUND ailleurs)", async () => {
+    const created = await createCampaignFromStarter(a.ctx(), "starter:temoignage-client");
+    if (!created.success) throw new Error("brouillon non créé");
+    expect(await getCampaign(b.ctx(), created.data.id)).toBeNull();
+    expect(await countRows("email_campaigns", sql`workspace_id = ${b.workspaceId}`)).toBe(0);
+    expect(await deleteCampaign(b.ctx(), created.data.id)).toMatchObject({ success: false, code: "NOT_FOUND" });
+    expect((await campaignRow(created.data.id)).workspaceId).toBe(a.workspaceId);
+  });
+
+  it("clé inconnue (appel direct du service, hors Zod) : VALIDATION, rien créé", async () => {
+    const before = await countRows("email_campaigns", sql`workspace_id = ${a.workspaceId}`);
+    const result = await createCampaignFromStarter(
+      a.ctx(),
+      "starter:inconnu" as (typeof STARTER_TEMPLATE_KEYS)[number],
+    );
+    expect(result).toMatchObject({ success: false, code: "VALIDATION" });
+    expect(await countRows("email_campaigns", sql`workspace_id = ${a.workspaceId}`)).toBe(before);
   });
 });

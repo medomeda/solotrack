@@ -4,6 +4,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { contacts, contactTags, emailCampaignSelection, emailCampaigns, emailMessages } from "@/db/schema";
 import { db } from "@/lib/db";
+import { draftIssues } from "@/lib/email-ui";
+import { getStarterTemplate } from "@/server/email/starter-templates";
 import { withdrawConsentInTx } from "@/server/services/consent";
 import {
   addContactsToCampaign,
@@ -13,6 +15,7 @@ import {
   duplicateCampaign,
   getCampaign,
   launchCampaign,
+  launchIssues,
   listCampaignMessages,
   previewRecipients,
   relaunchDispatch,
@@ -21,6 +24,9 @@ import {
   updateCampaign,
 } from "@/server/services/email-campaigns";
 import { dispatchEmails } from "@/server/services/email-dispatch";
+import { completeSender, loadEmailSettingsRow } from "@/server/services/email-settings";
+import { createCampaignFromStarter } from "@/server/services/email-templates";
+import { sendTestEmail } from "@/server/services/email-test";
 import {
   createReadyCampaign,
   createSegmentWithTag,
@@ -518,5 +524,136 @@ describe("annulation, renvoi, duplication, suppression", () => {
     const list = await listCampaignMessages(ws.ctx(), { campaignId, status: "excluded", page: 1 });
     expect(list).toMatchObject({ success: true, data: { total: 4 } });
     if (list.success) expect(list.data.items.every((item) => item.skipReason && item.contact?.email)).toBe(true);
+  });
+});
+
+describe("garde-fou « emplacement à remplacer » (ADR 008 §19)", () => {
+  async function starterDraft(key: Parameters<typeof createCampaignFromStarter>[1] = "starter:invitation-atelier") {
+    await insertGrantedContacts(ws, 2);
+    const created = await createCampaignFromStarter(ws.ctx(), key);
+    if (!created.success) throw new Error("brouillon non créé");
+    expect((await updateCampaign(ws.ctx(), { campaignId: created.data.id, target: { mode: "all" } })).success).toBe(
+      true,
+    );
+    return created.data.id;
+  }
+
+  it("brouillon issu d'un Modèle de départ : lancement refusé (launch_blocked), aucun message créé", async () => {
+    const campaignId = await starterDraft();
+    const result = await launchWithPreview(ws, campaignId);
+    expect(result).toMatchObject({ success: false, code: "VALIDATION", details: { reason: "launch_blocked" } });
+    const issues = !result.success ? (result.details?.issues ?? []) : [];
+    expect(issues).toContain("L'objet contient 2 emplacements à remplacer : [date], [Titre de l'atelier].");
+    expect(issues.some((issue) => issue.startsWith("Le contenu contient "))).toBe(true);
+    expect(issues).toContain("Le bouton « Je m'inscris » pointe vers un lien à remplacer.");
+    expect(await messagesOf(campaignId)).toEqual([]);
+    expect((await getCampaign(ws.ctx(), campaignId))?.status).toBe("draft");
+  });
+
+  it("après remplacement des emplacements et du lien : lancement accepté", async () => {
+    const campaignId = await starterDraft();
+    const updated = await updateCampaign(ws.ctx(), {
+      campaignId,
+      subject: "Atelier le 12 mars – Mieux s'organiser",
+      previewText: "Une heure pour avancer concrètement.",
+      content: {
+        version: 1,
+        firstNameFallback: "",
+        blocks: [
+          { id: "at-1", type: "logo" },
+          { id: "at-2", type: "heading", text: "Mieux s'organiser" },
+          {
+            id: "at-3",
+            type: "text",
+            items: [{ kind: "paragraph", spans: [{ text: "Bonjour " }, { variable: "firstName" }, { text: "," }] }],
+          },
+          { id: "at-4", type: "button", label: "Je m'inscris", url: "https://exemple.fr/atelier" },
+        ],
+      },
+    });
+    expect(updated.success).toBe(true);
+    const result = await launchWithPreview(ws, campaignId);
+    expect(result).toMatchObject({ success: true, data: { recipientCount: 2 } });
+  });
+
+  it("e-mail de test permis sur un brouillon non corrigé", async () => {
+    const campaignId = await starterDraft();
+    const transport = new FakeTransport();
+    const result = await sendTestEmail(ws.ctx(), { campaignId }, { transport });
+    expect(result.success).toBe(true);
+    expect(transport.calls).toHaveLength(1);
+    // Seul le message de test est journalisé ; aucun message de Campagne
+    expect((await messagesOf(campaignId)).map((m) => m.kind)).toEqual(["test"]);
+  });
+
+  it("parité : draftIssues (éditeur) et launchIssues (serveur) donnent les mêmes messages d'emplacement", async () => {
+    const settings = await loadEmailSettingsRow(ws.workspaceId);
+    expect(completeSender(settings)).toBeTruthy();
+    for (const key of [
+      "starter:invitation-atelier",
+      "starter:annonce-offre",
+      "starter:newsletter-mensuelle",
+    ] as const) {
+      const starter = getStarterTemplate(key);
+      if (!starter) throw new Error("Modèle de départ absent");
+      const server = launchIssues(
+        { name: starter.name, subject: starter.subject, previewText: starter.previewText, content: starter.content },
+        settings,
+      );
+      const client = draftIssues({
+        name: starter.name,
+        subject: starter.subject,
+        previewText: starter.previewText,
+        content: starter.content,
+        hasTarget: true,
+        senderComplete: true,
+      }).map((issue) => issue.message);
+      expect(server.length).toBeGreaterThan(0);
+      expect(client).toEqual(server);
+    }
+  });
+
+  it("parité sur toutes les zones : objet, aperçu, valeur de remplacement, lien du texte, plus de 3 liens", async () => {
+    const settings = await loadEmailSettingsRow(ws.workspaceId);
+    const button = (n: number) => ({
+      id: `b${n}`,
+      type: "button" as const,
+      label: `Bouton ${n}`,
+      url: `https://lien-a-remplacer.invalid/${n}`,
+    });
+    const campaign = {
+      name: "[Nom interne]",
+      subject: "Atelier le [date]",
+      previewText: "Rendez-vous le [jour]",
+      content: {
+        version: 1 as const,
+        firstNameFallback: "[prénom]",
+        blocks: [
+          {
+            id: "t",
+            type: "text" as const,
+            items: [
+              {
+                kind: "paragraph" as const,
+                spans: [{ text: "Voir " }, { text: "le programme", href: "https://exemple.invalid/p" }],
+              },
+            ],
+          },
+          ...[1, 2, 3].map(button),
+        ],
+      },
+    };
+    const server = launchIssues(campaign, settings);
+    const client = draftIssues({ ...campaign, hasTarget: true, senderComplete: true }).map((issue) => issue.message);
+    expect(client).toEqual(server);
+    expect(server).toEqual([
+      "L'objet contient un emplacement à remplacer : [date].",
+      "Le texte d'aperçu contient un emplacement à remplacer : [jour].",
+      "Le contenu contient un emplacement à remplacer : [prénom].",
+      "Un lien du texte est à remplacer (« le programme »).",
+      "Le bouton « Bouton 1 » pointe vers un lien à remplacer.",
+      "Le bouton « Bouton 2 » pointe vers un lien à remplacer.",
+      "Et 1 autre lien à remplacer.",
+    ]);
   });
 });

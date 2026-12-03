@@ -27,6 +27,15 @@ const params = (over: Partial<RenderParams> = {}): RenderParams => ({
   ...over,
 });
 
+/** Texte visible du HTML : commentaires et balises retirés, entités usuelles décodées, espaces réduites. */
+function visibleText(html: string): string {
+  return html
+    .replace(/<!--[\s\S]*?-->/g, "")
+    .replace(/<[^>]+>/g, "")
+    .replace(/&nbsp;|&#xA0;/g, " ")
+    .replace(/\s+/g, " ");
+}
+
 describe("liens", () => {
   it.each([
     "javascript:alert(1)",
@@ -144,6 +153,35 @@ describe("variable prénom", () => {
     const out = await renderCampaignEmail(params({ content: empty, contact: { firstName: null } }));
     expect(out.text).toContain("Bonjour, bienvenue");
     expect(out.text).not.toContain("Bonjour ,");
+  });
+  it("HTML : texte visible « Bonjour, » quand le prénom est vide (virgule ou point), « Bonjour Awa, » sinon", async () => {
+    const greeting = (after: string) =>
+      content([
+        {
+          id: "t",
+          type: "text",
+          items: [
+            { kind: "paragraph", spans: [{ text: "Bonjour " }, { variable: "firstName" }, { text: after }] },
+            { kind: "bullets", items: [[{ text: "Merci ", bold: true }, { variable: "firstName" }, { text: "." }]] },
+          ],
+        },
+      ]);
+    const empty = visibleText(
+      (await renderCampaignEmail(params({ content: greeting(", bienvenue"), contact: { firstName: null } }))).html,
+    );
+    expect(empty).toContain("Bonjour, bienvenue");
+    expect(empty).toContain("Merci.");
+    expect(empty).not.toMatch(/Bonjour ,|Merci \./);
+
+    const present = visibleText((await renderCampaignEmail(params({ content: greeting(", bienvenue") }))).html);
+    expect(present).toContain("Bonjour Awa, bienvenue");
+    expect(present).toContain("Merci Awa.");
+
+    // Seuls la virgule et le point recollent : l'espace reste devant « ! » (typographie française)
+    const exclamation = visibleText(
+      (await renderCampaignEmail(params({ content: greeting(" !"), contact: { firstName: null } }))).html,
+    );
+    expect(exclamation).toContain("Bonjour !");
   });
   it("aucune variable brute dans la sortie ; objet résolu sans retour à la ligne", async () => {
     const out = await renderCampaignEmail(

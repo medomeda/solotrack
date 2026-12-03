@@ -38,6 +38,23 @@ export type CampaignEmailProps = {
 
 const FONT = "-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif";
 
+/**
+ * Textes affichés des empans : quand la variable prénom est vide, l'espace finale de l'empan précédent est retirée si
+ * l'empan suivant commence par `,` ou `.` (« Bonjour {prénom}, » devient « Bonjour, », jamais « Bonjour , »).
+ * Même règle que `cleanPunctuation` pour le texte brut.
+ */
+function displayTexts(spans: EmailSpan[], name: string): string[] {
+  const texts = spans.map((span) => ("variable" in span ? name : span.text));
+  if (name !== "") return texts;
+  spans.forEach((span, index) => {
+    const next = spans[index + 1];
+    const previous = texts[index - 1];
+    if (!("variable" in span) || index === 0 || previous === undefined) return;
+    if (next && !("variable" in next) && /^[,.]/.test(next.text)) texts[index - 1] = previous.replace(/[ \t]+$/, "");
+  });
+  return texts;
+}
+
 function Spans({
   spans,
   firstName,
@@ -49,14 +66,16 @@ function Spans({
   fallback: string;
   accent: string;
 }) {
+  const texts = displayTexts(spans, resolveFirstName(firstName, fallback));
   return (
     <>
       {spans.map((span, index) => {
         // biome-ignore lint/suspicious/noArrayIndexKey: empans statiques d'un document figé, jamais réordonnés
         const key = `${index}`;
-        if ("variable" in span) return <span key={key}>{resolveFirstName(firstName, fallback)}</span>;
+        const display = texts[index] ?? "";
+        if ("variable" in span) return <span key={key}>{display}</span>;
         const href = span.href ? safeHttpUrl(span.href) : null; // défense en profondeur : ignoré s'il n'est pas http(s)
-        let node = <>{span.text}</>;
+        let node = <>{display}</>;
         if (span.bold) node = <strong>{node}</strong>;
         if (span.italic) node = <em>{node}</em>;
         return href ? (

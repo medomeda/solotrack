@@ -85,6 +85,7 @@ describe("draftIssues", () => {
   const complete = {
     name: "Newsletter",
     subject: "Bonjour",
+    previewText: "",
     content: { ...EMPTY_EMAIL_CONTENT, blocks: [{ id: "d", type: "divider" as const }] },
     hasTarget: true,
     senderComplete: true,
@@ -101,6 +102,43 @@ describe("draftIssues", () => {
       senderComplete: false,
     });
     expect(issues.map((issue) => issue.step)).toEqual(["contenu", "contenu", "destinataires", "envoi"]);
+  });
+  it("signale les emplacements à remplacer avec le champ à corriger (objet, aperçu, blocs)", () => {
+    const issues = draftIssues({
+      ...complete,
+      name: "[Nom interne]",
+      subject: "Atelier le [date]",
+      previewText: "Le [jour]",
+      content: {
+        ...EMPTY_EMAIL_CONTENT,
+        blocks: [
+          { id: "h", type: "heading", text: "[Titre]" },
+          { id: "b", type: "button", label: "Je m'inscris", url: "https://lien-a-remplacer.invalid/x" },
+        ],
+      },
+    });
+    expect(issues).toEqual([
+      {
+        message: "L'objet contient un emplacement à remplacer : [date].",
+        step: "contenu",
+        fieldId: "campaign-subject",
+      },
+      {
+        message: "Le texte d'aperçu contient un emplacement à remplacer : [jour].",
+        step: "contenu",
+        fieldId: "campaign-preview-text",
+      },
+      {
+        message: "Le contenu contient un emplacement à remplacer : [Titre].",
+        step: "contenu",
+        fieldId: "campaign-add-block",
+      },
+      {
+        message: "Le bouton « Je m'inscris » pointe vers un lien à remplacer.",
+        step: "contenu",
+        fieldId: "campaign-add-block",
+      },
+    ]);
   });
 });
 

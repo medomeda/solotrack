@@ -12,8 +12,9 @@ import { db } from "@/lib/db";
 import { isForeignKeyViolation, isUniqueViolation } from "@/lib/db-errors";
 import { log } from "@/lib/logger";
 import { fail, ok, type Result } from "@/lib/result";
-import type { EmailBlock } from "@/server/schemas/email-content";
-import { parseStoredEmailContent } from "@/server/schemas/email-content";
+import { getStarterTemplate, type StarterKey } from "@/server/email/starter-templates";
+import type { EmailBlock, EmailContent } from "@/server/schemas/email-content";
+import { emailContentSchema, parseStoredEmailContent } from "@/server/schemas/email-content";
 import type { RenameTemplateData, SaveCampaignAsTemplateData } from "@/server/schemas/email-templates";
 import type { WorkspaceContext } from "@/server/services/workspace-context";
 
@@ -147,6 +148,22 @@ export async function saveCampaignAsTemplate(
   }
 }
 
+/**
+ * Insère un brouillon copié (Modèle du workspace ou Modèle de départ) : workspace et auteur issus du contexte, ciblage
+ * vide (valeurs par défaut de la table). `content` doit déjà être validé.
+ */
+async function insertCopiedDraft(
+  ctx: WorkspaceContext,
+  copy: { name: string; subject: string; previewText: string | null; content: EmailContent; templateId: string | null },
+): Promise<{ id: string }> {
+  const [created] = await db
+    .insert(emailCampaigns)
+    .values({ workspaceId: ctx.workspaceId, ...copy, createdBy: ctx.userId })
+    .returning({ id: emailCampaigns.id });
+  if (!created) throw new Error("campaign_insert_empty");
+  return created;
+}
+
 /** Nouveau brouillon copié du Modèle (nom, objet, aperçu, contenu), ciblage vide, `template_id` posé. */
 export async function createCampaignFromTemplate(
   ctx: WorkspaceContext,
@@ -169,19 +186,13 @@ export async function createCampaignFromTemplate(
     const content = parseStoredEmailContent(template.content);
     if (!content) return fail("VALIDATION", { reason: "content_invalid" }, UNREADABLE_TEMPLATE_MESSAGE);
 
-    const [created] = await db
-      .insert(emailCampaigns)
-      .values({
-        workspaceId: ctx.workspaceId,
-        name: template.name,
-        subject: template.subject,
-        previewText: template.previewText,
-        content,
-        templateId: template.id,
-        createdBy: ctx.userId,
-      })
-      .returning({ id: emailCampaigns.id });
-    if (!created) return fail("INTERNAL");
+    const created = await insertCopiedDraft(ctx, {
+      name: template.name,
+      subject: template.subject,
+      previewText: template.previewText,
+      content,
+      templateId: template.id,
+    });
     log("info", "email.template.used", {
       workspaceId: ctx.workspaceId,
       userId: ctx.userId,
@@ -193,6 +204,40 @@ export async function createCampaignFromTemplate(
     // Modèle supprimé entre la lecture et l'insertion : la clé étrangère composite refuse la Campagne
     if (isForeignKeyViolation(e)) return fail("NOT_FOUND");
     logFailure("email.template.use_failed", ctx, e);
+    return fail("INTERNAL");
+  }
+}
+
+/**
+ * Modèle de départ (ADR 008 §19) : nouveau brouillon copié de la constante (nom, objet, aperçu, contenu), ciblage vide,
+ * `template_id` NUL (la clé étrangère ne vise que `email_templates` du workspace). Le contenu est revalidé sur une copie
+ * profonde : la constante gelée n'est jamais partagée ni mutée. Aucune Activité ; journal `email.starter.used`.
+ */
+export async function createCampaignFromStarter(
+  ctx: WorkspaceContext,
+  starterKey: StarterKey,
+): Promise<Result<{ id: string }>> {
+  try {
+    const starter = getStarterTemplate(starterKey);
+    if (!starter) return fail("VALIDATION");
+    const content = emailContentSchema.parse(structuredClone(starter.content));
+
+    const created = await insertCopiedDraft(ctx, {
+      name: starter.name,
+      subject: starter.subject,
+      previewText: starter.previewText || null,
+      content,
+      templateId: null,
+    });
+    log("info", "email.starter.used", {
+      workspaceId: ctx.workspaceId,
+      userId: ctx.userId,
+      starterKey,
+      campaignId: created.id,
+    });
+    return ok({ id: created.id });
+  } catch (e) {
+    logFailure("email.starter.use_failed", ctx, e);
     return fail("INTERNAL");
   }
 }
