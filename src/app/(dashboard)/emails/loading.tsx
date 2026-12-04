@@ -13,6 +13,7 @@ export default function Loading() {
         </div>
         <Skeleton className="h-8 w-40" />
       </div>
+      <Skeleton className="h-10 w-full max-w-xl" />
       <Skeleton className="h-24 w-full" />
       <div className="grid gap-10 lg:grid-cols-[3fr_2fr]">
         <Skeleton className="h-64 w-full" />

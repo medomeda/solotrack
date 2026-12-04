@@ -2,10 +2,7 @@
 
 import { useState } from "react";
 
-import Link from "next/link";
-
-import { Button } from "@/components/ui/button";
-import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
+import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
 
 import { AttestationPanel, type AttestationScope } from "./attestation-panel";
 
@@ -22,11 +19,6 @@ export function AttestationGate({ unknownCount, scope }: { unknownCount: number;
           <EmptyTitle>Aucun contact au consentement inconnu</EmptyTitle>
           <EmptyDescription>Tous vos contacts ont déjà un état de consentement.</EmptyDescription>
         </EmptyHeader>
-        <EmptyContent>
-          <Button asChild variant="outline" className="cursor-pointer">
-            <Link href="/emails">Retour à Emails</Link>
-          </Button>
-        </EmptyContent>
       </Empty>
     );
   }

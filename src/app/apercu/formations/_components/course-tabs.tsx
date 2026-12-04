@@ -1,4 +1,4 @@
-import { type SectionTab, SectionTabs } from "../../_components/section-tabs";
+import { type SectionTab, SectionTabs } from "@/components/section-tabs";
 
 /** Onglets de la section Formations : les produits digitaux ont leur propre section. */
 const TABS: readonly SectionTab[] = [

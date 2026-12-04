@@ -1,4 +1,4 @@
-import { type SectionTab, SectionTabs } from "../../_components/section-tabs";
+import { type SectionTab, SectionTabs } from "@/components/section-tabs";
 
 const TABS: readonly SectionTab[] = [
   { href: "/apercu/reseaux-sociaux", label: "Calendrier", exact: true },

@@ -69,7 +69,7 @@ test.describe("Modèles d'e-mails", () => {
 
     // Le Modèle apparaît dans Emails > Modèles, jamais utilisé
     await page.goto("/emails");
-    await page.getByRole("link", { name: "Modèles", exact: true }).click();
+    await page.getByRole("navigation", { name: "Emails" }).getByRole("link", { name: "Modèles" }).click();
     await expect(page).toHaveURL(/\/emails\/modeles$/);
     await expect(page.getByRole("heading", { name: "Modèles", level: 1 })).toBeVisible();
     const template = card(page, "Newsletter type");

@@ -6,7 +6,6 @@ export default function Loading() {
       <p role="status" className="sr-only">
         Chargement des Séquences…
       </p>
-      <Skeleton className="h-5 w-20" />
       <div className="flex items-end justify-between gap-4">
         <div className="space-y-2">
           <Skeleton className="h-9 w-40" />
@@ -14,6 +13,7 @@ export default function Loading() {
         </div>
         <Skeleton className="h-9 w-44" />
       </div>
+      <Skeleton className="h-10 w-full max-w-xl" />
       <div className="space-y-px overflow-hidden rounded-lg border">
         <Skeleton className="h-10 w-full rounded-none" />
         {[0, 1, 2, 3].map((index) => (

@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 
-import { ArrowLeft, LayoutTemplate } from "lucide-react";
+import { LayoutTemplate } from "lucide-react";
 import type { Metadata } from "next";
 
 import { PageHeader } from "@/components/page-header";
@@ -13,6 +13,7 @@ import { listTemplates } from "@/server/services/email-templates";
 import { can } from "@/server/services/permissions";
 import { getWorkspaceContext } from "@/server/services/workspace-context";
 
+import { EmailTabs } from "../_components/email-tabs";
 import { TemplateActions } from "./_components/template-actions";
 import { TemplatePreview, TemplatePreviewButton, TemplatePreviewSketch } from "./_components/template-preview";
 import { UseStarterButton } from "./_components/use-starter-button";
@@ -34,26 +35,18 @@ export default async function Page() {
 
   return (
     <div className="space-y-8">
-      <div className="space-y-4">
-        <Link
-          href="/emails"
-          className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 text-muted-foreground text-sm hover:text-foreground sm:min-h-0"
-        >
-          <ArrowLeft className="size-4" strokeWidth={1.75} />
-          Emails
-        </Link>
-        <PageHeader
-          title="Modèles"
-          description="Des mises en page réutilisables, pour gagner du temps et garder la même voix dans tous vos envois. Partez d'un Modèle de départ ou créez le vôtre depuis une Campagne ; l'utiliser crée un nouveau brouillon, le Modèle ne change pas."
-          actions={
-            canWrite ? (
-              <Button asChild variant="outline" className="cursor-pointer">
-                <Link href="/emails/campagnes">Créer depuis une Campagne</Link>
-              </Button>
-            ) : null
-          }
-        />
-      </div>
+      <PageHeader
+        title="Modèles"
+        description="Des mises en page réutilisables, pour gagner du temps et garder la même voix dans tous vos envois. Partez d'un Modèle de départ ou créez le vôtre depuis une Campagne ; l'utiliser crée un nouveau brouillon, le Modèle ne change pas."
+        actions={
+          canWrite ? (
+            <Button asChild variant="outline" className="cursor-pointer">
+              <Link href="/emails/campagnes">Créer depuis une Campagne</Link>
+            </Button>
+          ) : null
+        }
+      />
+      <EmailTabs />
 
       <section aria-labelledby="starters-heading" className="space-y-5">
         <div className="space-y-1">

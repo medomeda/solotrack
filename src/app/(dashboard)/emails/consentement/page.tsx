@@ -1,7 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 
-import { ArrowLeft } from "lucide-react";
 import type { Metadata } from "next";
 
 import { pickFilters } from "@/app/(dashboard)/contacts/_components/contact-list-helpers";
@@ -12,6 +11,7 @@ import { countByMarketingState } from "@/server/services/marketing-eligibility";
 import { can } from "@/server/services/permissions";
 import { getWorkspaceContext } from "@/server/services/workspace-context";
 
+import { EmailTabs } from "../_components/email-tabs";
 import { AttestationGate } from "./_components/attestation-gate";
 
 export const metadata: Metadata = { title: "Consentement attesté" };
@@ -20,20 +20,20 @@ export default async function Page() {
   const ctx = await getWorkspaceContext();
   if (!ctx) redirect("/connexion");
 
-  const back = (
-    <Link
-      href="/emails"
-      className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 text-muted-foreground text-sm hover:text-foreground sm:min-h-0"
-    >
-      <ArrowLeft className="size-4" strokeWidth={1.75} />
-      Emails
-    </Link>
+  const header = (
+    <>
+      <PageHeader
+        title="Consentement attesté"
+        description="Rendre utilisable une base importée : vous attestez que ces personnes ont accepté de recevoir vos e-mails marketing."
+      />
+      <EmailTabs />
+    </>
   );
 
   if (!can(ctx.role, "configure")) {
     return (
       <div className="space-y-6">
-        {back}
+        {header}
         <Empty className="border border-dashed">
           <EmptyHeader>
             <EmptyTitle>Réservé aux administrateurs</EmptyTitle>
@@ -55,20 +55,18 @@ export default async function Page() {
   };
 
   return (
-    <div className="max-w-3xl space-y-6">
-      {back}
-      <PageHeader
-        title="Consentement attesté"
-        description="Rendre utilisable une base importée : vous attestez que ces personnes ont accepté de recevoir vos e-mails marketing."
-      />
-      <AttestationGate unknownCount={overview.unknown} scope={scope} />
-      <p className="text-muted-foreground text-sm">
-        Pour n'attester qu'une partie de votre base, filtrez la{" "}
-        <Link href="/contacts?consent=unknown" className="cursor-pointer text-primary underline underline-offset-4">
-          Liste des contacts
-        </Link>
-        , sélectionnez les contacts concernés puis choisissez « Enregistrer un consentement ».
-      </p>
+    <div className="space-y-6">
+      {header}
+      <div className="max-w-3xl space-y-6">
+        <AttestationGate unknownCount={overview.unknown} scope={scope} />
+        <p className="text-muted-foreground text-sm">
+          Pour n'attester qu'une partie de votre base, filtrez la{" "}
+          <Link href="/contacts?consent=unknown" className="cursor-pointer text-primary underline underline-offset-4">
+            Liste des contacts
+          </Link>
+          , sélectionnez les contacts concernés puis choisissez « Enregistrer un consentement ».
+        </p>
+      </div>
     </div>
   );
 }

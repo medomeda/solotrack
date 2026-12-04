@@ -34,7 +34,9 @@ import { countByMarketingState } from "@/server/services/marketing-eligibility";
 import { can } from "@/server/services/permissions";
 import { getWorkspaceContext } from "@/server/services/workspace-context";
 
+import { EmailTabs } from "./_components/email-tabs";
 import { NewCampaignButton } from "./_components/new-campaign-button";
+import { NewSequenceButton } from "./_components/new-sequence-button";
 import { UsageBar } from "./_components/usage-bar";
 import { WeeklyChart } from "./_components/weekly-chart";
 
@@ -80,22 +82,17 @@ export default async function Page({
       <div className="space-y-8">
         <PageHeader
           title="Emails"
-          description="Écrire à vos contacts, dans le respect de leur consentement : chaque campagne ne part qu'aux contacts qui ont dit oui."
+          description="Écrire à vos contacts, dans le respect de leur consentement : séquences automatiques, campagnes ponctuelles et statistiques d'envoi. Seuls les contacts qui ont dit oui reçoivent vos e-mails."
           actions={
-            <>
-              <Button asChild variant="outline" className="cursor-pointer">
-                <Link href="/emails/modeles">Modèles</Link>
-              </Button>
-              <Button asChild variant="outline" className="cursor-pointer">
-                <Link href="/emails/sequences">Séquences</Link>
-              </Button>
-              <Button asChild variant="outline" className="cursor-pointer">
-                <Link href="/emails/campagnes">Toutes les campagnes</Link>
-              </Button>
-              {canWrite ? <NewCampaignButton templates={templateChoices} starters={starterChoices} /> : null}
-            </>
+            canWrite ? (
+              <>
+                <NewSequenceButton variant="outline" />
+                <NewCampaignButton templates={templateChoices} starters={starterChoices} />
+              </>
+            ) : null
           }
         />
+        <EmailTabs />
 
         {settings.transport.isSimulated ? <SimulatedBanner /> : null}
 
@@ -334,19 +331,6 @@ export default async function Page({
               </p>
             ) : null}
           </div>
-        </Panel>
-
-        <Panel
-          title="Séquences"
-          description="Des suites d'e-mails envoyées automatiquement quand un contact reçoit une Étiquette ou termine un quiz"
-        >
-          <Link
-            href="/emails/sequences"
-            className="inline-flex min-h-11 cursor-pointer items-center gap-1 text-primary text-sm underline-offset-4 hover:underline sm:min-h-0"
-          >
-            Voir les Séquences
-            <ArrowRight className="size-3.5" aria-hidden />
-          </Link>
         </Panel>
       </div>
     </PeriodNavigationProvider>

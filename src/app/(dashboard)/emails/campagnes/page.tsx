@@ -15,6 +15,7 @@ import { listTemplates } from "@/server/services/email-templates";
 import { can } from "@/server/services/permissions";
 import { getWorkspaceContext } from "@/server/services/workspace-context";
 
+import { EmailTabs } from "../_components/email-tabs";
 import { NewCampaignButton } from "../_components/new-campaign-button";
 import { CampaignsTable } from "./_components/campaigns-table";
 
@@ -43,32 +44,24 @@ export default async function Page({
       <PageHeader
         title="Campagnes"
         description="Un envoi ponctuel à un Segment, des Étiquettes, une sélection de contacts ou tous les contacts éligibles. Seuls les contacts au consentement valide sont destinataires."
-        actions={
-          <>
-            <Button asChild variant="outline" className="cursor-pointer">
-              <Link href="/emails/modeles">Modèles</Link>
-            </Button>
-            <Button asChild variant="outline" className="cursor-pointer">
-              <Link href="/emails/sequences">Séquences</Link>
-            </Button>
-            {canWrite ? <NewCampaignButton templates={templateChoices} starters={starterChoices} /> : null}
-          </>
-        }
+        actions={canWrite ? <NewCampaignButton templates={templateChoices} starters={starterChoices} /> : null}
       />
+      <EmailTabs />
 
-      <nav aria-label="Filtrer par statut" className="flex gap-1 overflow-x-auto border-b">
+      {/* Filtre secondaire en pastilles, distinct des onglets du module placés juste au-dessus */}
+      <nav aria-label="Filtrer par statut" className="-mt-2 flex gap-2 overflow-x-auto pb-1">
         {CAMPAIGN_FILTERS.map((item) => {
           const isActive = item.value === filter;
           return (
             <Link
               key={item.value}
               href={campaignFilterHref(item.value)}
-              aria-current={isActive ? "page" : undefined}
+              aria-current={isActive ? "true" : undefined}
               className={cn(
-                "-mb-px shrink-0 cursor-pointer border-b-2 px-3 py-3 text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring sm:py-2.5",
+                "inline-flex min-h-10 shrink-0 cursor-pointer items-center rounded-full border px-3 text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring sm:min-h-8",
                 isActive
-                  ? "border-primary font-medium text-foreground"
-                  : "border-transparent text-muted-foreground hover:text-foreground",
+                  ? "border-primary bg-accent font-medium text-foreground"
+                  : "text-muted-foreground hover:bg-muted hover:text-foreground",
               )}
             >
               {item.label}
