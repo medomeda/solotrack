@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import type { z } from "zod";
 
 import { fail, type Result } from "@/lib/result";
+import { scheduleDispatch } from "@/server/email/schedule-dispatch";
 import {
   changeContactStageSchema,
   contactIdSchema,
@@ -76,10 +77,13 @@ export async function changeContactStageAction(
   return result;
 }
 
-export async function addTagToContactAction(input: unknown): Promise<Result<{ tags: TagOption[] }>> {
-  return runAction(input, contactTagLinkSchema, "write", (ctx, data) =>
-    addTagToContact(ctx, data.contactId, data.tagId),
-  );
+/** `enrolled` : inscriptions aux Séquences créées ; > 0 lance la file après la réponse (premier e-mail immédiat). */
+export async function addTagToContactAction(input: unknown): Promise<Result<{ tags: TagOption[]; enrolled: number }>> {
+  return runAction(input, contactTagLinkSchema, "write", async (ctx, data) => {
+    const result = await addTagToContact(ctx, data.contactId, data.tagId);
+    if (result.success && result.data.enrolled > 0) scheduleDispatch(ctx.workspaceId);
+    return result;
+  });
 }
 
 export async function removeTagFromContactAction(input: unknown): Promise<Result<{ tags: TagOption[] }>> {

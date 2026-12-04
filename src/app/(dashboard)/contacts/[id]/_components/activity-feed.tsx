@@ -2,6 +2,8 @@
 
 import { type ComponentType, useEffect, useState } from "react";
 
+import Link from "next/link";
+
 import {
   ArrowRightLeft,
   CalendarCheck,
@@ -250,6 +252,14 @@ function ActivityItem({ activity, now, isLast }: { activity: ContactActivity; no
           </time>
         </div>
         {view.detail ? <p className="text-muted-foreground text-sm">{view.detail}</p> : null}
+        {view.href ? (
+          <Link
+            href={view.href}
+            className="inline-flex min-h-11 cursor-pointer items-center rounded-sm text-primary text-sm underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring sm:min-h-0"
+          >
+            Voir la Séquence
+          </Link>
+        ) : null}
         {view.body ? <NoteBody text={view.body} /> : null}
         {view.quiz ? <QuizActivityDetailsPanel activityId={activity.id} details={view.quiz} /> : null}
         {view.family === "note" || view.family === "session" ? (

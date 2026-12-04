@@ -15,6 +15,7 @@ import {
 } from "@/server/schemas/quiz-content";
 import type { CreateQuizData, QuizListFilter, UpdateQuizDraftData } from "@/server/schemas/quizzes";
 import type { DbTransaction } from "@/server/services/contacts";
+import { countSequencesUsingTrigger, pauseSequencesForDeletedTriggerInTx } from "@/server/services/sequence-enrollment";
 import type { WorkspaceContext } from "@/server/services/workspace-context";
 
 import { randomUUID } from "node:crypto";
@@ -57,7 +58,14 @@ export type PublishOutcome =
   | { status: "published"; versionNumber: number; versionCreated: boolean; publicPath: string };
 
 /** `completed` : participations terminées, dont `captured` avec un contact capturé (ADR 005 §6). */
-export type QuizDeletionImpact = { completed: number; captured: number; started: number; visits: number };
+/** `pausedSequences` : Séquences (actives ou en pause) déclenchées par ce quiz, mises en pause par la suppression (ADR 009 §6). */
+export type QuizDeletionImpact = {
+  completed: number;
+  captured: number;
+  started: number;
+  visits: number;
+  pausedSequences: number;
+};
 
 /* -------------------------------------------------------------------------- */
 /* Utilitaires                                                                */
@@ -614,6 +622,7 @@ async function impactOf(tx: DbTransaction | typeof db, ctx: WorkspaceContext, qu
     captured: submissions?.captured ?? 0,
     started: submissions?.started ?? 0,
     visits: visits?.total ?? 0,
+    pausedSequences: await countSequencesUsingTrigger(ctx.workspaceId, { quizId }),
   } satisfies QuizDeletionImpact;
 }
 
@@ -654,6 +663,8 @@ export async function deleteQuiz(
         .for("update");
       if (!quiz) return fail("NOT_FOUND");
       const impact = await impactOf(tx, ctx, quizId);
+      // Séquences déclenchées par ce quiz : en pause `trigger_deleted`, même transaction (ADR 009 §6)
+      impact.pausedSequences = await pauseSequencesForDeletedTriggerInTx(tx, ctx.workspaceId, { quizId });
       await tx.delete(quizzes).where(and(eq(quizzes.workspaceId, ctx.workspaceId), eq(quizzes.id, quizId)));
       log("info", "quiz.deleted", { workspaceId: ctx.workspaceId, quizId, userId: ctx.userId, ...impact });
       return ok({ id: quizId, impact });

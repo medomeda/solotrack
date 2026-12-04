@@ -9,18 +9,31 @@
  * - Ouvertures : renvoyées seulement si le réglage du workspace est actif (sinon la clé est absente).
  * Les dates comparées à « maintenant » viennent de `now()` côté base.
  */
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 
-import { emailCampaigns, emailEvents, emailMessages, emailSettings } from "@/db/schema";
+import type { EmailEnrollmentExitReason } from "@/db/constants";
+import {
+  emailCampaigns,
+  emailEvents,
+  emailMessages,
+  emailSequenceEnrollments,
+  emailSequenceSteps,
+  emailSequences,
+  emailSettings,
+} from "@/db/schema";
 import { db } from "@/lib/db";
 import { addDays, type DashboardPeriod } from "@/server/schemas/dashboard-period";
 import type { WorkspaceContext } from "@/server/services/workspace-context";
 
-/** Condition SQL des messages comptés. Le transport simulé n'est exclu qu'en production : en développement, on voit ses essais. */
-function countedMessage() {
+/**
+ * Condition SQL des messages comptés, par nature (`campaign` par défaut : comportement de 3.4 inchangé ; `sequence` pour
+ * les statistiques d'une Séquence, mêmes définitions). Les tests (`kind = 'test'`) ne comptent jamais. Le transport simulé
+ * n'est exclu qu'en production : en développement, on voit ses essais.
+ */
+export function countedMessage(kind: "campaign" | "sequence" = "campaign") {
   return process.env.NODE_ENV === "production"
-    ? and(eq(emailMessages.kind, "campaign"), sql`${emailMessages.transport} is distinct from 'simulated'`)
-    : eq(emailMessages.kind, "campaign");
+    ? and(eq(emailMessages.kind, kind), sql`${emailMessages.transport} is distinct from 'simulated'`)
+    : eq(emailMessages.kind, kind);
 }
 
 export const WEEKLY_SERIES_LENGTH = 12;
@@ -315,4 +328,221 @@ export async function getCampaignEngagement(
 
   const counts = row ? toCounts(row, tracksOpens) : sumCounts([], tracksOpens);
   return { ...withRates(counts), topLinks: linkRows, tracksOpens };
+}
+
+/* -------------------------------------------------------------------------- */
+/* Séquences (ADR 009 §11) : mêmes définitions, groupées par e-mail           */
+/* -------------------------------------------------------------------------- */
+
+export type SequenceStepEngagement = EngagementStats & {
+  stepId: string;
+  position: number;
+  subject: string;
+  /** E-mail supprimé (suppression douce) : ses messages passés restent comptés. */
+  isDeleted: boolean;
+  /** E-mails abandonnés car trop en retard (`too_late`). */
+  abandoned: number;
+};
+
+export type EnrollmentCounts = {
+  total: number;
+  active: number;
+  completed: number;
+  exited: number;
+  exitedByReason: Record<EmailEnrollmentExitReason, number>;
+};
+
+export type SequenceEngagement = {
+  steps: SequenceStepEngagement[];
+  enrollments: EnrollmentCounts;
+  tracksOpens: boolean;
+};
+
+const ZERO_EXITS: Record<EmailEnrollmentExitReason, number> = {
+  unsubscribed: 0,
+  unreachable: 0,
+  unknown_consent: 0,
+  invalid_email: 0,
+};
+
+/** Décomptes d'inscriptions par statut et motif de sortie, pour plusieurs Séquences du workspace. */
+export async function enrollmentCountsBySequence(
+  workspaceId: string,
+  sequenceIds: readonly string[],
+): Promise<Map<string, EnrollmentCounts>> {
+  const map = new Map<string, EnrollmentCounts>();
+  if (sequenceIds.length === 0) return map;
+  const rows = await db
+    .select({
+      sequenceId: emailSequenceEnrollments.sequenceId,
+      status: emailSequenceEnrollments.status,
+      exitReason: emailSequenceEnrollments.exitReason,
+      total: sql<number>`count(*)::int`,
+    })
+    .from(emailSequenceEnrollments)
+    .where(
+      and(
+        eq(emailSequenceEnrollments.workspaceId, workspaceId),
+        inArray(emailSequenceEnrollments.sequenceId, [...sequenceIds]),
+      ),
+    )
+    .groupBy(emailSequenceEnrollments.sequenceId, emailSequenceEnrollments.status, emailSequenceEnrollments.exitReason);
+  for (const row of rows) {
+    const counts = map.get(row.sequenceId) ?? {
+      total: 0,
+      active: 0,
+      completed: 0,
+      exited: 0,
+      exitedByReason: { ...ZERO_EXITS },
+    };
+    counts.total += row.total;
+    if (row.status === "active") counts.active += row.total;
+    else if (row.status === "completed") counts.completed += row.total;
+    else if (row.status === "exited") {
+      counts.exited += row.total;
+      const reason = row.exitReason as EmailEnrollmentExitReason | null;
+      if (reason && reason in counts.exitedByReason) counts.exitedByReason[reason] += row.total;
+    }
+    map.set(row.sequenceId, counts);
+  }
+  return map;
+}
+
+/**
+ * Statistiques d'une Séquence, par e-mail (envoyés, délivrés, clics uniques et totaux, désinscriptions, rebonds,
+ * plaintes, taux sur les délivrés, « abandonnés »), et décomptes d'inscriptions. `null` si elle n'existe pas dans le
+ * workspace. Les totaux de la vue d'ensemble, eux, restent ceux des Campagnes (`countedMessage()` par défaut).
+ */
+export async function getSequenceEngagement(
+  ctx: WorkspaceContext,
+  sequenceId: string,
+): Promise<SequenceEngagement | null> {
+  const workspaceId = ctx.workspaceId;
+  const [sequence] = await db
+    .select({ id: emailSequences.id })
+    .from(emailSequences)
+    .where(and(eq(emailSequences.workspaceId, workspaceId), eq(emailSequences.id, sequenceId)))
+    .limit(1);
+  if (!sequence) return null;
+
+  const tracksOpens = await tracksOpensOf(workspaceId);
+  const clicks = eventCountsByMessage(workspaceId, "clicked", "click_counts");
+  const opens = eventCountsByMessage(workspaceId, "opened", "open_counts");
+  const query = db
+    .select({
+      stepId: emailMessages.sequenceStepId,
+      sent: sql<number>`(count(*) filter (where ${emailMessages.sentAt} is not null))::int`,
+      delivered: sql<number>`(count(*) filter (where ${emailMessages.deliveredAt} is not null))::int`,
+      uniqueClicks: sql<number>`count(${clicks.n})::int`,
+      totalClicks: sql<number>`coalesce(sum(${clicks.n}), 0)::int`,
+      unsubscribed: sql<number>`(count(*) filter (where ${emailMessages.unsubscribedAt} is not null))::int`,
+      bounced: sql<number>`(count(*) filter (where ${emailMessages.bouncedAt} is not null))::int`,
+      complained: sql<number>`(count(*) filter (where ${emailMessages.complainedAt} is not null))::int`,
+      uniqueOpens: tracksOpens ? sql<number>`count(${opens.n})::int` : sql<number>`0`,
+      abandoned: sql<number>`(count(*) filter (where ${emailMessages.status} = 'skipped' and ${emailMessages.skipReason} = 'too_late'))::int`,
+    })
+    .from(emailMessages)
+    .leftJoin(clicks, eq(clicks.messageId, emailMessages.id));
+  const rows = await (tracksOpens ? query.leftJoin(opens, eq(opens.messageId, emailMessages.id)) : query)
+    .where(
+      and(
+        eq(emailMessages.workspaceId, workspaceId),
+        countedMessage("sequence"),
+        eq(emailMessages.sequenceId, sequenceId),
+      ),
+    )
+    .groupBy(emailMessages.sequenceStepId);
+  const byStep = new Map(rows.flatMap((row) => (row.stepId ? [[row.stepId, row] as const] : [])));
+
+  const steps = await db
+    .select({
+      id: emailSequenceSteps.id,
+      position: emailSequenceSteps.position,
+      subject: emailSequenceSteps.subject,
+      deletedAt: emailSequenceSteps.deletedAt,
+    })
+    .from(emailSequenceSteps)
+    .where(and(eq(emailSequenceSteps.workspaceId, workspaceId), eq(emailSequenceSteps.sequenceId, sequenceId)))
+    .orderBy(asc(emailSequenceSteps.position), asc(emailSequenceSteps.id));
+
+  const stepStats: SequenceStepEngagement[] = steps
+    // Un e-mail supprimé n'apparaît que s'il a des messages (ses statistiques passées restent lisibles)
+    .filter((step) => step.deletedAt === null || byStep.has(step.id))
+    .map((step) => {
+      const row = byStep.get(step.id);
+      const {
+        abandoned,
+        stepId: _stepId,
+        ...aggregate
+      } = row ?? {
+        stepId: step.id,
+        sent: 0,
+        delivered: 0,
+        uniqueClicks: 0,
+        totalClicks: 0,
+        unsubscribed: 0,
+        bounced: 0,
+        complained: 0,
+        uniqueOpens: 0,
+        abandoned: 0,
+      };
+      return {
+        stepId: step.id,
+        position: step.position,
+        subject: step.subject,
+        isDeleted: step.deletedAt !== null,
+        abandoned,
+        ...withRates(toCounts(aggregate, tracksOpens)),
+      };
+    });
+
+  const enrollments = (await enrollmentCountsBySequence(workspaceId, [sequenceId])).get(sequenceId) ?? {
+    total: 0,
+    active: 0,
+    completed: 0,
+    exited: 0,
+    exitedByReason: { ...ZERO_EXITS },
+  };
+  return { steps: stepStats, enrollments, tracksOpens };
+}
+
+export type SequenceListStats = { enrolledTotal: number; enrolledActive: number; clickRate: number | null };
+
+/** Liste des Séquences : inscrits (total, en cours) et taux de clic (clics uniques / délivrés, tous e-mails confondus). */
+export async function listSequenceStats(
+  ctx: WorkspaceContext,
+  sequenceIds: readonly string[],
+): Promise<Map<string, SequenceListStats>> {
+  const map = new Map<string, SequenceListStats>();
+  if (sequenceIds.length === 0) return map;
+  const workspaceId = ctx.workspaceId;
+  const clicks = eventCountsByMessage(workspaceId, "clicked", "click_counts");
+  const rows = await db
+    .select({
+      sequenceId: emailMessages.sequenceId,
+      delivered: sql<number>`(count(*) filter (where ${emailMessages.deliveredAt} is not null))::int`,
+      uniqueClicks: sql<number>`count(${clicks.n})::int`,
+    })
+    .from(emailMessages)
+    .leftJoin(clicks, eq(clicks.messageId, emailMessages.id))
+    .where(
+      and(
+        eq(emailMessages.workspaceId, workspaceId),
+        countedMessage("sequence"),
+        inArray(emailMessages.sequenceId, [...sequenceIds]),
+      ),
+    )
+    .groupBy(emailMessages.sequenceId);
+  const engagement = new Map(rows.flatMap((row) => (row.sequenceId ? [[row.sequenceId, row] as const] : [])));
+  const enrollments = await enrollmentCountsBySequence(workspaceId, sequenceIds);
+  for (const id of sequenceIds) {
+    const row = engagement.get(id);
+    const counts = enrollments.get(id);
+    map.set(id, {
+      enrolledTotal: counts?.total ?? 0,
+      enrolledActive: counts?.active ?? 0,
+      clickRate: row ? rate(row.uniqueClicks, row.delivered) : null,
+    });
+  }
+  return map;
 }

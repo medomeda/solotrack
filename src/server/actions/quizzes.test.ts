@@ -115,7 +115,7 @@ describe("quiz : rôles", () => {
     expect(await restoreQuizAction({ quizId })).toMatchObject({ success: true, data: { status: "draft" } });
     expect(await getQuizDeletionImpactAction({ quizId })).toEqual({
       success: true,
-      data: { completed: 0, captured: 0, started: 0, visits: 0 },
+      data: { completed: 0, captured: 0, started: 0, visits: 0, pausedSequences: 0 },
     });
     expect(await deleteQuizAction({ quizId })).toMatchObject({ success: true });
   });

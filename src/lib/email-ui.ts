@@ -212,6 +212,54 @@ export function describeEmailError(result: Extract<Result<unknown>, { success: f
 }
 
 /* -------------------------------------------------------------------------- */
+/* Séquences                                                                  */
+/* -------------------------------------------------------------------------- */
+
+/** Message français d'un échec d'action sur une Séquence (`details.reason`, sinon code), jamais le mot « étape ». */
+export function describeSequenceError(
+  result: Extract<Result<unknown>, { success: false }>,
+  notFoundMessage = "Cette Séquence n'existe plus : rechargez la page.",
+): string {
+  const details = result.details;
+  switch (details?.reason) {
+    case "activation_blocked":
+      return details.issues?.length
+        ? `La Séquence ne peut pas encore être activée : ${details.issues.join(" ")}`
+        : "La Séquence ne peut pas encore être activée.";
+    case "sequence_active":
+      return "Séquence active : mettez-la en pause pour la modifier.";
+    case "reorder_locked":
+      return "L'ordre des e-mails ne peut plus changer une fois la Séquence activée.";
+    case "sequence_limit":
+      return "Vous avez atteint la limite de 50 Séquences : supprimez-en une avant d'en créer une autre.";
+    case "step_limit":
+      return "Une Séquence contient au plus 20 e-mails.";
+    case "already_active":
+      return "Cette Séquence est déjà active.";
+    case "already_paused":
+      return "Cette Séquence est déjà en pause.";
+    case "not_active":
+      return "Seule une Séquence active peut être mise en pause.";
+    case "content_invalid":
+      return "Ajoutez du contenu valide avant d'envoyer un test.";
+    case "sender_incomplete":
+    case "rate_limited":
+    case "limit_reached":
+      return describeEmailError(result);
+  }
+  switch (result.code) {
+    case "NOT_FOUND":
+      return notFoundMessage;
+    case "FORBIDDEN":
+      return "Votre rôle ne permet pas cette action.";
+    case "INTERNAL":
+      return "Une erreur est survenue : réessayez dans un instant.";
+    default:
+      return result.error;
+  }
+}
+
+/* -------------------------------------------------------------------------- */
 /* Modèles                                                                    */
 /* -------------------------------------------------------------------------- */
 

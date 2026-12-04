@@ -134,6 +134,7 @@ describe("fin du quiz quand la capture est après le résultat", () => {
     expect(outcome).toEqual({
       ok: true,
       submissionId,
+      enrolled: 0,
       result: { title: "Vous êtes Bâtisseuse", text: "Texte A", score: null, details: null },
     });
     expect(JSON.stringify(outcome)).not.toMatch(/Rigueur|example\.com|Planifiez/);
@@ -195,6 +196,7 @@ describe("capture différée", () => {
     });
     expect(captured).toEqual({
       ok: true,
+      enrolled: 0,
       result: {
         title: "Vous êtes Bâtisseuse",
         text: "Texte A",

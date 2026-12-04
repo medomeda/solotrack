@@ -6,6 +6,7 @@ import Link from "next/link";
 
 import { ArrowDown, ArrowUp, List, Plus, Trash2 } from "lucide-react";
 
+import { linkError, SpansEditor } from "@/components/emails/spans-editor";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -25,8 +26,6 @@ import { isPlaceholderUrl } from "@/lib/email-placeholders";
 import { CAMPAIGN_FIELD_IDS } from "@/lib/email-ui";
 import { cn } from "@/lib/utils";
 import type { EmailBlock } from "@/server/schemas/email-content";
-
-import { linkError, SpansEditor } from "./spans-editor";
 
 const TOUCH = "max-md:size-11";
 export const blockFirstFieldId = (blockId: string) => `block-${blockId}-first`;

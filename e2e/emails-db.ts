@@ -9,6 +9,9 @@ export async function resetEmails(email: string): Promise<void> {
   await withPool(async (pool) => {
     const ws = await workspaceIdOf(pool, email);
     await pool.query(`DELETE FROM email_messages WHERE workspace_id = $1`, [ws]);
+    // Séquences (e-mails, versions et inscriptions en cascade) : une Séquence active laissée par un test inscrirait les
+    // contacts étiquetés par les suivants
+    await pool.query(`DELETE FROM email_sequences WHERE workspace_id = $1`, [ws]);
     await pool.query(`DELETE FROM email_campaigns WHERE workspace_id = $1`, [ws]);
     // Après les Campagnes : la clé `email_campaigns_template_fk` (NO ACTION) refuse un Modèle encore référencé
     await pool.query(`DELETE FROM email_templates WHERE workspace_id = $1`, [ws]);

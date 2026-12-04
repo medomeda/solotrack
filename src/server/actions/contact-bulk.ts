@@ -2,6 +2,7 @@
 
 import type { Result } from "@/lib/result";
 import { runAction } from "@/server/actions/run-action";
+import { scheduleDispatch } from "@/server/email/schedule-dispatch";
 import { bulkAddTagSchema, bulkChangeStageSchema } from "@/server/schemas/contact-bulk";
 import { bulkAddTag, bulkChangeStage } from "@/server/services/contact-bulk";
 import type { BulkResult } from "@/server/services/contact-types";
@@ -14,7 +15,18 @@ const REVALIDATED_PATHS = ["/contacts", "/parcours"] as const;
  * Sortie : `{ affected, skipped }`. Rôle : editor ou admin.
  */
 export async function bulkAddTagAction(input: unknown): Promise<Result<BulkResult>> {
-  return runAction(input, bulkAddTagSchema, "write", (ctx, data) => bulkAddTag(ctx, data), REVALIDATED_PATHS);
+  return runAction(
+    input,
+    bulkAddTagSchema,
+    "write",
+    async (ctx, data) => {
+      const result = await bulkAddTag(ctx, data);
+      // Inscriptions aux Séquences : premier e-mail immédiat via la file (le plafond étale le reste)
+      if (result.success && (result.data.enrolled ?? 0) > 0) scheduleDispatch(ctx.workspaceId);
+      return result;
+    },
+    REVALIDATED_PATHS,
+  );
 }
 
 /** Entrée : `{ stageId: uuid, scope }` (même portée que `bulkAddTagAction`). Sortie : `{ affected, skipped }`. Rôle : editor ou admin. */

@@ -48,6 +48,9 @@ export default async function Page({
             <Button asChild variant="outline" className="cursor-pointer">
               <Link href="/emails/modeles">Modèles</Link>
             </Button>
+            <Button asChild variant="outline" className="cursor-pointer">
+              <Link href="/emails/sequences">Séquences</Link>
+            </Button>
             {canWrite ? <NewCampaignButton templates={templateChoices} starters={starterChoices} /> : null}
           </>
         }

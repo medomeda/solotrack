@@ -15,7 +15,12 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Spinner } from "@/components/ui/spinner";
-import { deleteTagAction, listTagsWithCountAction, updateTagAction } from "@/server/actions/tags";
+import {
+  deleteTagAction,
+  getTagSequenceImpactAction,
+  listTagsWithCountAction,
+  updateTagAction,
+} from "@/server/actions/tags";
 import type { TagWithCount } from "@/server/services/contact-types";
 
 import { tagErrorMessage } from "./tag-errors";
@@ -25,9 +30,13 @@ function describeCount(count: number): string {
   return `${count} ${count > 1 ? "contacts" : "contact"}`;
 }
 
-function describeDeletion(count: number): string {
-  if (count === 0) return "Aucun contact ne la porte. Les contacts ne sont pas supprimés.";
-  return `Elle sera retirée de ${count} ${count > 1 ? "contacts" : "contact"}. Les contacts ne sont pas supprimés.`;
+function describeDeletion(count: number, pausedSequences: number): string {
+  const base =
+    count === 0
+      ? "Aucun contact ne la porte. Les contacts ne sont pas supprimés."
+      : `Elle sera retirée de ${count} ${count > 1 ? "contacts" : "contact"}. Les contacts ne sont pas supprimés.`;
+  if (pausedSequences === 0) return base;
+  return `${base} ${pausedSequences} ${pausedSequences > 1 ? "Séquences déclenchées par cette Étiquette seront mises en pause" : "Séquence déclenchée par cette Étiquette sera mise en pause"} : il faudra leur choisir un autre déclencheur.`;
 }
 
 export function TagRow({ tag, canConfigure }: { tag: TagWithCount; canConfigure: boolean }) {
@@ -38,6 +47,7 @@ export function TagRow({ tag, canConfigure }: { tag: TagWithCount; canConfigure:
   const [isSaving, setIsSaving] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [isDeleteOpen, setIsDeleteOpen] = useState(false);
+  const [pausedSequences, setPausedSequences] = useState(0);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   // Nombre de contacts relu à l'ouverture de la boîte : celui de la ligne peut dater de plusieurs minutes
   const [deleteCount, setDeleteCount] = useState(tag.contactCount);
@@ -72,9 +82,14 @@ export function TagRow({ tag, canConfigure }: { tag: TagWithCount; canConfigure:
   async function openDelete() {
     setDeleteError(null);
     setDeleteCount(tag.contactCount);
+    setPausedSequences(0);
     setIsDeleteOpen(true);
     try {
-      const fresh = await listTagsWithCountAction();
+      const [fresh, impact] = await Promise.all([
+        listTagsWithCountAction(),
+        getTagSequenceImpactAction({ id: tag.id }),
+      ]);
+      if (impact.success) setPausedSequences(impact.data.pausedSequences);
       const current = fresh.success ? fresh.data.find((item) => item.id === tag.id) : undefined;
       if (current) setDeleteCount(current.contactCount);
     } catch {
@@ -94,6 +109,12 @@ export function TagRow({ tag, canConfigure }: { tag: TagWithCount; canConfigure:
       return;
     }
     setIsDeleteOpen(false);
+    const paused = result.data.pausedSequences ?? 0;
+    if (paused > 0) {
+      toast.warning(
+        `${paused} ${paused > 1 ? "Séquences mises en pause" : "Séquence mise en pause"} : choisissez un autre déclencheur.`,
+      );
+    }
     toast.success(
       result.data.removedLinks > 0
         ? `Étiquette supprimée, retirée de ${result.data.removedLinks} ${result.data.removedLinks > 1 ? "contacts" : "contact"}`
@@ -180,7 +201,7 @@ export function TagRow({ tag, canConfigure }: { tag: TagWithCount; canConfigure:
         open={isDeleteOpen}
         onOpenChange={setIsDeleteOpen}
         title={`Supprimer l'étiquette « ${tag.name} » ?`}
-        description={describeDeletion(deleteCount)}
+        description={describeDeletion(deleteCount, pausedSequences)}
         isPending={isDeleting}
         errorMessage={deleteError}
         onConfirm={() => void confirmDelete()}

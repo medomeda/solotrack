@@ -87,6 +87,9 @@ export default async function Page({
                 <Link href="/emails/modeles">Modèles</Link>
               </Button>
               <Button asChild variant="outline" className="cursor-pointer">
+                <Link href="/emails/sequences">Séquences</Link>
+              </Button>
+              <Button asChild variant="outline" className="cursor-pointer">
                 <Link href="/emails/campagnes">Toutes les campagnes</Link>
               </Button>
               {canWrite ? <NewCampaignButton templates={templateChoices} starters={starterChoices} /> : null}
@@ -334,21 +337,16 @@ export default async function Page({
         </Panel>
 
         <Panel
-          title="Bientôt"
-          description="Prévus dans les prochains lots, visibles en aperçu avec des données fictives"
+          title="Séquences"
+          description="Des suites d'e-mails envoyées automatiquement quand un contact reçoit une Étiquette ou termine un quiz"
         >
-          <ul className="flex flex-wrap gap-x-6 gap-y-1 text-sm">
-            {[{ href: "/apercu/emails/sequences", label: "Séquences automatiques" }].map((item) => (
-              <li key={item.href}>
-                <Link
-                  href={item.href}
-                  className="inline-flex min-h-11 cursor-pointer items-center text-primary underline-offset-4 hover:underline sm:min-h-0"
-                >
-                  {item.label} (aperçu)
-                </Link>
-              </li>
-            ))}
-          </ul>
+          <Link
+            href="/emails/sequences"
+            className="inline-flex min-h-11 cursor-pointer items-center gap-1 text-primary text-sm underline-offset-4 hover:underline sm:min-h-0"
+          >
+            Voir les Séquences
+            <ArrowRight className="size-3.5" aria-hidden />
+          </Link>
         </Panel>
       </div>
     </PeriodNavigationProvider>

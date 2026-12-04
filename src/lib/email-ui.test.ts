@@ -5,6 +5,7 @@ import { EMPTY_EMAIL_CONTENT } from "@/server/schemas/email-content";
 import {
   campaignDisplayStatus,
   describeEmailError,
+  describeSequenceError,
   draftIssues,
   filterCampaigns,
   parseCampaignFilter,
@@ -148,5 +149,42 @@ describe("parsePage", () => {
     expect(parsePage("0")).toBe(1);
     expect(parsePage("abc")).toBe(1);
     expect(parsePage(undefined)).toBe(1);
+  });
+});
+
+describe("describeSequenceError", () => {
+  const failure = (details: Record<string, unknown> | undefined, code = "VALIDATION" as const) => ({
+    success: false as const,
+    error: "Données invalides",
+    code,
+    details,
+  });
+  it("raisons métier en français, jamais le mot « étape »", () => {
+    expect(describeSequenceError(failure({ reason: "sequence_active" }))).toBe(
+      "Séquence active : mettez-la en pause pour la modifier.",
+    );
+    expect(
+      describeSequenceError(failure({ reason: "activation_blocked", issues: ["E-mail 1 : l'objet est vide."] })),
+    ).toBe("La Séquence ne peut pas encore être activée : E-mail 1 : l'objet est vide.");
+    for (const reason of [
+      "reorder_locked",
+      "sequence_limit",
+      "step_limit",
+      "already_active",
+      "already_paused",
+      "not_active",
+    ]) {
+      const message = describeSequenceError(failure({ reason }));
+      expect(message).not.toBe("Données invalides");
+      expect(message.toLowerCase()).not.toContain("étape");
+    }
+  });
+  it("codes génériques", () => {
+    expect(describeSequenceError({ success: false, error: "Introuvable", code: "NOT_FOUND" })).toBe(
+      "Cette Séquence n'existe plus : rechargez la page.",
+    );
+    expect(describeSequenceError({ success: false, error: "x", code: "FORBIDDEN" })).toBe(
+      "Votre rôle ne permet pas cette action.",
+    );
   });
 });

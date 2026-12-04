@@ -11,24 +11,34 @@ import { HtmlFrame } from "@/components/emails/html-frame";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Spinner } from "@/components/ui/spinner";
-import { describeEmailError } from "@/lib/email-ui";
+import { describeEmailError, describeSequenceError } from "@/lib/email-ui";
+import { cn } from "@/lib/utils";
 import { sendTestEmailAction } from "@/server/actions/email-campaigns";
+import { sendSequenceStepTestAction } from "@/server/actions/email-sequences";
 
 type SimulatedResult = { recipientMasked: string; subject: string; html: string };
 
+/** Ce dont on envoie le test : une Campagne, ou un e-mail d'une Séquence (version enregistrée). */
+export type TestEmailTarget = { campaignId: string } | { sequenceId: string; stepId: string };
+
 /**
  * « M'envoyer un test » : enregistre le brouillon, puis envoie à l'adresse de l'utilisateur connecté (jamais à une adresse
- * saisie). En mode simulé, le rendu est affiché ici : aucun e-mail réel n'est parti.
+ * saisie). En mode simulé, le rendu est affiché ici : aucun e-mail réel n'est parti. Partagé par l'éditeur de Campagne
+ * et les e-mails de Séquence.
  */
 export function TestEmailButton({
-  campaignId,
+  target,
   flush,
   isDisabled,
+  size = "default",
+  label = "M'envoyer un test",
 }: {
-  campaignId: string;
+  target: TestEmailTarget;
   /** Enregistre les modifications en attente avant l'envoi du test. */
-  flush: () => Promise<unknown>;
+  flush?: () => Promise<unknown>;
   isDisabled: boolean;
+  size?: "default" | "sm";
+  label?: string;
 }) {
   const [isPending, setIsPending] = useState(false);
   const [error, setError] = useState<{ message: string; isSenderIssue: boolean } | null>(null);
@@ -38,11 +48,17 @@ export function TestEmailButton({
     if (isPending) return;
     setIsPending(true);
     setError(null);
-    await flush();
-    const result = await sendTestEmailAction({ campaignId });
+    await flush?.();
+    const result =
+      "campaignId" in target
+        ? await sendTestEmailAction({ campaignId: target.campaignId })
+        : await sendSequenceStepTestAction({ sequenceId: target.sequenceId, stepId: target.stepId });
     setIsPending(false);
     if (!result.success) {
-      setError({ message: describeEmailError(result), isSenderIssue: result.details?.reason === "sender_incomplete" });
+      setError({
+        message: "campaignId" in target ? describeEmailError(result) : describeSequenceError(result),
+        isSenderIssue: result.details?.reason === "sender_incomplete",
+      });
       return;
     }
     if (result.data.rendered) {
@@ -61,12 +77,13 @@ export function TestEmailButton({
       <Button
         type="button"
         variant="outline"
-        className="cursor-pointer"
+        size={size}
+        className={cn("cursor-pointer", size === "sm" && "max-md:h-11")}
         disabled={isDisabled || isPending}
         onClick={() => void send()}
       >
         {isPending ? <Spinner aria-label="Envoi du test en cours" /> : <Send />}
-        M'envoyer un test
+        {label}
       </Button>
       {error ? (
         <p role="alert" className="max-w-72 text-destructive text-xs">

@@ -13,7 +13,15 @@
 import { and, eq, inArray, lt, sql } from "drizzle-orm";
 
 import { EMAIL_BATCH_MAX_SIZE, EMAIL_SEND_MAX_ATTEMPTS } from "@/db/constants";
-import { contacts, emailCampaigns, emailMessages, interactions } from "@/db/schema";
+import {
+  contacts,
+  emailCampaigns,
+  emailMessages,
+  emailSequenceSteps,
+  emailSequenceStepVersions,
+  emailSequences,
+  interactions,
+} from "@/db/schema";
 import { db } from "@/lib/db";
 import { log } from "@/lib/logger";
 import { readEmailEnv } from "@/server/email/config";
@@ -21,6 +29,7 @@ import { brandLogoUrl, type RenderedEmail, renderCampaignEmail } from "@/server/
 import { type EmailTransport, getEmailTransport, type OutgoingEmail, type SendOutcome } from "@/server/email/transport";
 import { signUnsubscribeToken } from "@/server/email/unsubscribe-token";
 import { type EmailContent, parseStoredEmailContent } from "@/server/schemas/email-content";
+import { loadBrandSnapshot } from "@/server/services/email-campaigns";
 import {
   completeSender,
   effectiveLimits,
@@ -29,6 +38,14 @@ import {
 } from "@/server/services/email-settings";
 import { releaseCapacity, reserveCapacity } from "@/server/services/email-usage";
 import { exclusionReasonSql } from "@/server/services/marketing-eligibility";
+import { SEQUENCE_MAX_LATENESS_MS } from "@/server/services/sequence-clock";
+import { exitActiveEnrollmentsInTx, uuidArray } from "@/server/services/sequence-enrollment";
+import {
+  type AdvanceSummary,
+  advanceSequences,
+  completeFinishedEnrollments,
+  recadenceEnrollmentsInTx,
+} from "@/server/services/sequence-scheduler";
 
 import { randomUUID } from "node:crypto";
 
@@ -59,11 +76,19 @@ export type DispatchSummary = {
   /** Plafond atteint : des messages restent en attente (reprise le jour suivant). */
   isLimited: boolean;
   completedCampaigns: number;
+  /** Ordonnanceur des Séquences (étape 0) et fins de parcours. */
+  sequences: AdvanceSummary & { completed: number };
 };
 
 type ClaimedRow = {
   id: string;
-  campaignId: string;
+  /** Message de Campagne ; nul pour un message de Séquence. */
+  campaignId: string | null;
+  /** Message de Séquence : Séquence, e-mail, version figée, inscription (nuls pour une Campagne). */
+  sequenceId: string | null;
+  stepId: string | null;
+  stepVersionId: string | null;
+  enrollmentId: string | null;
   contactId: string;
   batchId: string;
   attempts: number;
@@ -71,6 +96,11 @@ type ClaimedRow = {
   firstName: string | null;
   consentSource: string | null;
 };
+
+/** Clé du contenu d'un message : sa Campagne, ou la version figée de son e-mail de Séquence. */
+function contentKey(row: Pick<ClaimedRow, "campaignId" | "stepVersionId">): string {
+  return row.campaignId ? `c:${row.campaignId}` : `v:${row.stepVersionId ?? ""}`;
+}
 
 type CampaignData = {
   subject: string;
@@ -104,15 +134,26 @@ async function reclaimStuck(workspaceId: string | undefined, now: Date): Promise
   return exhausted.length + requeued.length;
 }
 
+/** Parents d'un message de la file : Campagne OU Séquence (jointures externes). */
+function dueJoins() {
+  return sql`left join ${emailCampaigns} c on c.workspace_id = m.workspace_id and c.id = m.campaign_id
+    left join ${emailSequences} s on s.workspace_id = m.workspace_id and s.id = m.sequence_id`;
+}
+
+/** Message dû : Campagne en cours d'envoi, ou Séquence ACTIVE (en pause : plus aucun envoi, les messages attendent). */
+function dueParent() {
+  return sql`((m.campaign_id is not null and c.status = 'sending') or (m.sequence_id is not null and s.status = 'active'))`;
+}
+
 async function workspacesWithDueMessages(workspaceId: string | undefined, now: Date): Promise<string[]> {
   const rows = await db.execute<{ workspace_id: string }>(sql`
     select m.workspace_id
     from ${emailMessages} m
-    join ${emailCampaigns} c on c.workspace_id = m.workspace_id and c.id = m.campaign_id
-    where m.status = 'queued' and m.next_attempt_at <= ${now}::timestamptz and c.status = 'sending'
+    ${dueJoins()}
+    where m.status = 'queued' and m.next_attempt_at <= ${now}::timestamptz and ${dueParent()}
       ${workspaceId ? sql`and m.workspace_id = ${workspaceId}::uuid` : sql``}
     group by m.workspace_id
-    order by min(c.launched_at) asc`);
+    order by min(coalesce(c.launched_at, m.created_at)) asc`);
   return rows.rows.map((row) => row.workspace_id);
 }
 
@@ -127,20 +168,53 @@ async function claimBatch(
   now: Date,
 ): Promise<{ rows: ClaimedRow[]; claimed: number; skipped: number }> {
   return db.transaction(async (tx) => {
-    const picked = await tx.execute<{ id: string; dispatch_batch_id: string | null }>(sql`
-      select m.id, m.dispatch_batch_id
+    // Séquences servies d'abord (ADR 009 §5, point 3) : un e-mail de bienvenue ne glisse pas derrière une newsletter
+    const picked = await tx.execute<{
+      id: string;
+      dispatch_batch_id: string | null;
+      enrollment_id: string | null;
+      is_late: boolean;
+    }>(sql`
+      select m.id, m.dispatch_batch_id, m.enrollment_id,
+        (m.kind = 'sequence' and m.created_at < ${new Date(now.getTime() - SEQUENCE_MAX_LATENESS_MS)}::timestamptz) as is_late
       from ${emailMessages} m
-      join ${emailCampaigns} c on c.workspace_id = m.workspace_id and c.id = m.campaign_id
+      ${dueJoins()}
       where m.workspace_id = ${workspaceId}::uuid and m.status = 'queued'
-        and m.next_attempt_at <= ${now}::timestamptz and c.status = 'sending'
-      order by c.launched_at asc, m.dispatch_batch_id asc nulls last, m.id asc
+        and m.next_attempt_at <= ${now}::timestamptz and ${dueParent()}
+      order by (m.sequence_id is null), coalesce(c.launched_at, m.created_at) asc, m.dispatch_batch_id asc nulls last, m.id asc
       limit ${batchSize}
       for update of m skip locked`);
+
+    // Message de Séquence en file depuis plus de 7 jours (pause, plafond saturé) : abandonné et tracé, emplacement
+    // rendu ; l'e-mail suivant de l'inscription est re-cadencé depuis maintenant (pas de cascade d'abandons)
+    const late = picked.rows.filter((row) => row.is_late);
+    if (late.length > 0) {
+      await tx
+        .update(emailMessages)
+        .set({ status: "skipped", skipReason: "too_late", lockedAt: null })
+        .where(
+          and(
+            eq(emailMessages.workspaceId, workspaceId),
+            inArray(
+              emailMessages.id,
+              late.map((row) => row.id),
+            ),
+            eq(emailMessages.status, "queued"),
+          ),
+        );
+      await recadenceEnrollmentsInTx(
+        tx,
+        workspaceId,
+        late.flatMap((row) => (row.enrollment_id ? [row.enrollment_id] : [])),
+        now,
+      );
+    }
 
     // Lots déjà numérotés (reprise, réessai) : entiers ou pas du tout ; ensuite les lignes neuves
     const groups = new Map<string, string[]>();
     const fresh: string[] = [];
     for (const row of picked.rows) {
+      if (row.is_late) continue;
       if (row.dispatch_batch_id)
         groups.set(row.dispatch_batch_id, [...(groups.get(row.dispatch_batch_id) ?? []), row.id]);
       else fresh.push(row.id);
@@ -148,7 +222,22 @@ async function claimBatch(
     const chosen: string[] = [];
     for (const ids of groups.values()) if (chosen.length + ids.length <= granted) chosen.push(...ids);
     for (const id of fresh) if (chosen.length < granted) chosen.push(id);
-    if (chosen.length === 0) return { rows: [], claimed: 0, skipped: 0 };
+    if (chosen.length === 0) return { rows: [], claimed: late.length, skipped: late.length };
+
+    // Contenu figé à la PREMIÈRE réclamation (ADR 009 §4) : version de la révision courante créée au besoin, puis
+    // inscrite sur le message (jamais remplacée : les réessais renvoient exactement le même contenu)
+    await tx.execute(sql`
+      insert into ${emailSequenceStepVersions} (workspace_id, step_id, revision, subject, preview_text, content)
+      select st.workspace_id, st.id, st.revision, st.subject, st.preview_text, st.content
+      from ${emailSequenceSteps} st
+      where st.workspace_id = ${workspaceId}::uuid and st.id in (
+        select m.sequence_step_id from ${emailMessages} m
+        where m.workspace_id = ${workspaceId}::uuid and m.id = any(${uuidArray(chosen)})
+          and m.kind = 'sequence' and m.sequence_step_version_id is null)
+      on conflict (workspace_id, step_id, revision) do nothing`);
+    const currentVersion = sql`(select v.id from ${emailSequenceStepVersions} v
+      join ${emailSequenceSteps} st on st.workspace_id = v.workspace_id and st.id = v.step_id and st.revision = v.revision
+      where v.workspace_id = ${emailMessages.workspaceId} and v.step_id = ${emailMessages.sequenceStepId})`;
 
     const newBatchId = randomUUID();
     const claimedRows = await tx
@@ -158,6 +247,8 @@ async function claimBatch(
         lockedAt: now,
         attempts: sql`${emailMessages.attempts} + 1`,
         dispatchBatchId: sql`coalesce(${emailMessages.dispatchBatchId}, ${newBatchId}::uuid)`,
+        sequenceStepVersionId: sql`case when ${emailMessages.kind} = 'sequence'
+          then coalesce(${emailMessages.sequenceStepVersionId}, ${currentVersion}) else ${emailMessages.sequenceStepVersionId} end`,
       })
       .where(
         and(
@@ -169,6 +260,10 @@ async function claimBatch(
       .returning({
         id: emailMessages.id,
         campaignId: emailMessages.campaignId,
+        sequenceId: emailMessages.sequenceId,
+        stepId: emailMessages.sequenceStepId,
+        stepVersionId: emailMessages.sequenceStepVersionId,
+        enrollmentId: emailMessages.enrollmentId,
         contactId: emailMessages.contactId,
         batchId: emailMessages.dispatchBatchId,
         attempts: emailMessages.attempts,
@@ -190,17 +285,28 @@ async function claimBatch(
 
     const rows: ClaimedRow[] = [];
     const skippedByReason = new Map<string, string[]>();
+    // Inscriptions des messages de Séquence retirés pour non-éligibilité : elles sortent (même transaction)
+    const exitedEnrollments = new Map<string, string[]>();
+    const skip = (reason: string, row: (typeof claimedRows)[number]) => {
+      skippedByReason.set(reason, [...(skippedByReason.get(reason) ?? []), row.id]);
+      if (row.enrollmentId) exitedEnrollments.set(reason, [...(exitedEnrollments.get(reason) ?? []), row.enrollmentId]);
+    };
     for (const row of claimedRows) {
       const contact = row.contactId ? byId.get(row.contactId) : undefined;
-      // `campaignId` toujours présent ici (jointure sur la Campagne) : garde de typage seulement
-      if (!contact || !row.contactId || !row.batchId || !row.campaignId) {
-        skippedByReason.set("invalid_email", [...(skippedByReason.get("invalid_email") ?? []), row.id]);
+      // Parent toujours présent ici (jointure sur la Campagne ou la Séquence ; version posée ci-dessus) : garde de typage
+      const hasContent = row.campaignId !== null || row.stepVersionId !== null;
+      if (!contact || !row.contactId || !row.batchId || !hasContent) {
+        skip("invalid_email", row);
       } else if (contact.reason) {
-        skippedByReason.set(contact.reason, [...(skippedByReason.get(contact.reason) ?? []), row.id]);
+        skip(contact.reason, row);
       } else {
         rows.push({
           id: row.id,
           campaignId: row.campaignId,
+          sequenceId: row.sequenceId,
+          stepId: row.stepId,
+          stepVersionId: row.stepVersionId,
+          enrollmentId: row.enrollmentId,
           contactId: row.contactId,
           batchId: row.batchId,
           attempts: row.attempts,
@@ -210,7 +316,7 @@ async function claimBatch(
         });
       }
     }
-    let skipped = 0;
+    let skipped = late.length;
     for (const [skipReason, ids] of skippedByReason) {
       skipped += ids.length;
       await tx
@@ -218,8 +324,49 @@ async function claimBatch(
         .set({ status: "skipped", skipReason: skipReason as "unknown_consent", lockedAt: null })
         .where(and(eq(emailMessages.workspaceId, workspaceId), inArray(emailMessages.id, ids)));
     }
-    return { rows, claimed: claimedRows.length, skipped };
+    for (const [reason, enrollmentIds] of exitedEnrollments) {
+      await exitActiveEnrollmentsInTx(tx, workspaceId, { enrollmentIds }, reason as "unknown_consent");
+    }
+    return { rows, claimed: claimedRows.length + late.length, skipped };
   });
+}
+
+/**
+ * Contenu de chaque message du lot, par `contentKey` : Campagne (marque figée au lancement) ou version figée d'un e-mail
+ * de Séquence (marque COURANTE, `loadBrandSnapshot`).
+ */
+async function loadMessageContents(workspaceId: string, rows: ClaimedRow[]): Promise<Map<string, CampaignData>> {
+  const campaignIds = [...new Set(rows.flatMap((row) => (row.campaignId ? [row.campaignId] : [])))];
+  const versionIds = [
+    ...new Set(rows.flatMap((row) => (!row.campaignId && row.stepVersionId ? [row.stepVersionId] : []))),
+  ];
+  const contents = new Map<string, CampaignData>();
+  if (campaignIds.length > 0) {
+    for (const [id, data] of await loadCampaigns(workspaceId, campaignIds)) contents.set(`c:${id}`, data);
+  }
+  if (versionIds.length > 0) {
+    const brand = await loadBrandSnapshot(db, workspaceId);
+    const versions = await db
+      .select({
+        id: emailSequenceStepVersions.id,
+        subject: emailSequenceStepVersions.subject,
+        previewText: emailSequenceStepVersions.previewText,
+        content: emailSequenceStepVersions.content,
+      })
+      .from(emailSequenceStepVersions)
+      .where(
+        and(eq(emailSequenceStepVersions.workspaceId, workspaceId), inArray(emailSequenceStepVersions.id, versionIds)),
+      );
+    for (const version of versions) {
+      contents.set(`v:${version.id}`, {
+        subject: version.subject,
+        previewText: version.previewText,
+        content: parseStoredEmailContent(version.content),
+        brand,
+      });
+    }
+  }
+  return contents;
 }
 
 async function loadCampaigns(workspaceId: string, ids: string[]): Promise<Map<string, CampaignData>> {
@@ -342,12 +489,26 @@ async function persistOutcomes(
           .returning({ id: emailMessages.id });
         if (updated.length > 0) {
           counters.sent += 1;
+          // `content` = objet (non résolu) de la Campagne ou de la version envoyée ; aussi en `metadata.subject`, lu par la
+          // fiche contact (correctif du lot 1 : l'objet ne s'y affichait pas)
+          const subject = campaigns.get(contentKey(row))?.subject ?? null;
           activities.push({
             workspaceId,
             contactId: row.contactId,
             type: "email_sent",
-            content: campaigns.get(row.campaignId)?.subject ?? null,
-            metadata: { campaignId: row.campaignId, messageId: row.id, transport: outcome.transport },
+            content: subject,
+            metadata: row.campaignId
+              ? { campaignId: row.campaignId, messageId: row.id, transport: outcome.transport, subject }
+              : {
+                  campaignId: null,
+                  sequenceId: row.sequenceId,
+                  stepId: row.stepId,
+                  stepVersionId: row.stepVersionId,
+                  enrollmentId: row.enrollmentId,
+                  messageId: row.id,
+                  transport: outcome.transport,
+                  subject,
+                },
             createdBy: null,
           });
         }
@@ -400,9 +561,9 @@ async function processOneBatch(
 
   const due = await db.execute<{ id: string }>(sql`
     select m.id from ${emailMessages} m
-    join ${emailCampaigns} c on c.workspace_id = m.workspace_id and c.id = m.campaign_id
+    ${dueJoins()}
     where m.workspace_id = ${workspaceId}::uuid and m.status = 'queued'
-      and m.next_attempt_at <= ${now()}::timestamptz and c.status = 'sending'
+      and m.next_attempt_at <= ${now()}::timestamptz and ${dueParent()}
     limit ${batchSize}`);
   if (due.rows.length === 0) return "none";
 
@@ -420,10 +581,10 @@ async function processOneBatch(
   if (claim.claimed === 0) return "none";
   if (claim.rows.length === 0) return "processed";
 
-  const campaigns = await loadCampaigns(workspaceId, [...new Set(claim.rows.map((row) => row.campaignId))]);
+  const campaigns = await loadMessageContents(workspaceId, claim.rows);
   const { fromAddress } = readEmailEnv();
   const prepared = await Promise.all(
-    claim.rows.map((row) => prepare(workspaceId, row, campaigns.get(row.campaignId), sender, fromAddress)),
+    claim.rows.map((row) => prepare(workspaceId, row, campaigns.get(contentKey(row)), sender, fromAddress)),
   );
 
   const results: Array<{ prepared: Prepared; outcome: SendOutcome }> = [];
@@ -522,11 +683,15 @@ export async function dispatchEmails(options: DispatchOptions = {}): Promise<Dis
     batches: 0,
     isLimited: false,
     completedCampaigns: 0,
+    sequences: { queued: 0, exited: 0, abandoned: 0, reachedEnd: 0, completed: 0 },
   };
   const pacing = { lastCallAt: 0 };
   log("info", "email.dispatch.start", { transport: transport.kind, scoped: Boolean(options.workspaceId) });
 
   summary.reclaimed = await reclaimStuck(options.workspaceId, now());
+  // Étape 0 (ADR 009 §4) : les inscriptions échues mettent leur e-mail suivant en file, avant la réservation du plafond
+  const advanced = await advanceSequences({ workspaceId: options.workspaceId, now: now(), deadline });
+  summary.sequences = { ...advanced, completed: 0 };
   const workspaceIds = await workspacesWithDueMessages(options.workspaceId, now());
   for (const workspaceId of workspaceIds) {
     while (Date.now() < deadline) {
@@ -535,7 +700,15 @@ export async function dispatchEmails(options: DispatchOptions = {}): Promise<Dis
     }
   }
   summary.completedCampaigns = await completeFinishedCampaigns(options.workspaceId, now());
+  summary.sequences.completed = await completeFinishedEnrollments(options.workspaceId, now());
   await purgeSimulated(now());
-  log("info", "email.dispatch.finish", { ...summary });
+  const { sequences, ...counters } = summary;
+  log("info", "email.dispatch.finish", {
+    ...counters,
+    sequencesQueued: sequences.queued,
+    sequencesExited: sequences.exited,
+    sequencesAbandoned: sequences.abandoned,
+    sequencesCompleted: sequences.completed,
+  });
   return summary;
 }

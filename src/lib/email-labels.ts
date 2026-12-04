@@ -1,7 +1,12 @@
 /** Libellés français des valeurs de l'envoi d'e-mails (Phase 3) : états, statuts, motifs. Vocabulaire de `docs/PRD.md` §7 et du PRD de phase. */
 import type {
   EmailCampaignStatus,
+  EmailEnrollmentExitReason,
+  EmailEnrollmentStatus,
   EmailMessageStatus,
+  EmailSequencePauseReason,
+  EmailSequenceStatus,
+  EmailSequenceTriggerType,
   EmailSkipReason,
   EmailTargetMode,
   MarketingState,
@@ -78,4 +83,39 @@ export const EMAIL_ACTIVITY_LABELS: Record<string, string> = {
   email_unsubscribed: "Désinscription",
   email_resubscribed: "Réabonnement",
   consent_recorded: "Consentement enregistré",
+  sequence_entered: "Entrée dans la Séquence",
+  sequence_exited: "Sortie de la Séquence",
+};
+
+/* Séquences (ADR 009). Libellés PROVISOIRES, à confirmer par l'utilisateur. « Étape » interdit (réservé au parcours). */
+
+export const SEQUENCE_STATUS_LABELS: Record<EmailSequenceStatus, string> = {
+  draft: "Brouillon",
+  active: "Active",
+  paused: "En pause",
+};
+
+export const SEQUENCE_PAUSE_REASON_LABELS: Record<EmailSequencePauseReason, string> = {
+  manual: "En pause",
+  trigger_deleted: "En pause : déclencheur supprimé",
+};
+
+export const SEQUENCE_TRIGGER_LABELS: Record<EmailSequenceTriggerType, string> = {
+  tag_added: "Une Étiquette est ajoutée",
+  quiz_completed: "Un quiz est terminé",
+};
+
+export const ENROLLMENT_STATUS_LABELS: Record<EmailEnrollmentStatus, string> = {
+  active: "En cours",
+  completed: "Terminée",
+  exited: "Sortie",
+};
+
+/** Motif de sortie d'une Séquence (`completed` : fin de la suite, Activité `sequence_exited`). */
+export const ENROLLMENT_EXIT_REASON_LABELS: Record<EmailEnrollmentExitReason | "completed", string> = {
+  completed: "terminée",
+  unsubscribed: "désinscription",
+  unreachable: "adresse injoignable",
+  unknown_consent: "consentement inconnu",
+  invalid_email: "adresse invalide",
 };

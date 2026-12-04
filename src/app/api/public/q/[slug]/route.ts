@@ -18,6 +18,7 @@
 import { NextResponse } from "next/server";
 
 import { log } from "@/lib/logger";
+import { scheduleDispatch } from "@/server/email/schedule-dispatch";
 import { PUBLIC_EVENT_MAX_BYTES, publicQuizEventSchema } from "@/server/schemas/public-quiz";
 import {
   captureQuizSubmission,
@@ -127,6 +128,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ slu
         return NextResponse.json(await startQuizSubmission(quiz, event), { headers: { "Cache-Control": "no-store" } });
       case "complete": {
         const outcome = await completeQuizSubmission(quiz, event);
+        // Inscription à une Séquence : premier e-mail via la file (workspace du quiz résolu par le serveur)
+        if (outcome.ok && outcome.enrolled > 0) scheduleDispatch(quiz.workspaceId, 20_000);
         if (outcome.ok) {
           const body = outcome.submissionId
             ? { result: outcome.result, submissionId: outcome.submissionId }
@@ -138,6 +141,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ slu
       }
       case "capture": {
         const outcome = await captureQuizSubmission(quiz, event);
+        if (outcome.ok && outcome.enrolled > 0) scheduleDispatch(quiz.workspaceId, 20_000);
         if (outcome.ok) {
           return NextResponse.json({ result: outcome.result }, { headers: { "Cache-Control": "no-store" } });
         }

@@ -347,7 +347,7 @@ describe("suppression", () => {
 
     expect(await getQuizDeletionImpact(a.ctx(), quizId)).toEqual({
       success: true,
-      data: { completed: 2, captured: 1, started: 3, visits: 2 },
+      data: { completed: 2, captured: 1, started: 3, visits: 2, pausedSequences: 0 },
     });
     expect(await deleteQuiz(a.ctx(), quizId)).toMatchObject({ success: true, data: { id: quizId } });
 

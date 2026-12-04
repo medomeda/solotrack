@@ -340,3 +340,40 @@ describe("mergeActivities et isLongText", () => {
     expect(isLongText(Array.from({ length: 7 }, () => "l").join("\n"))).toBe(true);
   });
 });
+
+describe("Activités des e-mails et des Séquences (lot 3)", () => {
+  it("email_sent : objet lu dans metadata.subject, sinon dans content (Activités déjà en base du lot 1)", () => {
+    const legacy = describeActivity(
+      activity({ id: "1", type: "email_sent", content: "Nos nouvelles", metadata: { campaignId: "c" } }),
+    );
+    expect(legacy).toMatchObject({ family: "email", label: "E-mail envoyé", detail: "Nos nouvelles" });
+    const current = describeActivity(
+      activity({ id: "2", type: "email_sent", content: "Ancien", metadata: { subject: "Bienvenue {{prenom}}" } }),
+    );
+    expect(current.detail).toBe("Bienvenue {{prenom}}");
+    expect(describeActivity(activity({ id: "3", type: "email_sent" })).detail).toBeNull();
+  });
+
+  it("entrée et sortie de Séquence : nom de la Séquence, motif de sortie en français", () => {
+    expect(
+      describeActivity(activity({ id: "1", type: "sequence_entered", content: "Bienvenue quiz", metadata: {} })),
+    ).toMatchObject({ family: "email", label: "Entrée dans la Séquence Bienvenue quiz", values: ["Bienvenue quiz"] });
+    const exited = describeActivity(
+      activity({
+        id: "2",
+        type: "sequence_exited",
+        content: "Bienvenue quiz",
+        metadata: { reason: "unknown_consent" },
+      }),
+    );
+    expect(exited).toMatchObject({ label: "Sortie de la Séquence Bienvenue quiz", detail: "consentement inconnu" });
+    expect(
+      describeActivity(activity({ id: "3", type: "sequence_exited", content: "S", metadata: { reason: "completed" } }))
+        .detail,
+    ).toBe("terminée");
+    expect(describeActivity(activity({ id: "4", type: "sequence_exited" }))).toMatchObject({
+      label: "Sortie de la Séquence",
+      detail: null,
+    });
+  });
+});

@@ -8,6 +8,7 @@ import { fail, ok, type Result } from "@/lib/result";
 import { TAG_PALETTE } from "@/lib/tag-palette";
 import type { CreateTagData, UpdateTagData } from "@/server/schemas/tags";
 import type { TagOption, TagWithCount } from "@/server/services/contact-types";
+import { countSequencesUsingTrigger, pauseSequencesForDeletedTriggerInTx } from "@/server/services/sequence-enrollment";
 import type { WorkspaceContext } from "@/server/services/workspace-context";
 
 function logFailure(event: string, ctx: WorkspaceContext, error: unknown): void {
@@ -125,7 +126,7 @@ export async function updateTag(ctx: WorkspaceContext, data: UpdateTagData): Pro
 export async function deleteTag(
   ctx: WorkspaceContext,
   id: string,
-): Promise<Result<{ id: string; removedLinks: number }>> {
+): Promise<Result<{ id: string; removedLinks: number; pausedSequences?: number }>> {
   try {
     return await db.transaction(async (tx) => {
       const [tag] = await tx
@@ -142,12 +143,40 @@ export async function deleteTag(
         .where(and(eq(contactTags.workspaceId, ctx.workspaceId), eq(contactTags.tagId, id)));
       const removedLinks = links?.total ?? 0;
 
+      // Séquences déclenchées par cette Étiquette : en pause `trigger_deleted`, même transaction (ADR 009 §6)
+      const pausedSequences = await pauseSequencesForDeletedTriggerInTx(tx, ctx.workspaceId, { tagId: id });
       await tx.delete(tags).where(and(eq(tags.workspaceId, ctx.workspaceId), eq(tags.id, id)));
-      log("info", "tag.deleted", { workspaceId: ctx.workspaceId, tagId: id, userId: ctx.userId, removedLinks });
-      return ok({ id, removedLinks });
+      log("info", "tag.deleted", {
+        workspaceId: ctx.workspaceId,
+        tagId: id,
+        userId: ctx.userId,
+        removedLinks,
+        pausedSequences,
+      });
+      // `pausedSequences` présent seulement si des Séquences ont été mises en pause (contrat existant inchangé sinon)
+      return ok({ id, removedLinks, ...(pausedSequences > 0 ? { pausedSequences } : {}) });
     });
   } catch (e) {
     logFailure("tag.delete_failed", ctx, e);
+    return fail("INTERNAL");
+  }
+}
+
+/** Impact annoncé dans le dialogue de suppression : Séquences (actives ou en pause) qui seront mises en pause. */
+export async function getTagSequenceImpact(
+  ctx: WorkspaceContext,
+  id: string,
+): Promise<Result<{ pausedSequences: number }>> {
+  try {
+    const [tag] = await db
+      .select({ id: tags.id })
+      .from(tags)
+      .where(and(eq(tags.workspaceId, ctx.workspaceId), eq(tags.id, id)))
+      .limit(1);
+    if (!tag) return fail("NOT_FOUND");
+    return ok({ pausedSequences: await countSequencesUsingTrigger(ctx.workspaceId, { tagId: id }) });
+  } catch (e) {
+    logFailure("tag.impact_failed", ctx, e);
     return fail("INTERNAL");
   }
 }

@@ -170,6 +170,7 @@ describe("soumission : nouveau contact", () => {
     expect(outcome).toEqual({
       ok: true,
       submissionId: null,
+      enrolled: 0,
       result: {
         title: "Vous êtes Bâtisseuse",
         text: "Texte A",

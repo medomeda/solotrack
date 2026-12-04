@@ -22,6 +22,7 @@ import type {
   KanbanContact,
   TagOption,
 } from "@/server/services/contact-types";
+import { enrollOnTagLinkedInTx } from "@/server/services/sequence-enrollment";
 import { listStageOptions } from "@/server/services/workspace-catalog";
 import type { WorkspaceContext } from "@/server/services/workspace-context";
 
@@ -469,13 +470,18 @@ async function contactAndTagName(
   return tag?.name ?? null;
 }
 
-/** Ajoute l'étiquette ; une Activité `tag_added` n'est écrite que si la liaison n'existait pas (même transaction). */
+/**
+ * Ajoute l'étiquette ; une Activité `tag_added` n'est écrite que si la liaison n'existait pas (même transaction).
+ * Liaison NOUVELLE : inscription aux Séquences actives déclenchées par cette Étiquette (ADR 009 §2, même transaction) ;
+ * `enrolled` > 0 : l'appelant lance la file (`after()`) pour un premier e-mail immédiat.
+ */
 export async function addTagToContact(
   ctx: WorkspaceContext,
   contactId: string,
   tagId: string,
-): Promise<Result<{ tags: TagOption[] }>> {
+): Promise<Result<{ tags: TagOption[]; enrolled: number }>> {
   try {
+    let enrolled = 0;
     const found = await db.transaction(async (tx) => {
       const tagName = await contactAndTagName(tx, ctx, contactId, tagId);
       if (tagName === null) return false;
@@ -492,11 +498,12 @@ export async function addTagToContact(
           metadata: { tagId, tagName },
           createdBy: ctx.userId,
         });
+        ({ enrolled } = await enrollOnTagLinkedInTx(tx, ctx.workspaceId, tagId, [contactId]));
       }
       return true;
     });
     if (!found) return fail("NOT_FOUND");
-    return ok({ tags: await listContactTags(ctx, contactId) });
+    return ok({ tags: await listContactTags(ctx, contactId), enrolled });
   } catch (e) {
     logFailure("contact.tag_add_failed", ctx, e);
     return fail("INTERNAL");

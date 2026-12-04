@@ -14,7 +14,8 @@ export type TagOption = { id: string; name: string; color: string };
 export type TagWithCount = TagOption & { contactCount: number };
 
 /** Résultat d'une action groupée : `affected` réellement modifiés, `skipped` déjà à jour. */
-export type BulkResult = { affected: number; skipped: number };
+/** `enrolled` (ajout d'Étiquette) : inscriptions aux Séquences créées par l'action. */
+export type BulkResult = { affected: number; skipped: number; enrolled?: number };
 
 /** Étape et nombre de contacts qui y sont rattachés (écran de configuration des étapes). */
 export type StageWithCount = StageOption & { contactCount: number };

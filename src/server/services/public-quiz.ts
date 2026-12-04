@@ -46,6 +46,7 @@ import { parseStoredQuizContent, type QuizContent, type QuizProfile } from "@/se
 import { type BrandProfileView, loadBrandProfile } from "@/server/services/brand-profile";
 import { type ContactWriteContext, type DbTransaction, upsertContactInTx } from "@/server/services/contacts";
 import { getOwnHosts } from "@/server/services/own-hosts";
+import { enrollOnQuizCompletedInTx, enrollOnTagLinkedInTx } from "@/server/services/sequence-enrollment";
 
 /** Quiz publié résolu depuis son adresse : version servie = la plus récente. */
 export type PublishedQuiz = {
@@ -253,7 +254,8 @@ export type CompleteFailure =
 
 export type CompleteOutcome =
   /** `submissionId` : renseigné dans les modes « après le résultat » (capture différée), nul sinon. */
-  { ok: true; result: QuizResultView; submissionId: string | null } | { ok: false; reason: CompleteFailure };
+  | { ok: true; result: QuizResultView; submissionId: string | null; enrolled: number }
+  | { ok: false; reason: CompleteFailure };
 
 export type CaptureFailure =
   /** Participation introuvable, d'une autre session, non terminée, déjà capturée ou terminée depuis plus de 24 h (409). */
@@ -264,7 +266,10 @@ export type CaptureFailure =
   | "INVALID"
   | "INTERNAL";
 
-export type CaptureOutcome = { ok: true; result: QuizResultView } | { ok: false; reason: CaptureFailure };
+/** `enrolled` : inscriptions aux Séquences créées par la capture (> 0 : la route lance la file via `after()`). */
+export type CaptureOutcome =
+  | { ok: true; result: QuizResultView; enrolled: number }
+  | { ok: false; reason: CaptureFailure };
 
 /** Délai minimal entre la fin du quiz et la capture différée (anti-robot). */
 export const CAPTURE_MIN_DELAY_MS = 2000;
@@ -328,8 +333,9 @@ async function writeCaptureInTx(
     /** Trafic de secours (événement `complete`), si la participation n'en porte pas. */
     fallbackTraffic?: Pick<PublicVisitEvent, "utm" | "referrer">;
   },
-): Promise<{ created: boolean }> {
+): Promise<{ created: boolean; enrolled: number }> {
   const { version, submission, profile, computed, data, completedAt, capturedAt, fallbackTraffic } = args;
+  let enrolled = 0;
   const ctx = writeContextOf(quiz);
   const consentSource = `Quiz : ${version.title}`.slice(0, 100);
   // Mode de calcul de CETTE version : en mode « ranges », le score remplace les points par profil (jeu inactif, ADR 006 §7)
@@ -416,6 +422,8 @@ async function writeCaptureInTx(
           metadata: { tagId: tag.id, tagName: tag.name },
           createdBy: null,
         });
+        // Séquences « Étiquette ajoutée » (profil du quiz), même transaction (ADR 009 §2)
+        enrolled += (await enrollOnTagLinkedInTx(tx, ctx.workspaceId, tag.id, [contactId])).enrolled;
       }
     } else {
       log("warn", "public_quiz.profile_tag_missing", { workspaceId: ctx.workspaceId, quizId: quiz.quizId });
@@ -461,7 +469,10 @@ async function writeCaptureInTx(
     createdBy: null,
   });
 
-  return { created: upsert.data.created };
+  // Séquences « quiz terminé » : l'événement est la capture (en mode « après le résultat », la capture différée)
+  enrolled += (await enrollOnQuizCompletedInTx(tx, ctx.workspaceId, quiz.quizId, contactId)).enrolled;
+
+  return { created: upsert.data.created, enrolled };
 }
 
 /**
@@ -524,8 +535,9 @@ export async function completeQuizSubmission(
       const answerIds = computed.answers.map((choice) => choice.answerId);
       const completedAt = submission.now;
       let created: boolean | null = null;
+      let enrolled = 0;
       if (data) {
-        ({ created } = await writeCaptureInTx(tx, quiz, {
+        ({ created, enrolled } = await writeCaptureInTx(tx, quiz, {
           version,
           submission,
           profile,
@@ -562,6 +574,7 @@ export async function completeQuizSubmission(
           score: resultScoreOf(version.content, computed),
         }),
         submissionId: isBefore ? null : submission.id,
+        enrolled,
       };
     });
     return { ok: true, ...outcome };
@@ -628,7 +641,7 @@ export async function captureQuizSubmission(quiz: PublishedQuiz, event: PublicCa
       const profile = version.content.profiles.find((candidate) => candidate.id === submission.profileId);
       if (!computed.ok || !profile) throw new Error("submission_answers_unreadable");
 
-      const { created } = await writeCaptureInTx(tx, quiz, {
+      const { created, enrolled } = await writeCaptureInTx(tx, quiz, {
         version,
         submission,
         profile,
@@ -654,9 +667,12 @@ export async function captureQuizSubmission(quiz: PublishedQuiz, event: PublicCa
 
       log("info", "public_quiz.captured", { workspaceId: ctx.workspaceId, quizId: quiz.quizId, created });
       // Score recalculé depuis `answer_ids` et la version : identique à celui du résultat initial
-      return buildResultView(profile, { isLocked: false, score: resultScoreOf(version.content, computed) });
+      return {
+        view: buildResultView(profile, { isLocked: false, score: resultScoreOf(version.content, computed) }),
+        enrolled,
+      };
     });
-    return { ok: true, result };
+    return { ok: true, result: result.view, enrolled: result.enrolled };
   } catch (e) {
     if (e instanceof Rollback) return { ok: false, reason: e.reason as CaptureFailure };
     log("error", "public_quiz.capture_failed", {

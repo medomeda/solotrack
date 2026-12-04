@@ -1,5 +1,5 @@
 import { type ActivityChannel, channelOfQuizActivity } from "@/lib/channel";
-import { EMAIL_ACTIVITY_LABELS } from "@/lib/email-labels";
+import { EMAIL_ACTIVITY_LABELS, ENROLLMENT_EXIT_REASON_LABELS } from "@/lib/email-labels";
 import type { ContactActivity } from "@/server/services/contact-types";
 
 /** Fuseau fixe : même découpage des jours côté serveur et côté navigateur. */
@@ -36,7 +36,17 @@ export type ActivityView = {
   separator: string;
   /** Détail dépliable d'un quiz complété (réponses, « connu par », UTM) ; null pour les autres types. */
   quiz: QuizActivityDetails | null;
+  /** Page liée (Séquence d'une entrée, d'une sortie ou d'un e-mail envoyé), `null` sinon. */
+  href: string | null;
 };
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Lien vers la Séquence de l'Activité (identifiant relu défensivement dans la metadata). */
+function sequenceHref(metadata: ContactActivity["metadata"]): string | null {
+  const id = readString(metadata, "sequenceId");
+  return id && UUID_PATTERN.test(id) ? `/emails/sequences/${id}` : null;
+}
 
 /** Contenu dépliable d'une Activité `quiz_completed`, lu défensivement dans sa metadata. */
 export type QuizActivityDetails = {
@@ -197,6 +207,7 @@ export function describeActivity(activity: ContactActivity): ActivityView {
     body: null,
     separator: " → ",
     quiz: null,
+    href: null,
   };
   const { metadata } = activity;
 
@@ -234,13 +245,31 @@ export function describeActivity(activity: ContactActivity): ActivityView {
       return { ...base, family: "note", label: "Note", prefix: "Note", body };
     }
     case "email_sent":
+      // Objet : `metadata.subject` (écrit depuis le lot 3), sinon `content` (où l'exécuteur l'a toujours écrit :
+      // couvre les Activités déjà en base)
       return {
         ...base,
         family: "email",
         label: "E-mail envoyé",
         prefix: "E-mail envoyé",
-        detail: readString(metadata, "subject"),
+        detail: readString(metadata, "subject") ?? (activity.content?.trim() || null),
+        href: sequenceHref(metadata),
       };
+    case "sequence_entered":
+    case "sequence_exited": {
+      const isEntered = activity.type === "sequence_entered";
+      const prefix = isEntered ? "Entrée dans la Séquence" : "Sortie de la Séquence";
+      // Nom de la Séquence au moment de l'événement (`content`) ; motif de sortie en précision
+      const name = activity.content?.trim() || null;
+      const reason = readString(metadata, "reason");
+      const reasonLabel = reason
+        ? (ENROLLMENT_EXIT_REASON_LABELS[reason as keyof typeof ENROLLMENT_EXIT_REASON_LABELS] ?? null)
+        : null;
+      const detail = isEntered ? null : reasonLabel;
+      const href = sequenceHref(metadata);
+      if (!name) return { ...base, family: "email", label: prefix, prefix, detail, href };
+      return { ...base, family: "email", label: `${prefix} ${name}`, prefix, values: [name], detail, href };
+    }
     case "email_clicked":
     case "email_bounced":
     case "email_unsubscribed":

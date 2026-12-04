@@ -14,8 +14,11 @@ import {
 } from "@/app/(dashboard)/lead-magnets/quiz/[id]/_components/use-quiz-autosave";
 import { BuilderFooter } from "@/components/builder/builder-footer";
 import { BuilderStepNav } from "@/components/builder/builder-step-nav";
+import { BlockEditor } from "@/components/emails/block-editor";
 import { CampaignStatusBadge } from "@/components/emails/campaign-status-badge";
+import { EmailPreview } from "@/components/emails/email-preview";
 import { SimulatedBanner } from "@/components/emails/simulated-banner";
+import { TestEmailButton } from "@/components/emails/test-email-button";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -44,11 +47,8 @@ import type { CampaignDetail } from "@/server/services/email-campaigns";
 import type { EmailSettingsView } from "@/server/services/email-settings";
 
 import { SaveAsTemplateDialog } from "../../_components/save-as-template-dialog";
-import { BlockEditor } from "./block-editor";
-import { EmailPreview } from "./email-preview";
 import { RecipientsStep, type TargetSnapshot } from "./recipients-step";
 import { SendStep } from "./send-step";
-import { TestEmailButton } from "./test-email-button";
 
 const STEPS = EDITOR_STEPS;
 
@@ -225,7 +225,7 @@ export function CampaignEditor({
                 <BookmarkPlus />
                 Enregistrer comme Modèle
               </Button>
-              <TestEmailButton campaignId={campaign.id} flush={flush} isDisabled={!settings.isComplete} />
+              <TestEmailButton target={{ campaignId: campaign.id }} flush={flush} isDisabled={!settings.isComplete} />
               <SaveAsTemplateDialog
                 campaignId={campaign.id}
                 defaultName={name.trim() || campaign.name}

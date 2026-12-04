@@ -8,6 +8,7 @@ import { fail, ok, type Result } from "@/lib/result";
 import { BULK_MAX_CONTACTS, type BulkScope } from "@/server/schemas/contact-bulk";
 import { buildContactFilterCondition } from "@/server/services/contact-filters";
 import type { BulkResult } from "@/server/services/contact-types";
+import { enrollOnTagLinkedInTx } from "@/server/services/sequence-enrollment";
 import type { WorkspaceContext } from "@/server/services/workspace-context";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -76,7 +77,7 @@ export async function bulkAddTag(
         const scope = await resolveScope(tx, ctx, data.scope);
         if (!scope.success) return scope;
 
-        const inserted = await tx.execute(sql`
+        const inserted = await tx.execute<{ contact_id: string }>(sql`
           with linked as (
             insert into contact_tags (workspace_id, contact_id, tag_id)
             select ${contacts.workspaceId}, ${contacts.id}, ${tag.id}::uuid
@@ -96,13 +97,22 @@ export async function bulkAddTag(
           returning contact_id
         `);
         const affected = inserted.rows.length;
+        // Séquences déclenchées par cette Étiquette : seuls les contacts NOUVELLEMENT liés (ADR 009 §2), même transaction
+        const { enrolled } = await enrollOnTagLinkedInTx(
+          tx,
+          ctx.workspaceId,
+          tag.id,
+          inserted.rows.map((row) => row.contact_id),
+        );
         log("info", "contact.bulk_tag_added", {
           workspaceId: ctx.workspaceId,
           userId: ctx.userId,
           tagId: tag.id,
           affected,
+          enrolled,
         });
-        return ok({ affected, skipped: scope.data.matched - affected });
+        // `enrolled` présent seulement s'il y a des inscriptions (contrat existant inchangé sinon)
+        return ok({ affected, skipped: scope.data.matched - affected, ...(enrolled > 0 ? { enrolled } : {}) });
       },
       { isolationLevel: "repeatable read" },
     );

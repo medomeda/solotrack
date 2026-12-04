@@ -6,7 +6,7 @@ import { ok, type Result } from "@/lib/result";
 import { runAction } from "@/server/actions/run-action";
 import { createTagSchema, tagIdSchema, updateTagSchema } from "@/server/schemas/tags";
 import type { TagOption, TagWithCount } from "@/server/services/contact-types";
-import { createTag, deleteTag, listTagsWithCount, updateTag } from "@/server/services/tags";
+import { createTag, deleteTag, getTagSequenceImpact, listTagsWithCount, updateTag } from "@/server/services/tags";
 
 const REVALIDATED_PATHS = ["/parametres/etiquettes", "/contacts", "/parcours"] as const;
 
@@ -34,7 +34,14 @@ export async function updateTagAction(input: unknown): Promise<Result<TagOption>
   return runAction(input, updateTagSchema, "configure", (ctx, data) => updateTag(ctx, data), REVALIDATED_PATHS);
 }
 
-/** Entrée : `{ id: uuid }`. Sortie : `{ id, removedLinks }`. Rôle : admin. */
-export async function deleteTagAction(input: unknown): Promise<Result<{ id: string; removedLinks: number }>> {
+/** Entrée : `{ id: uuid }`. Sortie : `{ pausedSequences }` (Séquences mises en pause si on supprime). Rôle : admin. */
+export async function getTagSequenceImpactAction(input: unknown): Promise<Result<{ pausedSequences: number }>> {
+  return runAction(input, tagIdSchema, "configure", (ctx, data) => getTagSequenceImpact(ctx, data.id));
+}
+
+/** Entrée : `{ id: uuid }`. Sortie : `{ id, removedLinks, pausedSequences? }` (présent si > 0). Rôle : admin. */
+export async function deleteTagAction(
+  input: unknown,
+): Promise<Result<{ id: string; removedLinks: number; pausedSequences?: number }>> {
   return runAction(input, tagIdSchema, "configure", (ctx, data) => deleteTag(ctx, data.id), REVALIDATED_PATHS);
 }

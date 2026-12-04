@@ -4,9 +4,9 @@
  * objet « [TEST] », pied de page légal inclus, AUCUNE Activité, compté dans le plafond.
  */
 
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 
-import { contacts, emailCampaigns, emailMessages, user } from "@/db/schema";
+import { contacts, emailCampaigns, emailMessages, emailSequenceSteps, user } from "@/db/schema";
 import { db } from "@/lib/db";
 import { log } from "@/lib/logger";
 import { maskEmail } from "@/lib/mask-email";
@@ -44,9 +44,47 @@ async function brandFor(workspaceId: string) {
   };
 }
 
+/** Parent du test : une Campagne, ou un e-mail ENREGISTRÉ d'une Séquence (ADR 009, spec §13.3). */
+export type TestEmailParent = { campaignId: string } | { sequenceId: string; stepId: string };
+
+async function loadTestSource(
+  workspaceId: string,
+  parent: TestEmailParent,
+): Promise<{ subject: string; previewText: string | null; content: unknown } | null> {
+  if ("campaignId" in parent) {
+    const [campaign] = await db
+      .select({
+        subject: emailCampaigns.subject,
+        previewText: emailCampaigns.previewText,
+        content: emailCampaigns.content,
+      })
+      .from(emailCampaigns)
+      .where(and(eq(emailCampaigns.workspaceId, workspaceId), eq(emailCampaigns.id, parent.campaignId)))
+      .limit(1);
+    return campaign ?? null;
+  }
+  const [step] = await db
+    .select({
+      subject: emailSequenceSteps.subject,
+      previewText: emailSequenceSteps.previewText,
+      content: emailSequenceSteps.content,
+    })
+    .from(emailSequenceSteps)
+    .where(
+      and(
+        eq(emailSequenceSteps.workspaceId, workspaceId),
+        eq(emailSequenceSteps.sequenceId, parent.sequenceId),
+        eq(emailSequenceSteps.id, parent.stepId),
+        isNull(emailSequenceSteps.deletedAt),
+      ),
+    )
+    .limit(1);
+  return step ?? null;
+}
+
 export async function sendTestEmail(
   ctx: WorkspaceContext,
-  data: { campaignId: string },
+  data: TestEmailParent,
   options: { transport?: EmailTransport; now?: () => Date } = {},
 ): Promise<Result<TestEmailResult>> {
   const now = options.now ?? (() => new Date());
@@ -72,15 +110,7 @@ export async function sendTestEmail(
         "L'Expéditeur est incomplet : renseignez-le dans Paramètres > Expéditeur.",
       );
     }
-    const [campaign] = await db
-      .select({
-        subject: emailCampaigns.subject,
-        previewText: emailCampaigns.previewText,
-        content: emailCampaigns.content,
-      })
-      .from(emailCampaigns)
-      .where(and(eq(emailCampaigns.workspaceId, ctx.workspaceId), eq(emailCampaigns.id, data.campaignId)))
-      .limit(1);
+    const campaign = await loadTestSource(ctx.workspaceId, data);
     if (!campaign) return fail("NOT_FOUND");
     const content = parseStoredEmailContent(campaign.content);
     if (!content || content.blocks.length === 0) {
@@ -136,15 +166,22 @@ export async function sendTestEmail(
       return fail("INTERNAL", undefined, "L'e-mail de test n'a pas pu être envoyé : réessayez dans un instant.");
     }
     const isSimulated = outcome.transport === "simulated";
+    const parent =
+      "campaignId" in data
+        ? { campaignId: data.campaignId, dedupeKey: `test:${data.campaignId}:${randomUUID()}` }
+        : {
+            sequenceId: data.sequenceId,
+            sequenceStepId: data.stepId,
+            dedupeKey: `test:sequence:${data.stepId}:${randomUUID()}`,
+          };
     const [message] = await db
       .insert(emailMessages)
       .values({
         workspaceId: ctx.workspaceId,
-        campaignId: data.campaignId,
+        ...parent,
         contactId: null,
         kind: "test",
         status: "sent",
-        dedupeKey: `test:${data.campaignId}:${randomUUID()}`,
         toEmail: recipient.email,
         transport: outcome.transport,
         providerMessageId: outcome.providerId,
@@ -156,7 +193,13 @@ export async function sendTestEmail(
       })
       .returning({ id: emailMessages.id });
     if (!message) return fail("INTERNAL");
-    log("info", "email.test.sent", { workspaceId: ctx.workspaceId, userId: ctx.userId, campaignId: data.campaignId });
+    log("info", "email.test.sent", {
+      workspaceId: ctx.workspaceId,
+      userId: ctx.userId,
+      ...("campaignId" in data
+        ? { campaignId: data.campaignId }
+        : { sequenceId: data.sequenceId, stepId: data.stepId }),
+    });
     return ok({
       messageId: message.id,
       transport: outcome.transport,
@@ -238,6 +281,41 @@ export async function renderCampaignPreview(
     return ok({ ...rendered, transport: getEmailTransportInfo() });
   } catch (e) {
     log("error", "email.preview.failed", {
+      workspaceId: ctx.workspaceId,
+      errorName: e instanceof Error ? e.name : "unknown",
+    });
+    return fail("INTERNAL");
+  }
+}
+
+/**
+ * Aperçu d'un e-mail ENREGISTRÉ de Séquence (lecture seule, aucun compteur) : contact réel du workspace ou prénom
+ * d'exemple. `NOT_FOUND` si l'e-mail ou le contact n'existe pas dans le workspace ; `content_invalid` si illisible.
+ */
+export async function renderSequenceStepPreview(
+  ctx: WorkspaceContext,
+  data: { sequenceId: string; stepId: string; contactId: string | null },
+): Promise<Result<RenderedPreview>> {
+  try {
+    const step = await loadTestSource(ctx.workspaceId, { sequenceId: data.sequenceId, stepId: data.stepId });
+    if (!step) return fail("NOT_FOUND");
+    const content = parseStoredEmailContent(step.content);
+    if (!content) return fail("VALIDATION", { reason: "content_invalid" }, "Le contenu de cet e-mail est illisible.");
+    let contact: { firstName: string | null } | null = { firstName: "Awa" };
+    if (data.contactId) {
+      const [row] = await db
+        .select({ firstName: contacts.firstName })
+        .from(contacts)
+        .where(and(eq(contacts.workspaceId, ctx.workspaceId), eq(contacts.id, data.contactId)))
+        .limit(1);
+      if (!row) return fail("NOT_FOUND");
+      contact = row;
+    }
+    return ok(
+      await renderPreviewEmail(ctx, { subject: step.subject, previewText: step.previewText, content, contact }),
+    );
+  } catch (e) {
+    log("error", "email.sequence.preview_failed", {
       workspaceId: ctx.workspaceId,
       errorName: e instanceof Error ? e.name : "unknown",
     });

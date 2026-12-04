@@ -10,6 +10,7 @@ import type { EmailEventType } from "@/db/constants";
 import { contacts, emailEvents, emailMessages, emailSettings, interactions } from "@/db/schema";
 import { withdrawConsentInTx } from "@/server/services/consent";
 import type { DbTransaction } from "@/server/services/contacts";
+import { exitActiveEnrollmentsInTx } from "@/server/services/sequence-enrollment";
 
 /** Charge utile retenue : le reste est ignoré (jamais d'adresse, d'objet ni de contenu conservés). */
 export const resendEventSchema = z.object({
@@ -59,6 +60,8 @@ export async function applyResendEvent(tx: DbTransaction, svixId: string, event:
       workspaceId: emailMessages.workspaceId,
       contactId: emailMessages.contactId,
       campaignId: emailMessages.campaignId,
+      sequenceId: emailMessages.sequenceId,
+      stepId: emailMessages.sequenceStepId,
     })
     .from(emailMessages)
     .where(eq(emailMessages.providerMessageId, event.data.email_id))
@@ -96,6 +99,8 @@ export async function applyResendEvent(tx: DbTransaction, svixId: string, event:
   if (inserted.length === 0) return "duplicate";
 
   const where = and(eq(emailMessages.workspaceId, message.workspaceId), eq(emailMessages.id, message.id));
+  // Message d'une Séquence : les Activités portent la Séquence et l'e-mail (ADR 009 §10)
+  const sequenceOrigin = message.sequenceId ? { sequenceId: message.sequenceId, stepId: message.stepId } : {};
   // Un événement en désordre ne fait jamais reculer : rang sent < delivered < bounced < complained
   if (type === "delivered") {
     await tx
@@ -130,9 +135,16 @@ export async function applyResendEvent(tx: DbTransaction, svixId: string, event:
           workspaceId: message.workspaceId,
           contactId: message.contactId,
           type: "email_bounced",
-          metadata: { campaignId: message.campaignId, messageId: message.id, bounceType: "Permanent" },
+          metadata: {
+            campaignId: message.campaignId,
+            messageId: message.id,
+            bounceType: "Permanent",
+            ...sequenceOrigin,
+          },
           createdBy: null,
         });
+        // Adresse injoignable : ses inscriptions actives sortent (ADR 009 §6)
+        await exitActiveEnrollmentsInTx(tx, message.workspaceId, { contactId: message.contactId }, "unreachable");
       }
     }
   } else if (type === "complained") {
@@ -147,6 +159,7 @@ export async function applyResendEvent(tx: DbTransaction, svixId: string, event:
       await withdrawConsentInTx(tx, message.workspaceId, message.contactId, "complaint", {
         messageId: message.id,
         campaignId: message.campaignId,
+        ...sequenceOrigin,
       });
     }
   } else if (type === "failed") {
@@ -171,7 +184,7 @@ export async function applyResendEvent(tx: DbTransaction, svixId: string, event:
         workspaceId: message.workspaceId,
         contactId: message.contactId,
         type: "email_clicked",
-        metadata: { campaignId: message.campaignId, messageId: message.id },
+        metadata: { campaignId: message.campaignId, messageId: message.id, ...sequenceOrigin },
         createdBy: null,
       });
     }

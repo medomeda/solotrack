@@ -23,6 +23,7 @@ import {
 import type { BulkScope } from "@/server/schemas/contact-bulk";
 import { resolveScope } from "@/server/services/contact-bulk";
 import type { ContactWriteContext, DbTransaction } from "@/server/services/contacts";
+import { exitActiveEnrollmentsInTx } from "@/server/services/sequence-enrollment";
 import type { WorkspaceContext } from "@/server/services/workspace-context";
 
 export type ConsentMethod = "quiz" | "api" | "attested";
@@ -140,7 +141,13 @@ export async function recordConsentInTx(
   return "granted";
 }
 
-export type WithdrawOrigin = { messageId?: string | null; campaignId?: string | null };
+/** Origine du retrait ; `sequenceId` / `stepId` : message d'une Séquence (relus sur le message s'ils ne sont pas fournis). */
+export type WithdrawOrigin = {
+  messageId?: string | null;
+  campaignId?: string | null;
+  sequenceId?: string | null;
+  stepId?: string | null;
+};
 
 /**
  * Désinscription (lien, un clic de la messagerie, plainte). Idempotente : un contact déjà désinscrit ne change pas
@@ -182,11 +189,26 @@ export async function withdrawConsentInTx(
   }
   if (!isChange) return { changed: false };
 
+  // Message d'une Séquence : l'Activité porte la Séquence et l'e-mail (ADR 009 §10)
+  let sequence = { sequenceId: origin.sequenceId ?? null, stepId: origin.stepId ?? null };
+  if (origin.messageId && !sequence.sequenceId) {
+    const [message] = await tx
+      .select({ sequenceId: emailMessages.sequenceId, stepId: emailMessages.sequenceStepId })
+      .from(emailMessages)
+      .where(and(eq(emailMessages.workspaceId, workspaceId), eq(emailMessages.id, origin.messageId)))
+      .limit(1);
+    if (message?.sequenceId) sequence = { sequenceId: message.sequenceId, stepId: message.stepId };
+  }
   await tx.insert(interactions).values({
     workspaceId,
     contactId,
     type: "email_unsubscribed",
-    metadata: { reason, campaignId: origin.campaignId ?? null, messageId: origin.messageId ?? null },
+    metadata: {
+      reason,
+      campaignId: origin.campaignId ?? null,
+      messageId: origin.messageId ?? null,
+      ...(sequence.sequenceId ? sequence : {}),
+    },
     createdBy: null,
   });
   if (origin.messageId) {
@@ -212,6 +234,8 @@ export async function withdrawConsentInTx(
         eq(emailMessages.status, "queued"),
       ),
     );
+  // Toutes ses inscriptions actives sortent (ADR 009 §6), une Activité `sequence_exited` chacune
+  await exitActiveEnrollmentsInTx(tx, workspaceId, { contactId }, "unsubscribed");
   return { changed: true };
 }
 

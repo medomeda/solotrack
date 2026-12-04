@@ -47,6 +47,7 @@ export function describeDeletionImpact(impact: {
   captured: number;
   started: number;
   visits: number;
+  pausedSequences?: number;
 }): string {
   // « dont N avec un contact capturé » seulement s'il y a des terminés (sinon la précision n'apporte rien)
   const captured = impact.completed > 0 ? ` (dont ${formatCount(impact.captured)} avec un contact capturé)` : "";
@@ -55,7 +56,12 @@ export function describeDeletionImpact(impact: {
     `${formatCount(impact.started)} ${impact.started > 1 ? "démarrages" : "démarrage"}`,
     `${formatCount(impact.visits)} ${impact.visits > 1 ? "visites" : "visite"}`,
   ];
-  return `Cette action est définitive : ${parts.join(", ")} et toutes les versions publiées seront perdus. Les contacts, leurs Étiquettes et leurs Activités sont conservés.`;
+  const paused = impact.pausedSequences ?? 0;
+  const sequences =
+    paused > 0
+      ? ` ${formatCount(paused)} ${paused > 1 ? "Séquences déclenchées par ce quiz seront mises en pause" : "Séquence déclenchée par ce quiz sera mise en pause"}.`
+      : "";
+  return `Cette action est définitive : ${parts.join(", ")} et toutes les versions publiées seront perdus. Les contacts, leurs Étiquettes et leurs Activités sont conservés.${sequences}`;
 }
 
 /** Titre affiché d'un quiz dont le titre est encore vide (brouillon). */
