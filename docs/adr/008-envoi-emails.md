@@ -292,3 +292,7 @@ Vitest d'intégration sur `blm_test` avec `FakeTransport` ; initialisation qui f
 - **i18n** : les textes sont en français dans le fichier ; la structure est prête (`getStarterTemplates(locale = "fr")` lit une table par langue, la clé est indépendante de la langue). Une autre langue = un nouvel ensemble de constantes de mêmes clés, pas de changement de schéma.
 - **Évolution** : ajouter, corriger ou retirer un Modèle de départ est une **PR de code** (constante + test qui la valide), sans migration ni action de l'utilisateur. Une Campagne déjà créée depuis un Modèle de départ n'est jamais modifiée (copie, pas de lien vivant).
 - **Activités** : aucune (comme §18).
+
+## Amendement du 2026-12-05 (hébergement Coolify, ADR 010)
+
+Vercel est abandonné au profit d'un hébergement Docker via Coolify (ADR 010, statut « Proposé »). Pour le **§10** seulement : les déclencheurs 1 (Vercel Cron) et 3 (GitHub Action `.github/workflows/email-dispatch.yml`, supprimée) sont remplacés par une **tâche planifiée Coolify** qui appelle la même route `GET /api/cron/email-dispatch` en interne (`http://127.0.0.1:3090`) avec `Authorization: Bearer <CRON_SECRET>`, toutes les 5 minutes (fréquence à valider, ADR 010 point 2). Le déclencheur 2 (`after()`) reste valide en serveur Node. La route, son secret, l'exécuteur `dispatchEmails`, `SKIP LOCKED`, les plafonds et l'idempotence ne changent pas. Le point 3 « Paquets et plan Vercel » est sans objet pour la partie Vercel. Détail : ADR 010 §5.

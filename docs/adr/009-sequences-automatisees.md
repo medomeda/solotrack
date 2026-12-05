@@ -157,3 +157,7 @@ Mêmes définitions que les Campagnes : `email-stats.ts` est factorisé (`counte
 4. **Modifier une Séquence active** : au premier lot, il faut la mettre en pause (admin), la modifier (admin ou éditeur), puis la réactiver (admin) ; la modification « en direct » viendra plus tard, réservée à l'admin (oui).
 5. **Vue d'ensemble des e-mails** : les totaux restent ceux des Campagnes ; les Séquences ont leur propre panneau et leurs propres statistiques (oui).
 6. **Texte de consentement du quiz pas encore confirmé** : l'activation d'une Séquence l'affiche en avertissement sans la bloquer (oui).
+
+## Amendement du 2026-12-05 (hébergement Coolify, ADR 010)
+
+Les mentions « Vercel Hobby », « GitHub Action toutes les 15 minutes » (Contexte, §2, Conséquences) sont remplacées par la **tâche planifiée Coolify** de l'ADR 010 §5 (même route, même `CRON_SECRET`, toutes les 5 minutes sous réserve de validation). La règle de l'horloge (§3) et l'ordonnanceur (§4) sont inchangés ; seule la précision change : un e-mail prévu à 9 h part entre 9 h et 9 h 05 environ (hors plafond atteint), le premier e-mail « immédiat » partant toujours par `after()`.

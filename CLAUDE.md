@@ -9,15 +9,15 @@
 - **Une phrase** : Plateforme tout-en-un pour coachs et formateurs — CRM, capture de leads, emailing, rendez-vous, formations, réseaux sociaux et blog, organisés autour du contact.
 - **Cible** : Medo (coach, BLM Consulting) et son équipe de 2-3 personnes ; à terme, revente à d'autres coachs et formateurs indépendants (SaaS multi-tenant)
 - **Statut** : `développement` — CRM (Phase 1) et Quiz (Phase 2, épics 2.1 et 2.5 lot 1) codés et testés ; épics 2.2 et 2.4 mis de côté ; stack actée (ADR 001)
-- **Phase active** : **Phase 3 — Email Marketing Automation** (démarrée le 2026-12-01 avant la clôture de la Phase 2, écart consigné au Journal ; Phases 1 et 2 : voir `docs/TASKS.md` et `docs/JOURNAL.md`)
+- **Version active** : **V1 — MVP de test** (bêta privée), lot en cours **« Mise en bêta »** (déploiement Docker via Coolify sur le VPS de l'utilisateur, ADR 010). Historique par phases (1 à 3) : voir `docs/TASKS.md` et `docs/JOURNAL.md`
 
 ## 2. Documents du projet
 
 | Fichier           | Rôle                                                                             | Fréquence de modification        |
 | ----------------- | -------------------------------------------------------------------------------- | -------------------------------- |
 | `docs/PRD.md`     | Vision, architecture, contrats entre modules, vocabulaire officiel (§7)          | Rare — changement de fond validé |
-| `docs/ROADMAP.md` | Les 7 phases, au niveau épic                                                     | Occasionnelle                    |
-| `docs/TASKS.md`   | Backlog **de la phase active** (épics, user stories, tâches, statut ⬜ 🟨 ✅ 🔁) | Fréquente                        |
+| `docs/ROADMAP.md` | Les versions (V1, V2, V3+) et l'horizon des 7 modules, au niveau épic            | Occasionnelle                    |
+| `docs/TASKS.md`   | Backlog **de la version active** et backlog V2 (statut ⬜ 🟨 ✅ 🔁) ; historique des phases | Fréquente                        |
 | `docs/JOURNAL.md` | Méthode documentaire + journal de bord de tout écart                             | À chaque écart                   |
 | `docs/phases/`    | PRD et spécification technique par phase ; backlogs archivés des phases closes   | Par phase                        |
 | `docs/adr/`       | Décisions d'architecture (agent `architect`)                                     | À chaque décision                |
@@ -52,7 +52,7 @@ amélioration est d'abord consigné dans `docs/JOURNAL.md`, puis le document con
 | Paiements       | Stripe                                                                                                                                             | Phase 6 / revente                                       |
 | Lint / format   | Biome (pas d'ESLint ni de Prettier)                                                                                                                | Acté (ADR 002)                                          |
 | Tests           | Vitest (unitaires) + Playwright (E2E)                                                                                                              | Acté                                                    |
-| CI/CD           | GitHub Actions → Vercel                                                                                                                            | Acté                                                    |
+| CI/CD           | GitHub Actions (CI) ; hébergement **Docker via Coolify** sur le VPS de l'utilisateur, déployé par lui-même (remplace Vercel)                       | Décidé le 2026-12-05 — ADR 010                          |
 
 Changer une brique = éditer `.claude/rules/` correspondant, pas réécrire le projet.
 Décisions de l'ADR 001 : filtre `workspaceId` applicatif dès l'épic 1.6 puis RLS PostgreSQL ; identifiants UUID partout ;
@@ -60,8 +60,14 @@ hébergeur Postgres de production à choisir avant le premier déploiement.
 
 ## 5. Le workflow
 
-Développement **phase-verrouillée** : une phase est terminée (tous les épics ✅ et critères validés par Medo)
-avant de démarrer la suivante. **Documentation avant code** : PRD + spec technique de phase avant toute implémentation.
+Développement **par versions livrables** (décision de l'utilisateur du 2026-12-05, remplace la règle « phase-verrouillée ») :
+**V1 = MVP de test** (bêta privée : CRM, Quiz, E-mailing, mise en ligne), puis **V2 = version suffisante**, puis les versions
+suivantes, guidées par les retours des testeurs. Une version traverse plusieurs modules par tranches fines ; son périmètre
+est **figé** : toute idée nouvelle va au backlog de la version suivante, sauf si elle bloque le test. Les 7 modules de
+`docs/ROADMAP.md` restent l'horizon du produit. **Documentation avant code** : PRD + spec technique avant toute implémentation.
+
+**QA par lot** : l'agent `qa` intervient **une fois par lot** (ensemble cohérent de tâches livrées ensemble), et non après
+chaque sous-tâche ; Claude rejoue la vérification complète (types, Biome, Vitest, build, Playwright) avant **chaque** commit.
 
 | #   | Étape             | Déclencheur                                        | Sortie                                                                               |
 | --- | ----------------- | -------------------------------------------------- | ------------------------------------------------------------------------------------ |
@@ -123,7 +129,7 @@ Ne jamais valider un écran sur la seule lecture du code : regarder le rendu ré
 
 - Committer sans confirmation explicite (voir `/commit-ready`)
 - Coder une tâche absente de `docs/TASKS.md` sans le signaler
-- Démarrer une phase avant que la précédente soit close
+- Étendre le périmètre figé d'une version en cours sans l'accord de l'utilisateur (l'idée va au backlog de la version suivante)
 - Créer une table métier sans `workspaceId`, ou une requête sans filtre de workspace
 - Improviser une décision d'architecture sans passer par l'agent `architect`
 - Modifier `docs/PRD.md` sans demande explicite de l'utilisateur ni entrée dans `docs/JOURNAL.md`

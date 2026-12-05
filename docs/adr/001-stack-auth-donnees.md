@@ -68,3 +68,7 @@ Les rôles admin / éditeur / lecture seule sont définis via le contrôle d'acc
 
 - **Supabase complet** (Auth + RLS + supabase-js) : prévu au PRD, mais réécriture importante du template et dépendance forte au fournisseur
 - **Prisma + BetterAuth** (template d'origine) : fonctionnel, mais RLS mal supporté, ce qui affaiblit la défense en profondeur du multi-tenant
+
+## Amendement du 2026-12-05
+
+Le point 3 (« Hébergement Postgres de production ») est tranché par l'**ADR 010** : PostgreSQL 16 intégré au déploiement Docker via Coolify sur le VPS de l'utilisateur (volume `pg-data`, sauvegarde quotidienne copiée vers un stockage S3 compatible). Les autres décisions de cet ADR sont inchangées.
