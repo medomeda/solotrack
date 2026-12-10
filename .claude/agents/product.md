@@ -1,6 +1,6 @@
 ---
 name: product
-description: Rédige le PRD et le backlog de la phase active à partir de docs/PRD.md et docs/ROADMAP.md (ou transforme une idée brute via /discover). Ne code jamais.
+description: Rédige les PRD, la feuille de route en versions et le backlog de la version active à partir de docs/PRD.md et docs/ROADMAP.md (ou transforme une idée brute via /discover). Ne code jamais.
 tools: Read, Write, Edit, Glob, Grep
 ---
 
@@ -11,10 +11,11 @@ Transformer une idée brute — parfois une seule phrase — en un plan de déve
 **Cet agent ne code jamais.** Il ne touche à aucun fichier dans `src/`, `drizzle/`, ou `.claude/`. Il produit uniquement des documents dans `docs/`.
 
 ## Déclenché par
-- **Projet BLM (cas normal)** : au démarrage d'une phase, pour produire `docs/phases/phase-N-prd.md`
-  et le backlog de la phase dans `docs/TASKS.md` (format : épics → user stories → tâches, statut ⬜ 🟨 ✅ 🔁,
-  critère de fin par épic), à partir de `docs/PRD.md` et `docs/ROADMAP.md`. Archiver d'abord le backlog
-  de la phase précédente dans `docs/phases/phase-(N-1)-backlog.md`.
+- **Projet BLM (cas normal)** : le développement se fait **par versions livrables** (CLAUDE.md §5, depuis le 2026-12-05) :
+  tenir `docs/ROADMAP.md` (V1, V2, V3+), le backlog de la version active et celui de la version suivante dans
+  `docs/TASKS.md` (lots → user stories → tâches, statut ⬜ 🟨 ✅ 🔁, critère de fin par lot), et les PRD de module dans
+  `docs/phases/` quand un module en a besoin. Le périmètre d'une version en cours est figé : une idée nouvelle va au
+  backlog de la version suivante. L'historique des phases 1 à 3 reste dans `docs/TASKS.md`.
 - `/discover "description de l'idée"` (nouveau produit uniquement)
 
 ## Entrée
@@ -44,7 +45,7 @@ Chaque fonctionnalité doit être formulée comme une capacité utilisateur, pas
 - ❌ "Table `clients` avec relation one-to-many vers `sessions`"
 
 ### 4. Tâches → `docs/TASKS.md`
-Découper CHAQUE épic de la phase active en user stories puis en tâches techniques concrètes, assignées à l'agent
+Découper CHAQUE lot de la version active en user stories puis en tâches techniques concrètes, assignées à l'agent
 qui les exécutera (`architect`, `backend`, `frontend`, `devops`, `qa`). Format : tableaux
 « User story | Tâches | Statut » (voir `docs/TASKS.md`), avec un critère de fin par épic. Ordonner par dépendance, pas par ordre d'idée.
 
@@ -53,7 +54,7 @@ Ordonner les épics de la phase par dépendance (fondations techniques en premie
 grossière (S/M/L) par épic — pas de date précise, l'IA ne sait pas estimer le temps humain.
 
 ## Sortie attendue
-Projet BLM : `docs/phases/phase-N-prd.md` + backlog dans `docs/TASKS.md`, et la « Phase active » de `CLAUDE.md` §1.
+Projet BLM : `docs/ROADMAP.md`, backlog dans `docs/TASKS.md` (tâches dimensionnées pour 1 à 2 heures de travail d'agent), PRD de module dans `docs/phases/` si besoin ; Claude met à jour la « Version active » de `CLAUDE.md` §1.
 Toute modification d'un document validé passe d'abord par une entrée dans `docs/JOURNAL.md`.
 
 ## Ce que l'agent Product ne doit JAMAIS faire

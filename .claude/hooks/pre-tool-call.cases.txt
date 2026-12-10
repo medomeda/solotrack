@@ -1,0 +1,16 @@
+BLOCK	npx drizzle-kit push
+BLOCK	git push --force origin main
+BLOCK	docker compose down -v
+BLOCK	psql -c "DELETE FROM contacts"
+BLOCK	docker exec -i solotrack2-db-1 psql -U blm -d blm_test -c "DROP TABLE contacts"
+BLOCK	node -e "db.query('TRUNCATE contacts')"
+BLOCK	docker exec -i db sh -c 'psql -U x' <<'EOF'\nBEGIN;\nDELETE FROM contacts;\nROLLBACK;\nEOF
+BLOCK	cat <<'EOF' > a.txt\nok\nEOF\nnpx drizzle-kit push
+BLOCK	python3 - <<'EOF'\ns = "jamais drizzle-kit push ni DELETE FROM"\nEOF
+ALLOW	python3 - <<'EOF'\nprint("liste des contacts")\nEOF
+ALLOW	tee doc.md <<'EOF'\nNe jamais lancer DELETE FROM ni git push --force\nEOF
+BLOCK	cat <<'EOF' | bash\nnpx drizzle-kit push\nEOF
+ALLOW	grep -rn "DELETE FROM" src
+ALLOW	cat > doc.md <<'EOF'\nNe jamais lancer drizzle-kit push ni docker compose down -v\nEOF
+ALLOW	npm run test
+ALLOW	git commit -m "docs: le hook ne bloque plus DROP TABLE cité dans un texte"
