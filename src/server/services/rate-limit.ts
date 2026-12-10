@@ -49,10 +49,15 @@ export function hashIp(ip: string): string {
   return createHmac("sha256", secret).update(ip).digest("base64url");
 }
 
-/** IP du client : premier élément de `x-forwarded-for` seulement derrière un proxy de confiance (`TRUST_PROXY=1`). */
+/**
+ * IP du client, lue dans `x-forwarded-for` seulement derrière un proxy de confiance (`TRUST_PROXY=1`).
+ * On prend le DERNIER élément (ADR 010 §6) : c'est celui que Traefik (Coolify) ajoute lui-même, alors que les précédents
+ * peuvent être fournis par le client. Valable tant qu'il y a UN SEUL proxy devant l'application (pas de Cloudflare en
+ * mode proxy). Sans proxy de confiance ou sans en-tête exploitable : « local ».
+ */
 export function clientIp(headers: Headers): string {
   if (process.env.TRUST_PROXY === "1") {
-    const forwarded = headers.get("x-forwarded-for")?.split(",")[0]?.trim();
+    const forwarded = headers.get("x-forwarded-for")?.split(",").at(-1)?.trim();
     if (forwarded) return forwarded.slice(0, 64);
   }
   return "local";

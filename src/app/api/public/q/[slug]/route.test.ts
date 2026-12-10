@@ -59,7 +59,7 @@ function request(
   body: unknown,
   { origin = APP_ORIGIN, contentType = "application/json", headers = {} as Record<string, string> } = {},
 ): Request {
-  const h: Record<string, string> = { "x-forwarded-for": `${ip}, 10.0.0.1`, ...headers };
+  const h: Record<string, string> = { "x-forwarded-for": `10.0.0.1, ${ip}`, ...headers };
   if (origin !== null) h.origin = origin;
   if (contentType !== null) h["content-type"] = contentType;
   return new Request(`${APP_ORIGIN}/api/public/q/${slug}`, {

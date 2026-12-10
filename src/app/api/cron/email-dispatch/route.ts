@@ -1,7 +1,8 @@
 /**
  * GET /api/cron/email-dispatch : traitement de la file d'e-mails (ADR 008 §10). Exige `Authorization: Bearer <CRON_SECRET>`
- * (comparaison en temps constant) ; secret absent ou différent : 401 sans détail. Appelé par la GitHub Action
- * `.github/workflows/email-dispatch.yml` (ou un cron Vercel). Hors proxy : cette route fait son propre contrôle.
+ * (comparaison en temps constant) ; secret absent ou différent : 401 sans détail. Appelée toutes les 5 minutes par la tâche
+ * planifiée Coolify, depuis le conteneur lui-même (ADR 010 §5). Hors proxy : cette route fait son propre contrôle.
+ * `maxDuration` est sans effet sur un serveur Node autonome (conservé, inoffensif).
  */
 
 import { NextResponse } from "next/server";

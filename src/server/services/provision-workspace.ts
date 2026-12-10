@@ -54,8 +54,13 @@ async function findOldestWorkspaceId(executor: Executor, userId: string): Promis
  * Garantit qu'un utilisateur possède un workspace (organization BetterAuth) avec ses valeurs par défaut.
  * Idempotent : un utilisateur déjà membre récupère son plus ancien workspace, rien n'est créé.
  * La création est atomique (une seule transaction) et sérialisée par utilisateur via un verrou consultatif.
+ * `workspaceName` (facultatif, ADR 010 §4 : administrateur initial) remplace le nom « Espace de <nom> » ; sans lui,
+ * comportement inchangé. Sans effet si l'utilisateur a déjà un workspace.
  */
-export async function ensureWorkspace(user: { id: string; name: string }): Promise<{ workspaceId: string }> {
+export async function ensureWorkspace(
+  user: { id: string; name: string },
+  options: { workspaceName?: string } = {},
+): Promise<{ workspaceId: string }> {
   // Chemin rapide, sans verrou : cas de loin le plus courant
   const existing = await findOldestWorkspaceId(db, user.id);
   if (existing) return { workspaceId: existing };
@@ -70,12 +75,14 @@ export async function ensureWorkspace(user: { id: string; name: string }): Promi
 
     const now = new Date();
     const displayName = user.name.trim() || "Mon espace";
-    const baseSlug = slugify(displayName) || "workspace";
+    const customName = options.workspaceName?.trim().slice(0, 100);
+    const workspaceName = customName || `Espace de ${displayName}`;
+    const baseSlug = slugify(customName || displayName) || "workspace";
 
     const [created] = await tx
       .insert(organization)
       .values({
-        name: `Espace de ${displayName}`,
+        name: workspaceName,
         slug: `${baseSlug}-${randomBytes(4).toString("hex")}`,
         createdAt: now,
       })

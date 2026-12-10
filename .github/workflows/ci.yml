@@ -26,6 +26,8 @@
 #                       (garde-fou "base *_test" dans playwright.config.ts).
 #
 # ORDRE : Biome -> types -> migrations -> isolation -> Vitest -> build -> E2E.
+# Job séparé « image » (ADR 010 §5) : construit l'image Docker de production SANS la publier, pour détecter une image
+# cassée avant le déploiement Coolify. Aucun secret : la construction n'en demande pas.
 # Variante retenue : les migrations passent AVANT les tests Vitest (le plan de
 # tests §8.2 place les unitaires avant). Raison : "npm run test" lance en un seul
 # appel les tests unitaires ET d'intégration ; ces derniers ont besoin du schéma.
@@ -174,6 +176,18 @@ jobs:
           path: playwright-report/
           if-no-files-found: ignore
           retention-days: 7
+
+  image:
+    name: Image Docker (construction sans publication)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Récupérer le code
+        uses: actions/checkout@v4
+
+      # Aucun « push », aucune connexion à un registre : l'image reste sur le runner et disparaît avec lui.
+      - name: Construire l'image de production
+        run: docker build --pull --tag blm-consulting:ci .
 
   audit:
     name: Audit des dépendances

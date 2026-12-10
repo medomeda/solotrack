@@ -960,7 +960,7 @@ export async function cancelCampaign(
 
 /**
  * « Relancer l'envoi » (admin) : rend immédiatement échus les messages en attente d'une Campagne en cours d'envoi, sans attendre
- * l'attente de reprise (2 puis 10 min) ni la prochaine exécution planifiée (Vercel Hobby : GitHub Action toutes les 15 min).
+ * l'attente de reprise (2 puis 10 min) ni la prochaine exécution planifiée (tâche planifiée Coolify toutes les 5 min, ADR 010 §5).
  * Le plafond de 3 tentatives, les plafonds jour/mois et la revérification de l'éligibilité restent appliqués à l'envoi.
  */
 export async function relaunchDispatch(

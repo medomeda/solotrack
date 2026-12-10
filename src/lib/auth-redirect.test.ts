@@ -115,4 +115,17 @@ describe("resolveProxyDecision", () => {
       },
     );
   });
+
+  describe("sondes de santé (ADR 010 §6) : chemins exacts exemptés", () => {
+    it.each(["/api/health", "/api/ready"])("laisse passer %s sans cookie", (pathname) => {
+      expect(resolveProxyDecision({ pathname, hasSessionCookie: false })).toEqual(NEXT);
+    });
+
+    it.each(["/api/health/", "/api/health/x", "/api/healthz", "/api/ready/x", "/api/readyz"])(
+      "répond toujours 401 sans cookie pour le chemin voisin %s",
+      (pathname) => {
+        expect(resolveProxyDecision({ pathname, hasSessionCookie: false })).toEqual({ type: "unauthorized" });
+      },
+    );
+  });
 });

@@ -1,0 +1,29 @@
+# Test local de l'image de production (ADR 010 §2) — JAMAIS utilisé par Coolify. Surcouche de docker-compose.with-db.yml :
+#   docker compose -p blm-image-test -f docker-compose.with-db.yml -f docker-compose.local.yml up -d --build
+#   -> http://localhost:3091 (3090 = développement, 3092 = E2E)
+#   Arrêt et suppression des volumes DE CETTE PILE SEULEMENT :
+#   docker compose -p blm-image-test -f docker-compose.with-db.yml -f docker-compose.local.yml down -v
+# Le nom de projet (-p) isole conteneurs et volumes de la base de développement (docker-compose.yml).
+# Valeurs de TEST en clair, sans aucune valeur réelle : ne jamais les réutiliser ailleurs.
+services:
+  db:
+    environment:
+      POSTGRES_PASSWORD: local-image-test-password
+  app:
+    ports:
+      - "3091:3090"
+    environment:
+      DATABASE_URL: postgresql://blm:local-image-test-password@db:5432/blm
+      BETTER_AUTH_URL: http://localhost:3091
+      BETTER_AUTH_SECRET: local-image-test-auth-secret-0123456789abcdef0123456789
+      PUBLIC_HASH_SECRET: local-image-test-hash-secret-0123456789abcdef
+      CRON_SECRET: local-image-test-cron-secret-0123456789abcdef
+      UNSUBSCRIBE_SECRET: local-image-test-unsubscribe-secret-0123456789abcdef
+      # Pas de proxy devant l'application en local : toutes les IP valent « local ».
+      TRUST_PROXY: "0"
+      EMAIL_TRANSPORT: simulated
+      AUTH_SIGNUP_ENABLED: "false"
+      BOOTSTRAP_ADMIN_EMAIL: admin@image-test.invalid
+      BOOTSTRAP_ADMIN_PASSWORD: image-test-mot-de-passe-1
+      BOOTSTRAP_ADMIN_NAME: Administrateur test
+      BOOTSTRAP_WORKSPACE_NAME: BLM Consulting (test image)

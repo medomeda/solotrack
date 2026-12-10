@@ -2,7 +2,7 @@ import { headers } from "next/headers";
 
 /**
  * Origine publique de l'application (`https://hote`), pour afficher le lien du quiz et ses liens de partage.
- * Priorité à `BETTER_AUTH_URL` (adresse configurée), sinon en-têtes de la requête (proxy Vercel inclus).
+ * Priorité à `BETTER_AUTH_URL` (adresse configurée), sinon en-têtes de la requête (proxy Traefik de Coolify inclus).
  */
 export async function requestOrigin(): Promise<string> {
   const configured = process.env.BETTER_AUTH_URL;

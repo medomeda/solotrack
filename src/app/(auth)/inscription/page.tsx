@@ -6,6 +6,9 @@ import { APP_CONFIG } from "@/config/app-config";
 
 import { RegisterForm } from "../_components/register-form";
 
+// Rendu à chaque requête : `AUTH_SIGNUP_ENABLED` doit être lue à l'exécution (Coolify), jamais figée au build (ADR 010 §4).
+export const dynamic = "force-dynamic";
+
 export const metadata: Metadata = {
   title: "Inscription",
   description: "Créez votre compte pour gérer vos contacts et votre Parcours.",

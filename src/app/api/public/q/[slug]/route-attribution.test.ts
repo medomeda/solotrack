@@ -47,7 +47,7 @@ async function call(body: unknown) {
   const response = await POST(
     new Request(`${APP_ORIGIN}/api/public/q/${slug}`, {
       method: "POST",
-      headers: { "x-forwarded-for": `${ip}, 10.0.0.1`, origin: APP_ORIGIN, "content-type": "application/json" },
+      headers: { "x-forwarded-for": `10.0.0.1, ${ip}`, origin: APP_ORIGIN, "content-type": "application/json" },
       body: JSON.stringify(body),
     }),
     { params: Promise.resolve({ slug }) },

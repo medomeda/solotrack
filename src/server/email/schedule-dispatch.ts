@@ -1,6 +1,6 @@
 /**
  * Exécution de la file juste après la réponse (`after()` de Next.js) : premier e-mail d'une Séquence « immédiate » après
- * une inscription (ADR 009 §2). Si `after` est indisponible (hors requête) ou interrompu, la GitHub Action reprend
+ * une inscription (ADR 009 §2). Si `after` est indisponible (hors requête) ou interrompu, la tâche planifiée Coolify reprend
  * (idempotence de la file). Le workspace vient toujours du serveur (contexte de session ou quiz résolu), jamais du client.
  */
 import { after } from "next/server";

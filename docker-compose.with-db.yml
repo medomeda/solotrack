@@ -1,0 +1,87 @@
+# Déploiement Coolify (ADR 010 §2 et §9) : application + PostgreSQL 16 intégré, dans le même réseau Docker.
+# Guide pas à pas : docs/DEPLOIEMENT_COOLIFY.md. Aucun secret ici : les SERVICE_* sont générés et conservés par Coolify,
+# les autres valeurs se renseignent dans l'onglet « Environment Variables » de la ressource.
+# Test local de l'image : docker compose -f docker-compose.with-db.yml -f docker-compose.local.yml up -d --build
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: blm
+      POSTGRES_DB: blm
+      # Généré et conservé par Coolify (à recopier dans un gestionnaire de mots de passe).
+      POSTGRES_PASSWORD: ${SERVICE_PASSWORD_POSTGRES}
+    volumes:
+      # Toutes les données (logos compris). Le volume n'est PAS une sauvegarde : voir le guide, section sauvegardes.
+      - pg-data:/var/lib/postgresql/data
+      # Sauvegardes quotidiennes pg_dump (tâche planifiée Coolify), rétention 14 jours, copie hors VPS.
+      - pg-backups:/backups
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U blm -d blm" ]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    # Aucun « ports: » : la base n'est jamais exposée hors du réseau Docker.
+
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    # Laisse finir un envoi en cours (after()) lors d'un redéploiement.
+    stop_grace_period: 30s
+    environment:
+      DATABASE_URL: postgresql://blm:${SERVICE_PASSWORD_POSTGRES}@db:5432/blm
+      # Migrations versionnées de ./drizzle appliquées au démarrage (le serveur s'arrête si elles échouent).
+      DB_MIGRATE_ON_START: "1"
+      # Authentification : secret généré par Coolify ; adresse publique https SANS le :3090 ni barre finale
+      # (ex. https://app.mondomaine.fr), à renseigner.
+      BETTER_AUTH_SECRET: ${SERVICE_HEX_64_BETTERAUTHSECRET}
+      BETTER_AUTH_URL: ${BETTER_AUTH_URL}
+      # Inscription fermée par défaut ; « true » la rouvre (puis redéployer).
+      AUTH_SIGNUP_ENABLED: ${AUTH_SIGNUP_ENABLED:-false}
+      # Premier administrateur et son workspace : créés seulement si aucun utilisateur n'existe.
+      # Mot de passe de 12 à 128 caractères, à RETIRER de Coolify après la première connexion.
+      BOOTSTRAP_ADMIN_EMAIL: ${BOOTSTRAP_ADMIN_EMAIL:-}
+      BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:-}
+      BOOTSTRAP_ADMIN_NAME: ${BOOTSTRAP_ADMIN_NAME:-Administrateur}
+      BOOTSTRAP_WORKSPACE_NAME: ${BOOTSTRAP_WORKSPACE_NAME:-BLM Consulting}
+      # Secrets générés par Coolify (ne jamais les changer une fois en service, voir le guide).
+      PUBLIC_HASH_SECRET: ${SERVICE_HEX_64_PUBLICHASHSECRET}
+      CRON_SECRET: ${SERVICE_HEX_64_CRONSECRET}
+      UNSUBSCRIBE_SECRET: ${SERVICE_HEX_64_UNSUBSCRIBESECRET}
+      # Derrière Traefik (Coolify) : IP du visiteur = dernier élément de X-Forwarded-For.
+      TRUST_PROXY: ${TRUST_PROXY:-1}
+      # Envoi d'e-mails : simulated (défaut, aucun envoi réel), allowlist (bêta : envoi réel SEULEMENT aux adresses de
+      # EMAIL_ALLOWLIST, les autres simulées ; signalé dans les journaux) ou resend (envoi réel à tous les destinataires).
+      EMAIL_TRANSPORT: ${EMAIL_TRANSPORT:-simulated}
+      # Mode allowlist : adresses exactes ou @domaine, séparées par des virgules (obligatoire dans ce mode).
+      EMAIL_ALLOWLIST: ${EMAIL_ALLOWLIST:-}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      EMAIL_FROM_ADDRESS: ${EMAIL_FROM_ADDRESS:-}
+      RESEND_WEBHOOK_SECRET: ${RESEND_WEBHOOK_SECRET:-}
+      EMAIL_DAILY_LIMIT_MAX: ${EMAIL_DAILY_LIMIT_MAX:-}
+      EMAIL_MONTHLY_LIMIT_MAX: ${EMAIL_MONTHLY_LIMIT_MAX:-}
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3090/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 30s
+      timeout: 5s
+      start_period: 40s
+      retries: 3
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+    # Aucun « ports: » : Traefik (Coolify) route vers le port 3090 du réseau interne.
+
+volumes:
+  pg-data:
+  pg-backups:

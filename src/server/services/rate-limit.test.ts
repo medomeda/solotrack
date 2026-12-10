@@ -56,10 +56,26 @@ describe("empreinte et IP", () => {
   });
 
   it("x-forwarded-for lu seulement avec TRUST_PROXY=1", () => {
-    const headers = new Headers({ "x-forwarded-for": "203.0.113.9, 10.0.0.1" });
+    const headers = new Headers({ "x-forwarded-for": "203.0.113.9" });
     process.env.TRUST_PROXY = "";
+    expect(clientIp(headers)).toBe("local");
+    delete process.env.TRUST_PROXY;
     expect(clientIp(headers)).toBe("local");
     process.env.TRUST_PROXY = "1";
     expect(clientIp(headers)).toBe("203.0.113.9");
+  });
+
+  it("derrière Traefik : le DERNIER élément (ajouté par le proxy) l'emporte sur ceux fournis par le client (ADR 010 §6)", () => {
+    process.env.TRUST_PROXY = "1";
+    // Le client envoie « X-Forwarded-For: 1.2.3.4 » ; Traefik ajoute l'IP réelle à la fin.
+    expect(clientIp(new Headers({ "x-forwarded-for": "1.2.3.4, 198.51.100.7" }))).toBe("198.51.100.7");
+    expect(clientIp(new Headers({ "x-forwarded-for": "1.2.3.4,  198.51.100.7  " }))).toBe("198.51.100.7");
+  });
+
+  it("en-tête absent ou vide : « local » même avec TRUST_PROXY=1", () => {
+    process.env.TRUST_PROXY = "1";
+    expect(clientIp(new Headers())).toBe("local");
+    expect(clientIp(new Headers({ "x-forwarded-for": "" }))).toBe("local");
+    expect(clientIp(new Headers({ "x-forwarded-for": "1.2.3.4, " }))).toBe("local");
   });
 });

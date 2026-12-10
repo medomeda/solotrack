@@ -1,6 +1,6 @@
 /**
  * Exécuteur de la file d'envoi (ADR 008 §10). Une seule logique, trois déclencheurs : `after()` juste après « Envoyer »,
- * la route `GET /api/cron/email-dispatch` (GitHub Action ou cron), et les tests. Garanties :
+ * la route `GET /api/cron/email-dispatch` (tâche planifiée Coolify toutes les 5 minutes, ADR 010 §5), et les tests. Garanties :
  * - lots de 100 au plus, réclamés par `FOR UPDATE SKIP LOCKED` (deux exécutions ne prennent jamais la même ligne) ;
  * - AUCUNE transaction ouverte pendant un appel réseau (réservation, réclamation, résultat : trois courtes transactions) ;
  * - plafonds jour et mois par réservation atomique (`email-usage`), éligibilité relue juste avant le rendu (`skipped`) ;

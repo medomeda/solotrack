@@ -117,7 +117,7 @@ Existant relevé (2026-12-05) :
 | `TRUST_PROXY` | `1` derrière Traefik | défaut `1` dans le Compose | oui |
 | `CRON_SECRET` | secret de la route de traitement | **Coolify** (`SERVICE_HEX_64_CRONSECRET`) | oui |
 | `UNSUBSCRIBE_SECRET` | clé HMAC des liens de désinscription (ne jamais changer) | **Coolify** (`SERVICE_HEX_64_UNSUBSCRIBESECRET`) | oui |
-| `EMAIL_TRANSPORT` | `simulated` ou `resend` (`allowlist` refusé en production, ADR 008 §16) | défaut `simulated` | non |
+| `EMAIL_TRANSPORT` | `simulated`, `allowlist` (bêta, avec `EMAIL_ALLOWLIST` ; amendement ADR 008 du 2026-12-10) ou `resend` | défaut `simulated` | non |
 | `RESEND_API_KEY` | clé d'API Resend | à renseigner | si `resend` |
 | `EMAIL_FROM_ADDRESS` | adresse d'envoi du domaine vérifié | à renseigner | si `resend` |
 | `RESEND_WEBHOOK_SECRET` | `whsec_…` du webhook | à renseigner (tableau de bord Resend) | si `resend` (sinon webhook 503) |

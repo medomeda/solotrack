@@ -190,7 +190,7 @@ Types ajoutés **en fin** de la liste `INTERACTION_TYPES_RESERVED` : `email_clic
 
 | Variable | Rôle | Défaut / règle |
 |---|---|---|
-| `EMAIL_TRANSPORT` | `simulated` \| `allowlist` \| `resend` | `simulated` si absente ; `allowlist` refusé en production |
+| `EMAIL_TRANSPORT` | `simulated` \| `allowlist` \| `resend` | `simulated` si absente ; `allowlist` permis en production pendant la bêta (amendement du 2026-12-10) |
 | `RESEND_API_KEY` | clé d'API Resend | absente : repli simulé + avertissement |
 | `RESEND_WEBHOOK_SECRET` | secret de signature (`whsec_…`) | absent : le webhook répond 503 |
 | `EMAIL_FROM_ADDRESS` | adresse d'envoi sur le domaine vérifié (ex. `envoi@mail.<domaine>`) | requise pour `resend` ; simulé : valeur de repli `envoi@mail.invalid` |
@@ -296,3 +296,15 @@ Vitest d'intégration sur `blm_test` avec `FakeTransport` ; initialisation qui f
 ## Amendement du 2026-12-05 (hébergement Coolify, ADR 010)
 
 Vercel est abandonné au profit d'un hébergement Docker via Coolify (ADR 010, statut « Proposé »). Pour le **§10** seulement : les déclencheurs 1 (Vercel Cron) et 3 (GitHub Action `.github/workflows/email-dispatch.yml`, supprimée) sont remplacés par une **tâche planifiée Coolify** qui appelle la même route `GET /api/cron/email-dispatch` en interne (`http://127.0.0.1:3090`) avec `Authorization: Bearer <CRON_SECRET>`, toutes les 5 minutes (fréquence à valider, ADR 010 point 2). Le déclencheur 2 (`after()`) reste valide en serveur Node. La route, son secret, l'exécuteur `dispatchEmails`, `SKIP LOCKED`, les plafonds et l'idempotence ne changent pas. Le point 3 « Paquets et plan Vercel » est sans objet pour la partie Vercel. Détail : ADR 010 §5.
+
+## Amendement du 2026-12-10 — mode `allowlist` en production pendant la bêta
+
+**Décision de l'utilisateur** (option a, 2026-12-10). Le §16 refusait `EMAIL_TRANSPORT=allowlist` en production. Pendant la
+bêta (V1), ce mode est **permis** : c'est le plus sûr pour les premiers essais sur le serveur, puisque seules les adresses de
+`EMAIL_ALLOWLIST` reçoivent un vrai e-mail et que toutes les autres restent simulées.
+- **Garde-fous** : au démarrage du conteneur, le mode exige `RESEND_API_KEY`, `EMAIL_FROM_ADDRESS` et une `EMAIL_ALLOWLIST`
+  non vide (sinon le serveur ne démarre pas) ; un journal `startup.email_allowlist_mode` (niveau `warn`, nombre d'entrées
+  seulement, jamais les adresses) le signale à chaque démarrage.
+- **Sortie** : avant d'ouvrir l'envoi aux vrais contacts de Medo, passer à `EMAIL_TRANSPORT=resend` (procédure dans
+  `docs/DEPLOIEMENT_COOLIFY.md`). Le reste du §16 et l'ADR 010 sont inchangés.
+

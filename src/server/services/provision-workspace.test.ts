@@ -97,6 +97,31 @@ describe("ensureWorkspace", () => {
     expect(org?.slug).toMatch(/^mon-espace-[0-9a-f]{8}$/);
   });
 
+  it("option workspaceName (ADR 010 §4) : nom et slug du workspace, valeurs par défaut identiques", async () => {
+    const u = await createTestUser();
+    const { workspaceId } = await ensureWorkspace(u, { workspaceName: "  BLM Consulting  " });
+    const [org] = await db.select().from(organization).where(eq(organization.id, workspaceId));
+    expect(org?.name).toBe("BLM Consulting");
+    expect(org?.slug).toMatch(/^blm-consulting-[0-9a-f]{8}$/);
+    expect(await stageIdsOf(workspaceId)).toHaveLength(5);
+
+    // Sans effet sur un workspace existant
+    const again = await ensureWorkspace(u, { workspaceName: "Autre nom" });
+    expect(again.workspaceId).toBe(workspaceId);
+    const [same] = await db
+      .select({ name: organization.name })
+      .from(organization)
+      .where(eq(organization.id, workspaceId));
+    expect(same?.name).toBe("BLM Consulting");
+  });
+
+  it("option workspaceName vide : nom par défaut « Espace de … »", async () => {
+    const u = await createTestUser();
+    const { workspaceId } = await ensureWorkspace(u, { workspaceName: "   " });
+    const [org] = await db.select().from(organization).where(eq(organization.id, workspaceId));
+    expect(org?.name).toBe(`Espace de ${u.name}`);
+  });
+
   it("atomicité : un utilisateur inexistant (FK member) ne laisse aucune organisation orpheline", async () => {
     const marker = `Fantôme-${Date.now()}`;
     await expect(ensureWorkspace({ id: "00000000-0000-4000-8000-000000000000", name: marker })).rejects.toThrow();

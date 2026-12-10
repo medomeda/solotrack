@@ -23,8 +23,14 @@ const PUBLIC_API_PREFIXES = ["/api/public/"] as const;
 // Routes API sans cookie mais protégées par leur PROPRE contrôle (ADR 008 §8 et §10) : CHEMINS EXACTS, jamais un préfixe
 // (`/api/webhooks/stripe` et `/api/cron/autre` restent en 401 tant qu'ils n'ont pas leur exception et leur test).
 // - webhook Resend : signature Svix vérifiée par la route avant tout traitement ;
-// - traitement de la file d'e-mails : `Authorization: Bearer CRON_SECRET`.
-const EXACT_PUBLIC_API_PATHS = ["/api/webhooks/resend", "/api/cron/email-dispatch"] as const;
+// - traitement de la file d'e-mails : `Authorization: Bearer CRON_SECRET` ;
+// - sondes de santé (ADR 010 §6) : aucune information dans la réponse ; sans exception, le conteneur ne serait jamais « healthy ».
+const EXACT_PUBLIC_API_PATHS = [
+  "/api/webhooks/resend",
+  "/api/cron/email-dispatch",
+  "/api/health",
+  "/api/ready",
+] as const;
 
 function matchesPrefix(pathname: string, prefixes: readonly string[]): boolean {
   return prefixes.some((prefix) => pathname.startsWith(prefix));

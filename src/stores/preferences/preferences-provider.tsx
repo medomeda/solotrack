@@ -13,6 +13,7 @@ import {
   parsePreference,
 } from "@/lib/preferences/preferences-config";
 import { applyThemeMode, subscribeToSystemTheme } from "@/lib/preferences/theme-utils";
+import "@/lib/zod-client-config";
 
 import { createPreferencesStore, type PreferencesState } from "./preferences-store";
 
